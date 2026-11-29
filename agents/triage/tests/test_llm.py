@@ -5,7 +5,7 @@ Run from the repository root:
 """
 import time
 
-from agents.triage.llm import MODEL, chat
+from agents.triage.llm import MODEL, call_llm_model
 
 # This list is the "messages history" from the diagram: instructions + user message.
 messages = [
@@ -16,6 +16,6 @@ messages = [
 print(f"model: {MODEL}")
 print("calling the model (the free NIM plan can take a couple of minutes)...")
 start = time.time()
-reply = chat(messages)
+reply = call_llm_model(messages)
 print(f"reply after {time.time() - start:.1f}s:")
 print(reply["content"])

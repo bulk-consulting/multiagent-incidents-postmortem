@@ -75,7 +75,7 @@ Rules for the fields:
 # Same quality (top hypothesis right in 80% with A, 78% with B). A asks the analyst more often (16 against 11
 # questions in 36 investigations) and the model applied it inconsistently (it asked in only 3 to 6 of 12 cases);
 # B searches more (96 against 75 research rounds) and keeps the Triage scenarios as they were (18/18; 12/18 with A).
-# The team chose B; A is kept here to be tested again: set_trigger_policy("A") in agents/triage/agent.py.
+# The team chose B; A is kept here to be tested again: agents/orchestration/experiments/run_trigger_policy.py --policy A.
 TRIGGER_RULES = {
     "A": """   Also, if no analyst message says anything about recent changes, ask ONCE whether anything
    changed right before the problem started (a deploy, a command, a configuration or data
@@ -89,7 +89,7 @@ TRIGGER_RULES = {
 TRIGGER_POLICY = "B"
 
 
-def build_system_prompt(policy=TRIGGER_POLICY):
+def build_system_prompt(policy: str = TRIGGER_POLICY) -> str:
     """The system prompt with the rule of the chosen policy ("A" or "B")."""
     return SYSTEM_PROMPT_TEMPLATE.replace("<<TRIGGER_RULE>>", TRIGGER_RULES[policy])
 

@@ -8,7 +8,7 @@ The questions were written to test the search, not as analyst messages, so some 
 Triage agent (ask_user). This step shows how many, and whether the symptoms make sense.
 
 The Triage agent's model calls go through rag/limite_llm.py (calls per minute + long waits on HTTP 429),
-without changing Mari's code: this script wraps agents.triage.agent.chat.
+without changing Mari's code: this script wraps agents.triage.agent.call_llm_model.
 
 Usage (from the repository root):
     multiagent_env/bin/python -I agents/orchestration/experiments/run_triage.py [--questions q01,q-012]
@@ -33,18 +33,14 @@ from rag import limite_llm  # noqa: E402
 
 QUESTION_FILES = [ROOT / "rag/avaliacao/perguntas.json", ROOT / "agents/research/experiments/questions_hard.json"]
 
-_original_chat = triage_agent.chat
+_original_chat = triage_agent.call_llm_model
 
 
 def _chat_with_limit(messages, tools=None, max_tokens=2048):
     return limite_llm.chamar(lambda: _original_chat(messages, tools=tools, max_tokens=max_tokens), aviso="triage")
 
 
-triage_agent.chat = _chat_with_limit  # every call of run_agent() now respects the rate limit
-
-
-def tool_calls_in(messages):
-    return [(c["function"]["name"], c["function"]["arguments"]) for m in messages for c in m.get("tool_calls", [])]
+triage_agent.call_llm_model = _chat_with_limit  # every call of run_agent() now respects the rate limit
 
 
 def main() -> None:
@@ -68,10 +64,8 @@ def main() -> None:
                "expected": sorted(set(q.get("esperado", [])) | set(q.get("aceitos", []))),
                "initial_search_position": q.get("posicao_busca_inicial")}
         try:
-            result, messages = triage_agent.run_agent(q["pergunta"])
-            row.update({"next_step": next_step(result), "triage_result": result.model_dump(),
-                        "tool_calls": tool_calls_in(messages),
-                        "model_calls": sum(m["role"] == "assistant" for m in messages)})
+            result = triage_agent.run_agent(q["pergunta"])
+            row.update({"next_step": next_step(result), "triage_result": result.model_dump()})
         except Exception as e:  # record it and go on
             row["error"] = f"{type(e).__name__}: {str(e)[:300]}"
         row["seconds"] = round(time.time() - t, 1)

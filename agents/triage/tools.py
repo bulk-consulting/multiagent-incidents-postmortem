@@ -7,11 +7,12 @@ A tool has two parts:
 """
 import json
 from pathlib import Path
+from typing import Optional
 
 DATA_FILE = Path(__file__).parent / "data" / "investigations.json"
 
 
-def list_investigations(service=None):
+def list_investigations(service: Optional[str] = None) -> dict:
     """Return the recent investigations (for now, read from a JSON file).
 
     If `service` is given, return only the investigations of that service.
@@ -72,7 +73,7 @@ TOOLS = [
 ]
 
 
-def clean_tool_name(name):
+def clean_tool_name(name: str) -> str:
     """GPT-OSS sometimes glues extra text to the tool name (for example 'list_investigationscommentary').
     If the name starts with a known tool name, use the known name."""
     for known in TOOL_FUNCTIONS:
@@ -81,7 +82,7 @@ def clean_tool_name(name):
     return name
 
 
-def run_tool(name, arguments_json):
+def run_tool(name: str, arguments_json: str) -> dict:  # the tool result, or {"error": ...}
     """Run the tool the model asked for and return its result.
 
     If something goes wrong, return {"error": ...}. That error goes back to the model,

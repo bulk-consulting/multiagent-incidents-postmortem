@@ -78,8 +78,8 @@ NEW_RULES = """
 assert OLD_EXAMPLE in triage_prompts.SYSTEM_PROMPT
 triage_agent.SYSTEM_PROMPT = triage_prompts.SYSTEM_PROMPT.replace(OLD_EXAMPLE, NEW_EXAMPLE).rstrip() + "\n" + NEW_RULES
 triage_agent.parse_triage_answer = parse_exp
-_original_chat = triage_agent.chat
-triage_agent.chat = lambda messages, tools=None, max_tokens=2048: limite_llm.chamar(
+_original_chat = triage_agent.call_llm_model
+triage_agent.call_llm_model = lambda messages, tools=None, max_tokens=2048: limite_llm.chamar(
     lambda: _original_chat(messages, tools=tools, max_tokens=max_tokens), aviso="triage")
 
 
@@ -131,10 +131,8 @@ def answer_for(questions, conversation):
 
 def run_triage(description):
     t = time.time()
-    result, messages = triage_agent.run_agent(description)
+    result = triage_agent.run_agent(description)
     return {"description": description, "next_step": next_step(result), "result": result.model_dump(),
-            "tool_calls": [(c["function"]["name"], c["function"]["arguments"])
-                           for m in messages for c in m.get("tool_calls", [])],
             "seconds": round(time.time() - t, 1)}
 
 

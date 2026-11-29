@@ -4,7 +4,7 @@ Records, step by step, everything that happens in one investigation through the 
 For each node: what it read from the state, what the agent did inside (the model's messages, tool calls, searches,
 the Diagnosis comparisons and the rules applied, the Reporting attempts) and what it wrote back; and, after each
 node, which routing rule chose the next one. The agents are not changed: the script wraps the functions the graph
-uses to call them (graph.run_triage, run_research, run_diagnosis, run_reporting).
+uses to call them (agents.triage.node.run_agent, graph.run_research, run_diagnosis, run_reporting).
 
 Scenarios: a vague message → the Triage agent asks → pause → the analyst answers → Research → Diagnosis (with the
 refinement loop) → Reporting. Every pause is answered (up to MAX_ANALYST_ROUNDS): the first answer is the scenario's,
@@ -30,6 +30,7 @@ from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
 from langgraph.types import Command  # noqa: E402
 
 import agents.orchestration.graph as graph  # noqa: E402
+import agents.triage.node as triage_node  # noqa: E402
 from agents.diagnosis import agent as diagnosis_agent  # noqa: E402
 from agents.diagnosis.schema import parse_diagnosis_answer  # noqa: E402
 from agents.orchestration.state import make_serializer  # noqa: E402
@@ -71,12 +72,8 @@ def _short(text, n=1500):
 
 def traced_triage(description):
     t0 = time.time()
-    result, messages = run_triage_agent(description)
+    result = run_triage_agent(description)
     inside.append({"agent": "triage", "seconds": round(time.time() - t0, 1), "input": {"description": description},
-                   "messages": [{"role": m["role"], "content": _short(m.get("content") or ""),
-                                 "tool_calls": [{"name": c["function"]["name"], "arguments": c["function"]["arguments"]}
-                                                for c in m.get("tool_calls") or []]}
-                                for m in messages[1:]],  # the system prompt is in agents/triage/prompts.py
                    "result": _dump(result)})
     return result
 
@@ -146,7 +143,7 @@ def run_phase(g, graph_input, config, steps):
 
 
 def main() -> None:
-    graph.run_triage, graph.run_research = traced_triage, traced_research
+    triage_node.run_agent, graph.run_research = traced_triage, traced_research
     graph.run_diagnosis, graph.run_reporting = traced_diagnosis, traced_reporting
     g = graph.build_graph(InMemorySaver(serde=make_serializer()))
     config = {"configurable": {"thread_id": f"WALK-{time.time():.0f}"}}

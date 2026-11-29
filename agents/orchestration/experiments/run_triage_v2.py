@@ -79,13 +79,9 @@ SYSTEM_PROMPT_V2 = triage_prompts.SYSTEM_PROMPT.replace(OLD_EXAMPLE, NEW_EXAMPLE
 # swap only while this script runs
 triage_agent.SYSTEM_PROMPT = SYSTEM_PROMPT_V2
 triage_agent.parse_triage_answer = parse_triage_answer_v2
-_original_chat = triage_agent.chat
-triage_agent.chat = lambda messages, tools=None, max_tokens=2048: limite_llm.chamar(
+_original_chat = triage_agent.call_llm_model
+triage_agent.call_llm_model = lambda messages, tools=None, max_tokens=2048: limite_llm.chamar(
     lambda: _original_chat(messages, tools=tools, max_tokens=max_tokens), aviso="triage v2")
-
-
-def tool_calls_in(messages):
-    return [(c["function"]["name"], c["function"]["arguments"]) for m in messages for c in m.get("tool_calls", [])]
 
 
 def main() -> None:
@@ -109,10 +105,8 @@ def main() -> None:
                "expected": sorted(set(q.get("esperado", [])) | set(q.get("aceitos", []))),
                "initial_search_position": q.get("posicao_busca_inicial")}
         try:
-            result, messages = triage_agent.run_agent(q["pergunta"])
-            row.update({"next_step": next_step(result), "triage_result": result.model_dump(),
-                        "tool_calls": tool_calls_in(messages),
-                        "model_calls": sum(m["role"] == "assistant" for m in messages)})
+            result = triage_agent.run_agent(q["pergunta"])
+            row.update({"next_step": next_step(result), "triage_result": result.model_dump()})
         except Exception as e:
             row["error"] = f"{type(e).__name__}: {str(e)[:300]}"
         row["seconds"] = round(time.time() - t, 1)

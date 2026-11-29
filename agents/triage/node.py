@@ -1,44 +1,46 @@
-"""The Triage agent as a LangGraph node.
+"""The Triage agent as a node of the main LangGraph graph (agents/orchestration/graph.py).
 
-We do not rewrite the agent. The agent keeps its own loop (agent.py). This file only wraps it
-in two small functions that a LangGraph graph can use:
-
-    triage_node          reads the analyst message from the shared state, runs the agent,
-                         and writes the result back into the state
-    route_after_triage   reads the result from the state and says where the graph goes next
-
-How to plug it into a graph (the graph itself is built by whoever owns the main flow):
+The graph adds this function as it is:
 
     graph.add_node("triage", triage_node)
-    graph.add_edge(START, "triage")
-    graph.add_conditional_edges("triage", route_after_triage, {
-        ASK_USER: END,                  # send the questions back to the analyst
-        TELL_RELATED_INCIDENT: END,     # tell the analyst the incident already exists
-        GO_TO_RESEARCH: "research",     # continue with the Research agent
-    })
 
-Shared state keys (the names of docs/E5_Orchestrated_Multi_Agent_System/E5_Estado_e_Formatos.md, section 3):
+What the node reads and writes in the shared state (the names of
+docs/E5_Orchestrated_Multi_Agent_System/E5_Estado_e_Formatos.md, section 3):
 
-    description      in   the analyst message (and their answers, when the graph asked for more information)
-    triage_result    out  the full TriageResult (symptoms, service, triggers, category, questions, related incident)
-    symptoms         out  the symptoms alone, which is the input the Research agent expects
+    description        in   the analyst message (and their answers, when the graph asked for more information)
+    triage_result      out  the full TriageResult (symptoms, service, triggers, category, questions, related incident),
+                            or None if the agent failed
+    symptoms           out  the symptoms alone, which is the input the Research agent expects
+    pending_questions  out  only when information is missing: the questions for the analyst (the graph pauses with them)
+    trace / errors     out  one line for the logs (and the error, if the agent failed)
 
 The agent's messages history stays inside the agent. It is not put in the shared state,
 because the Research agent has its own "messages" key and the two would mix.
+
+Where the graph goes next is decided by routing.next_step, which the graph calls directly.
 """
+import time
+
+from agents.orchestration.trace import trace_error, trace_step
 from agents.triage.agent import run_agent
-from agents.triage.routing import next_step
 
 
 def triage_node(state: dict) -> dict:
-    """Run the Triage agent on the analyst message. Returns only the keys it updates."""
-    result, _messages_history = run_agent(state["description"])
-    return {
-        "triage_result": result,
-        "symptoms": result.symptoms,
-    }
+    """Runs the Triage agent on the analyst message. Returns only the state keys it changes."""
+    start = time.time()
 
+    # 1. Run the agent. If it fails (the model is down, or no valid answer in 5 turns), the graph does not
+    #    break: triage_result is None, and the graph ends with an inconclusive report.
+    try:
+        result = run_agent(state["description"])
+    except Exception as error:
+        return {"triage_result": None, **trace_error("triage", start, error)}
 
-def route_after_triage(state: dict) -> str:
-    """Conditional edge: the same "Decision in code" as before (routing.py)."""
-    return next_step(state["triage_result"])
+    # 2. Update State: What the other nodes read from the state.
+    update = {"triage_result": result, "symptoms": list(result.symptoms)}
+    if not result.enough_information:
+        update["pending_questions"] = list(result.missing_information)
+
+    # 3. Terminal Logs, for example "enough information: True; symptoms: 2".
+    summary = f"enough information: {result.enough_information}; symptoms: {len(result.symptoms)}"
+    return {**update, **trace_step("triage", start, summary)}

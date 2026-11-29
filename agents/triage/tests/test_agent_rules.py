@@ -9,7 +9,7 @@ Run from the repository root:
 """
 import json
 
-from agents.triage.agent import check_related_incident, check_tool_was_used
+from agents.triage.validation import check_related_incident, check_tool_was_used
 from agents.triage.schema import RelatedIncident, TriageResult
 from agents.triage.tests.checks import Checker
 from agents.triage.tools import list_investigations

@@ -77,9 +77,9 @@ PYTHONPATH=. multiagent_env/bin/python -m agents.orchestration.tests.test_graph 
 PYTHONPATH=. multiagent_env/bin/python -m agents.orchestration.tests.test_state   # 10 verificações
 ```
 
-Os agentes são chamados pelas variáveis `graph.run_triage`, `graph.run_research`, `graph.run_diagnosis` e
-`graph.run_reporting`; os testes
-trocam essas variáveis por agentes falsos com respostas prontas.
+O nó do Triagem é o de `agents/triage/node.py`, colocado no grafo como está. Os outros agentes são chamados
+pelas variáveis `graph.run_research`, `graph.run_diagnosis` e `graph.run_reporting`. Os testes trocam essas
+variáveis (e `agents.triage.node.run_agent`) por agentes falsos com respostas prontas.
 
 ## O Relatório (agente da Mari)
 

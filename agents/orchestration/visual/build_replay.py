@@ -46,11 +46,12 @@ def frame(node, title, lines=(), state=(), edge=None, kind=None, seconds=None, r
 def triage_frames(step, inside, edge):
     out = []
     i = inside[0]
-    first = i["messages"][0]["content"] if i["messages"] else ""
+    messages = i.get("messages", [])  # older recordings only: the Triage agent no longer returns its history
+    first = messages[0]["content"] if messages else i["input"]["description"]
     out.append(frame("triage", "A Triagem lê o que o analista escreveu",
                      [f"“{short(first, 260)}”", "1 chamada ao modelo, com o prompt de agents/triage/prompts.py"],
                      edge=edge, seconds=i["seconds"], wait=1.2, sub="read"))
-    for m in i["messages"]:
+    for m in messages:
         for c in m.get("tool_calls") or []:
             out.append(frame("triage", f"Chama a ferramenta {c['name']}",
                              [f"argumentos: {c['arguments']}",

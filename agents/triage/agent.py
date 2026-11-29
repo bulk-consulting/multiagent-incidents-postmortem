@@ -1,107 +1,105 @@
-"""The triage agent: an LLM that can use a tool, inside a loop.
+"""The Triage agent: reads the analyst's message and decides if there is enough information to investigate.
 
-run_agent(user_message) returns two things:
-  - the TriageResult (the validated answer),
-  - the full messages history (useful to see what happened step by step).
+How it works (an "agent loop"):
+  1. We send the conversation to the model.
+  2. The model can ask to use a tool (list_investigations). If it does, the code runs the tool, adds the
+     result to the conversation and goes back to step 1.
+  3. When the model answers without asking for a tool, that is its final answer. The code checks it
+     (validation.py). If it is not valid, the code tells the model what is wrong and goes back to step 1.
+
+run_agent(user_message) returns the TriageResult (the checked answer).
 """
 import json
 
-from agents.triage.llm import chat
-from agents.triage.prompts import SYSTEM_PROMPT, build_system_prompt
-from agents.triage.schema import parse_triage_answer
+from agents.triage.llm import call_llm_model
+from agents.triage.prompts import SYSTEM_PROMPT
+from agents.triage.schema import TriageResult, parse_triage_answer
 from agents.triage.tools import TOOLS, clean_tool_name, run_tool
+from agents.triage.validation import check_related_incident, check_tool_was_used
 
-MAX_TURNS = 5  # the code, not the model, decides the maximum number of loops
-
-
-def set_trigger_policy(policy):
-    """Choose when the agent asks about recent changes: "B" (default) or "A" (see agents/triage/prompts.py)."""
-    global SYSTEM_PROMPT
-    SYSTEM_PROMPT = build_system_prompt(policy)
+# A turn is one call to the model. Every call counts: asking for a tool and fixing a wrong answer too.
+# If the model has no valid answer after 5 turns, we give up.
+MAX_TURNS = 5
 
 
-def open_investigation_ids(messages):
-    """The ids of the OPEN investigations that the tool returned during this run."""
-    ids = set()
-    for message in messages:
-        if message["role"] != "tool":
-            continue
-        data = json.loads(message["content"])
-        # An error result is also a dict, but it has no "investigations" key.
-        for item in data.get("investigations", []):
-            if item["status"] == "open":
-                ids.add(item["incident_id"])
-    return ids
-
-
-def check_related_incident(result, messages):
-    """The related incident must be a real, open investigation returned by the tool.
-    This stops the model from inventing an id. Raises ValueError if it is not."""
-    if result.related_incident is None:
-        return
-    allowed = open_investigation_ids(messages)
-    if result.related_incident.incident_id not in allowed:
-        raise ValueError(
-            f"related_incident must be one of the open investigations returned by "
-            f"the tool: {sorted(allowed)}. If none of them is the same problem, use null."
-        )
-
-
-def check_tool_was_used(result, messages):
-    """If there is enough information, the agent must check the investigations first.
-    Without this rule the model sometimes answers directly and misses a duplicate.
-    Raises ValueError if the tool was not used."""
-    tool_was_used = any(message["role"] == "tool" for message in messages)
-    if result.enough_information and not tool_was_used:
-        raise ValueError(
-            "enough_information is true, so you must first call list_investigations "
-            "to check whether the problem is already being investigated."
-        )
-
-
-def run_agent(user_message):
-    # The messages history: this is the agent's memory during one run.
-    messages = [
+def run_agent(user_message: str) -> TriageResult:
+    # The messages history is the agent's memory during one run. It starts with the instructions and the
+    # analyst's message; every turn adds more messages to the end of the list.
+    message_history = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": user_message},
     ]
 
-    for _ in range(MAX_TURNS):
-        reply = chat(messages, tools=TOOLS)
-        tool_calls = reply.get("tool_calls")
+    for turn in range(1, MAX_TURNS + 1):
+        # 1. Send the whole conversation to the model.
+        reply = call_llm_model(message_history, tools=TOOLS)
 
-        # The model asked for a tool.
-        if tool_calls:
-            # Save its request in the list...
-            for call in tool_calls:
-                call["function"]["name"] = clean_tool_name(call["function"]["name"])
-            messages.append(
-                {"role": "assistant", "content": reply.get("content") or "", "tool_calls": tool_calls}
-            )
-            # ...run each tool and add the result to the list. Then the loop calls the model again.
-            for call in tool_calls:
-                result = run_tool(call["function"]["name"], call["function"]["arguments"])
-                messages.append(
-                    {"role": "tool", "tool_call_id": call["id"], "content": json.dumps(result)}
-                )
+        # 2. If the model asked for a tool: run it, then start the next turn (continue = go back to step 1).
+        if reply.get("tool_calls"):
+            use_tool_and_update_message_history(reply, message_history)
             continue
 
-        # No tool requested: the model gave its final answer. Check it.
-        text = reply.get("content") or ""
-        messages.append({"role": "assistant", "content": text})
-        try:
-            result = parse_triage_answer(text)
-            check_tool_was_used(result, messages)
-            check_related_incident(result, messages)
-            return result, messages
-        except ValueError as error:
-            # Not valid: tell the model what is wrong and let it try again.
-            messages.append(
-                {
-                    "role": "user",
-                    "content": f"Your answer is not valid: {error}\n"
-                    "Fix it. Your final answer must be only the JSON object.",
-                }
-            )
+        # 3. The model gave its final answer. "content" can be None, so we use "" in that case.
+        answer_text = reply.get("content") or ""
+        message_history.append({"role": "assistant", "content": answer_text})
+
+        # 4. Check if the model's answer is valid.
+        result, problem = check_final_answer(answer_text, message_history)
+
+        # 5. If there is a problem, tell the model what is wrong. In the next turn it tries again.
+        if problem:
+            message_history.append({
+                "role": "user",
+                "content": f"Your answer is not valid: {problem}\nFix it. Your final answer must be only the JSON object.",
+            })
+
+        else:
+            # 6. Valid answer: return the result.
+            return result
 
     raise RuntimeError(f"The agent did not produce a valid answer in {MAX_TURNS} turns")
+
+
+def use_tool_and_update_message_history(reply: dict, messages: list) -> None:
+    """Runs the tools the model asked for and adds, to the end of `messages`, the request and each result.
+
+    This function returns nothing: it changes the `messages` list itself (and fixes the tool names in `reply`).
+
+    The model asks for a tool like this (the arguments come as JSON text):
+        {"id": "call_1", "function": {"name": "list_investigations", "arguments": '{"service": "checkout"}'}}
+    """
+    tool_calls = reply["tool_calls"]
+
+    # 1. Fix the tool names (the model sometimes glues extra text to the name, see tools.clean_tool_name).
+    for call in tool_calls:
+        call["function"]["name"] = clean_tool_name(call["function"]["name"])
+
+    # 2. Save the model's request. The model needs to see, in the next turn, which tools it asked for.
+    #    "content" can be None here too, so we use "".
+    messages.append({"role": "assistant", "content": reply.get("content") or "", "tool_calls": tool_calls})
+
+    # 3. Run each tool and save its result. The "tool_call_id" tells the model which request this result answers.
+    for call in tool_calls:
+        tool_result = run_tool(call["function"]["name"], call["function"]["arguments"])
+        messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(tool_result)})
+
+
+def check_final_answer(answer_text: str, messages: list) -> tuple:  # usually (TriageResult, None)
+    """Checks the model's final answer and returns two values: (result, problem).
+
+      Valid answer:     (the TriageResult, None)
+      Not valid:        (None, a text that explains the problem to the model)
+
+    Example of a problem: "enough_information is true, so you must first call list_investigations...".
+    """
+    try:
+        # 1. The text must be a JSON object with the fields of TriageResult (schema.py).
+        result = parse_triage_answer(answer_text)
+
+        # 2. The answer must follow the 2 rules of validation.py.
+        check_tool_was_used(result, messages)
+        check_related_incident(result, messages)
+    except ValueError as error:
+        return None, str(error)
+
+    return result, None

@@ -1,12 +1,13 @@
-"""Minimal client for the LLM (GPT-OSS-20B on NVIDIA NIM).
+"""Minimal client for the LLM on NVIDIA NIM (the model name is LLM_MODEL in .env).
 
-One function: chat(messages, tools=None) -> the model's reply (a dict).
+One function: call_llm_model(messages, tools=None) -> the model's reply (a dict).
 
 The key goes in the .env file at the repository root (it is not in git):
     NVIDIA_API_KEY=nvapi-...
 """
 import time
 from pathlib import Path
+from typing import Optional
 
 import httpx
 from dotenv import dotenv_values
@@ -26,10 +27,23 @@ ATTEMPTS = 3
 WAIT_SECONDS = 15
 
 
-def chat(messages, tools=None, max_tokens=2048, temperature=None, **options):
+def call_llm_model(messages: list, tools: Optional[list] = None, max_tokens: int = 2048,
+                   temperature: Optional[float] = None, **options) -> dict:  # the model's message
     """Send the messages history to the model and return its reply message.
 
-    If the model wants to use a tool, the reply has a "tool_calls" entry.
+    NVIDIA returns a big JSON (with ids, token counts, etc.). We only return the part that matters, the
+    model's message. It comes in one of two shapes:
+
+      The model answers with text:
+        {"role": "assistant", "content": '{"enough_information": true, ...}'}
+
+      The model asks for a tool (no text, or very little):
+        {"role": "assistant", "content": None,
+         "tool_calls": [{"id": "call_1", "type": "function",
+                         "function": {"name": "list_investigations", "arguments": '{"service": "checkout"}'}}]}
+
+    With the reasoning on, it can also have "reasoning_content" (what the model "thought"); we do not use it.
+
     temperature: None keeps the model's default (the Triage agent uses the default).
     options: other fields for the NIM request, passed as they are (e.g. top_p=0.95, or
     chat_template_kwargs={"enable_thinking": False} to turn the model's reasoning off).
@@ -72,3 +86,7 @@ def chat(messages, tools=None, max_tokens=2048, temperature=None, **options):
             time.sleep(WAIT_SECONDS)
 
     raise RuntimeError(f"The model call failed {ATTEMPTS} times. Last problem: {problem}")
+
+
+# The Diagnosis and Reporting agents also use this function, with its old name "chat".
+chat = call_llm_model

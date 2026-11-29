@@ -18,7 +18,7 @@ trabalho dos agentes seguintes.
 |---|---|
 | Extrair os sintomas e o serviço afetado | o LLM lê a mensagem e preenche `symptoms` e `affected_service` |
 | Decidir se a informação basta | o LLM preenche `enough_information`; precisa de um sintoma **e** de onde ocorre |
-| Pedir o que falta | `missing_information`, com perguntas no idioma do analista; quando já precisa perguntar o sintoma ou o serviço, pergunta junto, uma única vez, se algo mudou logo antes do problema (E5, política B; a política A, perguntar sempre, fica em `prompts.py` com `set_trigger_policy("A")`) |
+| Pedir o que falta | `missing_information`, com perguntas no idioma do analista; quando já precisa perguntar o sintoma ou o serviço, pergunta junto, uma única vez, se algo mudou logo antes do problema (E5, política B; a política A, perguntar sempre, fica em `prompts.py` e pode ser testada com `run_trigger_policy.py --policy A`) |
 | Registrar as mudanças citadas | `triggers` (E5): cada mudança que o analista citou (deploy, comando, configuração...), todas, não só a mais recente |
 | Evitar investigação duplicada | consulta `list_investigations` e preenche `related_incident` se achar a mesma |
 | Dar uma pista de categoria | `category` (opcional), só quando a mensagem deixa claro; ajuda a pesquisa depois |
@@ -108,7 +108,7 @@ O laço roda no máximo **5 vezes** (`MAX_TURNS`); se não houver resposta váli
 3. **Mesmo problema?** Só se o serviço **e** os sintomas coincidem. Outro sintoma no mesmo serviço é outro
    problema. Investigações fechadas nunca contam.
 
-### 5.2 O que o código garante (`agent.py`)
+### 5.2 O que o código garante (`validation.py`)
 
 | Regra | Por quê |
 |---|---|
@@ -154,9 +154,9 @@ Cenários: `duplicate`, `duplicate_in_portuguese`, `new_problem`, `same_service_
 
 ### Comandos da demonstração (3 casos)
 
-Cada comando mostra a Messages history completa, o resultado em JSON e o próximo passo. Rodar um de cada vez.
+Cada comando mostra o resultado em JSON e o próximo passo. Rodar um de cada vez.
 
-Caso 1, mensagem vaga. Esperado: `ask_user`, sem usar a ferramenta.
+Caso 1, mensagem vaga. Esperado: `ask_user`.
 
 ```bash
 .venv/Scripts/python.exe -m agents.triage.tests.test_agent_loop "Something is broken, please help!"
@@ -210,21 +210,26 @@ Depois de renomear `id` para `incident_id`, o cenário `duplicate` foi rodado de
 | `schema.py` | esquema Pydantic da resposta (`TriageResult`, `RelatedIncident`) |
 | `tools.py` | a ferramenta `list_investigations` e sua descrição para o modelo |
 | `prompts.py` | instruções do agente |
-| `agent.py` | o laço, as 2 regras de proteção e `run_agent` |
+| `agent.py` | `run_agent`: o laço do agente (chamar o modelo, rodar a ferramenta, conferir a resposta) |
+| `validation.py` | as 2 regras que o código confere na resposta final |
 | `routing.py` | a decisão final: `ask_user`, `tell_related_incident`, `go_to_research` |
 | `llm.py` | cliente do NVIDIA NIM com novas tentativas em erro temporário |
 | `data/investigations.json` | investigações de teste |
-| `node.py` | o agente como nó do LangGraph (duas funções que embrulham o agente, sem reescrevê-lo) |
+| `node.py` | o nó do Triagem no grafo principal (`triage_node`) |
 | `tests/` | testes sem modelo e cenários reais |
 
 ## 11. Como nó do LangGraph
 
-O agente mantém o próprio laço (`agent.py`). O arquivo `node.py` só o embrulha para o grafo principal:
+O agente mantém o próprio laço (`agent.py`). O grafo principal usa o nó do `node.py` como está:
+`graph.add_node("triage", triage_node)`.
 
-| Função | O que faz |
+| O nó | O que faz |
 |---|---|
-| `triage_node(state)` | lê `description` do estado, roda o agente e escreve `triage_result` (o `TriageResult` completo) e `symptoms` (a entrada do Agente Pesquisa) |
-| `route_after_triage(state)` | aresta condicional: devolve `ask_user`, `tell_related_incident` ou `go_to_research`, a mesma decisão do `routing.py` |
+| lê | `description` (a mensagem do analista e as respostas dele) |
+| escreve | `triage_result` (o `TriageResult` completo), `symptoms` (a entrada do Agente Pesquisa), `pending_questions` (quando falta informação) e uma linha de `trace` para os logs |
+| se o agente falha | grava `triage_result: None` e o erro; o grafo segue e termina com um relatório inconclusivo |
+
+Para onde o grafo vai depois quem decide é o `next_step` do `routing.py`, que o grafo chama direto.
 
 A Messages history fica dentro do agente e não entra no estado compartilhado, porque o Agente Pesquisa tem a
 sua própria chave `messages` e as duas se misturariam.

@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from agents.diagnosis.schema import DiagnosisResult, Hypothesis
 from agents.orchestration import graph
+from agents.triage import node as triage_node
 from agents.triage.schema import RelatedIncident, TriageResult
 from api.main import app
 
@@ -46,7 +47,7 @@ def use_fake_agents(triage, diagnosis=SUFFICIENT):
             raise triage
         return triage
 
-    graph.run_triage = fake_triage
+    triage_node.run_agent = fake_triage
     graph.run_research = lambda description, symptoms, request, previous: {"findings": [FINDING],
                                                                            "seen_ids": ["DAN-015"]}
     graph.run_diagnosis = lambda *args: diagnosis

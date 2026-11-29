@@ -63,7 +63,7 @@ def main() -> None:
         description, triage = triage_output(case_id, a.round)
         if a.live_triage:  # the current Triage agent (with the triggers list), on the same conversation
             from agents.triage.agent import run_agent as run_triage
-            live, _ = run_triage(description)
+            live = run_triage(description)
             triage = {"affected_service": live.affected_service, "triggers": list(live.triggers),
                       "symptoms": list(live.symptoms), "category": live.category}
         tools.HIDDEN_IDS = {case_id} if a.hide_right else set()

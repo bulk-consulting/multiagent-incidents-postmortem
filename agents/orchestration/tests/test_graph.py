@@ -1,6 +1,6 @@
 """Integration test of the main graph with fake agents (no model, no database): it runs in a few seconds.
 
-The fakes replace graph.run_triage, graph.run_research and graph.run_diagnosis. The checkpointer is an InMemorySaver
+The fakes replace agents.triage.node.run_agent, graph.run_research and graph.run_diagnosis. The checkpointer is an InMemorySaver
 with the same serializer as the demo (state.make_serializer) and LANGGRAPH_STRICT_MSGPACK on, so a Pydantic class
 missing from STATE_CLASSES would break the test.
 
@@ -27,6 +27,7 @@ from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
 from langgraph.types import Command  # noqa: E402
 
 import agents.orchestration.graph as graph  # noqa: E402
+import agents.triage.node as triage_node  # noqa: E402
 from agents.diagnosis.schema import DiagnosisResult, Hypothesis  # noqa: E402
 from agents.orchestration.state import MAX_REPORT_FIXES, MAX_RESEARCH_ROUNDS, make_serializer  # noqa: E402
 from agents.triage.schema import RelatedIncident, TriageResult  # noqa: E402
@@ -64,7 +65,8 @@ class Fakes:
     def __init__(self, triage=None, research=None, diagnosis=None):
         self.triage, self.research, self.diagnosis = triage or [], research or [], diagnosis or []
         self.calls = {"triage": [], "research": [], "diagnosis": []}
-        graph.run_triage, graph.run_research, graph.run_diagnosis = self.run_triage, self.run_research, self.run_diagnosis
+        triage_node.run_agent = self.run_triage
+        graph.run_research, graph.run_diagnosis = self.run_research, self.run_diagnosis
         graph.run_reporting = graph.code_report_node  # the report built in code, instead of the LLM
 
     @staticmethod

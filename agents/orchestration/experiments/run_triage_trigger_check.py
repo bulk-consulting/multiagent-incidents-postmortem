@@ -46,7 +46,7 @@ def main() -> None:
         for kind, text in (("first message", first), ("whole conversation", full)):
             row = {"case": case_id, "input": kind, "text": text}
             try:
-                result, _ = run_agent(text)
+                result = run_agent(text)
                 asks_change = any(CHANGE_WORDS.search(q) for q in result.missing_information)
                 row.update({"enough_information": result.enough_information, "questions": result.missing_information,
                             "asks_about_changes": asks_change, "triggers": result.triggers,

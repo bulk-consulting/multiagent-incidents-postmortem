@@ -37,6 +37,7 @@ from langgraph.types import Command  # noqa: E402
 
 import agents.orchestration.graph as graph  # noqa: E402
 import agents.triage.agent as triage_agent  # noqa: E402
+from agents.triage.prompts import build_system_prompt  # noqa: E402
 from agents.orchestration.state import make_serializer  # noqa: E402
 
 CASES = ["DAN-104", "DAN-145", "DAN-211", "DAN-125", "DAN-018", "DAN-017", "DAN-116", "DAN-164",
@@ -121,7 +122,7 @@ def main() -> None:
                     help="the Reporting agent's model with the reasoning off and temperature 0 (the test of "
                          "2026-11-25, section 17 of the report; since then it is the default in agents/reporting)")
     a = ap.parse_args()
-    triage_agent.set_trigger_policy(a.policy)
+    triage_agent.SYSTEM_PROMPT = build_system_prompt(a.policy)  # the rule of policy A or B
     if not a.real_report:
         graph.run_reporting = graph.code_report_node  # the report in code: not measured here
     if a.report_no_thinking:

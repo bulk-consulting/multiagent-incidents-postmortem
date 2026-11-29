@@ -14,9 +14,10 @@
 The contract (state keys, formats, who owns each node) is docs/E5_Orchestrated_Multi_Agent_System/E5_Estado_e_Formatos.md; the state is
 agents/orchestration/state.py.
 
-The agents are not rewritten: each node calls an agent and writes its result into the state. The agents are reached
-through the module variables run_triage, run_research, run_diagnosis and run_reporting, so the integration tests can
-replace them with fake ones (no model call).
+The agents are not rewritten: each node calls an agent and writes its result into the state. The Triage node is
+Mari's (agents/triage/node.py), added to the graph as it is. The other agents are reached through the module variables
+run_research, run_diagnosis and run_reporting, so the integration tests can replace them with fake ones (no model
+call); for the Triage agent the tests replace agents.triage.node.run_agent.
 
 The report is written by Mari's Reporting agent (agents/reporting/node.py), which also validates it (sources and links
 in the findings, causes = the diagnosis hypotheses) and fixes it. When there is no diagnosis (an agent failed before
@@ -43,20 +44,54 @@ from agents.diagnosis import agent as diagnosis_agent
 from agents.orchestration.state import MAX_REPORT_FIXES, MAX_RESEARCH_ROUNDS, InvestigationState
 from agents.reporting.node import reporting_node
 from agents.reporting.related import related_incident_node as reporting_related_node
+from agents.orchestration.trace import trace_error as _error
+from agents.orchestration.trace import trace_step as _step
 from agents.research import agent as research_agent
-from agents.triage import node as triage_node_module
-from agents.triage.routing import ASK_USER, GO_TO_RESEARCH, TELL_RELATED_INCIDENT
+from agents.triage.node import triage_node
+from agents.triage.routing import ASK_USER, GO_TO_RESEARCH, TELL_RELATED_INCIDENT, next_step
 
 MAX_ANALYST_ROUNDS = 3   # answers the analyst can give in one investigation (triage + diagnosis questions)
 ANSWER_PREFIX = "\n\nAnalyst answer: "  # how an answer is joined to the description (same as the experiments)
 
 
+# ---------------------------------------------------------------- the graph
+
+def build_graph(checkpointer=None, report=None, validate_report=None, related_incident=None):
+    """The compiled main graph. checkpointer: InMemorySaver in the tests, PostgresSaver in the demo (needed for the
+    pause: interrupt). report: replaces report_node (Reporting agent + code fallback). validate_report: an optional
+    validation node after the report (e.g. validate_report_node). related_incident: replaces Mari's node."""
+    g = StateGraph(InvestigationState)
+    g.add_node("triage", triage_node)
+    related = related_incident or reporting_related_node
+
+    def related_incident_step(state):  # Mari's node + one line in the trace
+        start = time.time()
+        out = related(state)
+        rid = ((out.get("report") or {}).get("related_incident") or {}).get("incident_id")
+        return {**out, **_step("related_incident", start, f"already under investigation: {rid}")}
+
+    g.add_node("related_incident", related_incident_step)
+    g.add_node("research", research_node)
+    g.add_node("diagnosis", diagnosis_node)
+    g.add_node("ask_analyst", ask_analyst_node)
+    g.add_node("report", report or report_node)
+    if validate_report:
+        g.add_node("validate_report", validate_report)
+    g.add_edge(START, "triage")
+    g.add_conditional_edges("triage", route_after_triage)
+    g.add_edge("related_incident", END)
+    g.add_conditional_edges("research", route_after_research)
+    g.add_conditional_edges("diagnosis", route_after_diagnosis)
+    g.add_edge("ask_analyst", "triage")
+    if validate_report:  # optional: Mari's Reporting agent already validates its own report
+        g.add_edge("report", "validate_report")
+        g.add_conditional_edges("validate_report", route_after_validation)
+    else:
+        g.add_edge("report", END)
+    return g.compile(checkpointer=checkpointer)
+
+
 # ---------------------------------------------------------------- the agents (replaced by fakes in the tests)
-
-def _run_triage(description: str):
-    """Mari's Triage node (agents/triage/node.py)."""
-    return triage_node_module.triage_node({"description": description})["triage_result"]
-
 
 def _run_research(description: str, symptoms: list[str], request: str, previous: dict | None) -> dict:
     """The Research agent (hybrid mode, the best in the E5 tests). Returns its final state."""
@@ -71,35 +106,12 @@ def _run_diagnosis(description, triage: dict, findings, research_round: int, max
     return result
 
 
-run_triage = _run_triage
 run_research = _run_research
 run_diagnosis = _run_diagnosis
 run_reporting = reporting_node  # Mari's node: report, report_attempts, report_problems, errors
 
 
-def _step(node: str, start: float, summary: str) -> dict:
-    return {"trace": [{"node": node, "seconds": round(time.time() - start, 1), "summary": summary}]}
-
-
-def _error(node: str, start: float, e: Exception) -> dict:
-    text = f"{type(e).__name__}: {str(e)[:300]}"
-    return {"errors": [{"node": node, "error": text}], **_step(node, start, f"error: {text[:120]}")}
-
-
 # ---------------------------------------------------------------- nodes
-
-def triage_node(state: InvestigationState) -> dict:
-    start = time.time()
-    try:
-        result = run_triage(state["description"])
-    except Exception as e:  # the agent gave up (model down, invalid answers): inconclusive report
-        return {"triage_result": None, **_error("triage", start, e)}
-    update = {"triage_result": result, "symptoms": list(result.symptoms)}
-    if not result.enough_information:
-        update["pending_questions"] = list(result.missing_information)
-    return {**update, **_step("triage", start, f"enough information: {result.enough_information}; "
-                                               f"symptoms: {len(result.symptoms)}")}
-
 
 def research_node(state: InvestigationState) -> dict:
     start = time.time()
@@ -259,7 +271,7 @@ def route_after_triage(state: InvestigationState) -> Literal["ask_analyst", "rel
     result = state.get("triage_result")
     if result is None:  # the Triage agent failed
         return "report"
-    step = triage_node_module.route_after_triage({"triage_result": result})
+    step = next_step(result)  # the decision of the Triage agent (agents/triage/routing.py)
     if step == ASK_USER:
         if len(state.get("analyst_answers", [])) >= MAX_ANALYST_ROUNDS or not state.get("pending_questions"):
             return "report"
@@ -293,40 +305,3 @@ def route_after_validation(state: InvestigationState) -> Literal["report", "__en
     if state.get("report_problems") and state.get("report_attempts", 0) <= MAX_REPORT_FIXES:
         return "report"
     return END
-
-
-# ---------------------------------------------------------------- the graph
-
-def build_graph(checkpointer=None, report=None, validate_report=None, related_incident=None):
-    """The compiled main graph. checkpointer: InMemorySaver in the tests, PostgresSaver in the demo (needed for the
-    pause: interrupt). report: replaces report_node (Reporting agent + code fallback). validate_report: an optional
-    validation node after the report (e.g. validate_report_node). related_incident: replaces Mari's node."""
-    g = StateGraph(InvestigationState)
-    g.add_node("triage", triage_node)
-    related = related_incident or reporting_related_node
-
-    def related_incident_step(state):  # Mari's node + one line in the trace
-        start = time.time()
-        out = related(state)
-        rid = ((out.get("report") or {}).get("related_incident") or {}).get("incident_id")
-        return {**out, **_step("related_incident", start, f"already under investigation: {rid}")}
-
-    g.add_node("related_incident", related_incident_step)
-    g.add_node("research", research_node)
-    g.add_node("diagnosis", diagnosis_node)
-    g.add_node("ask_analyst", ask_analyst_node)
-    g.add_node("report", report or report_node)
-    if validate_report:
-        g.add_node("validate_report", validate_report)
-    g.add_edge(START, "triage")
-    g.add_conditional_edges("triage", route_after_triage)
-    g.add_edge("related_incident", END)
-    g.add_conditional_edges("research", route_after_research)
-    g.add_conditional_edges("diagnosis", route_after_diagnosis)
-    g.add_edge("ask_analyst", "triage")
-    if validate_report:  # optional: Mari's Reporting agent already validates its own report
-        g.add_edge("report", "validate_report")
-        g.add_conditional_edges("validate_report", route_after_validation)
-    else:
-        g.add_edge("report", END)
-    return g.compile(checkpointer=checkpointer)

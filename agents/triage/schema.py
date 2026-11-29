@@ -19,13 +19,6 @@ Category = Literal[
 CATEGORIES = list(get_args(Category))  # the same names as a plain list (used in the prompt)
 
 
-class RelatedIncident(BaseModel):
-    """An open investigation that is the same problem the analyst reports."""
-
-    incident_id: str  # example: "INC-042"
-    title: str  # the summary of that investigation
-
-
 class TriageResult(BaseModel):
     """Everything the triage agent returns for one analyst message."""
 
@@ -50,10 +43,11 @@ class TriageResult(BaseModel):
     missing_information: list[str] = Field(default_factory=list)
 
     # The open investigation that is the same problem, or None.
-    related_incident: Optional[RelatedIncident] = None
+    # "RelatedIncident" goes in quotes because that class is written further down in this file.
+    related_incident: Optional["RelatedIncident"] = None
 
     @model_validator(mode="after")
-    def check_consistency(self):
+    def check_consistency(self) -> "TriageResult":
         """Rules that involve more than one field."""
         if not self.enough_information:
             if not self.missing_information:
@@ -67,8 +61,16 @@ class TriageResult(BaseModel):
                 )
         return self
 
+class RelatedIncident(BaseModel):
+    """An open investigation that is the same problem the analyst reports."""
 
-def parse_triage_answer(text):
+    incident_id: str  # example: "INC-042"
+    title: str  # the summary of that investigation
+
+
+
+
+def parse_triage_answer(text: str) -> TriageResult:
     """Turn the model's text into a TriageResult.
 
     The model should answer with only a JSON object, but sometimes it adds words
