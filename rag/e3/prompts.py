@@ -7,7 +7,7 @@ Três partes:
     montar_pergunta()  junta a pergunta e o contexto na mensagem do usuário
 
 Formato da resposta: SCHEMA_RESPOSTA, que o modelo preenche por meio de uma ferramenta
-obrigatória (ver rag/llm.py). Assim a resposta já chega com as citações separadas, prontas para
+obrigatória (ver rag/e3/llm.py). Assim a resposta já chega com as citações separadas, prontas para
 o grafo conferir se cada ID citado está mesmo no contexto.
 
 Os postmortems vêm da web e são dados não confiáveis. O prompt manda tratar o contexto como

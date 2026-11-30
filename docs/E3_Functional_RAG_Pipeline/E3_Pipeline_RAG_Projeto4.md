@@ -14,10 +14,10 @@ o incidente esperado foi citado em todas as que tinham resposta no contexto, e n
 | Entrega | O que foi feito | Evidência |
 |---|---|---|
 | **3.1** Recuperação | busca em duas etapas no pgvector: 5 incidentes (pelo resumo e pelo texto) e os trechos mais parecidos de cada um, todos com a similaridade | `rag/busca.py` |
-| **3.2** Integração com a LLM | `openai/gpt-oss-20b` no NVIDIA NIM, com teste de conexão, resposta estruturada e novas tentativas em erro temporário | `rag/llm.py` |
-| **3.3** Pipeline de ponta a ponta | grafo do LangGraph: recuperar → montar_prompt → gerar → verificar_citacoes | `rag/grafo.py`, `rag/ver_fluxo.py` |
-| **3.4** Prompt engineering | system prompt com 8 regras, contexto em blocos por incidente, resposta em campos fixos; versões v1 e v2 | `rag/prompts.py` |
-| **3.5** Testes qualitativos | 12 perguntas, 3 rodadas com cada versão do prompt, cada resposta conferida contra o contexto | `rag/avaliacao/`, `rag/avaliacao/resultados/conferencia_prompt_v1_v2_2026-11-11.md` |
+| **3.2** Integração com a LLM | `openai/gpt-oss-20b` no NVIDIA NIM, com teste de conexão, resposta estruturada e novas tentativas em erro temporário | `rag/e3/llm.py` |
+| **3.3** Pipeline de ponta a ponta | grafo do LangGraph: recuperar → montar_prompt → gerar → verificar_citacoes | `rag/e3/grafo.py`, `rag/e3/ver_fluxo.py` |
+| **3.4** Prompt engineering | system prompt com 8 regras, contexto em blocos por incidente, resposta em campos fixos; versões v1 e v2 | `rag/e3/prompts.py` |
+| **3.5** Testes qualitativos | 12 perguntas, 3 rodadas com cada versão do prompt, cada resposta conferida contra o contexto | `rag/e3/avaliacao/`, `rag/e3/avaliacao/resultados/conferencia_prompt_v1_v2_2026-11-11.md` |
 
 ## 2. O fluxo (entrega 3.3)
 
@@ -74,14 +74,14 @@ O system prompt tem 8 regras. As principais:
    injection).
 
 As outras duas pedem a resposta no idioma da pergunta, sem emojis, e começando pelo que foi perguntado.
-Para ver o prompt montado: `rag/grafo.py "pergunta" --mostrar-prompt`.
+Para ver o prompt montado: `rag/e3/grafo.py "pergunta" --mostrar-prompt`.
 
 **v1 → v2:** as regras 2 e 3 entraram depois de ler as respostas da v1, que tinha contas inventadas
 ("~2,5 vezes o capital disponível") e medidas genéricas que o postmortem não citava.
 
 ## 5. Testes qualitativos (entrega 3.5)
 
-**As 12 perguntas** (`rag/avaliacao/perguntas.json`):
+**As 12 perguntas** (`rag/e3/avaliacao/perguntas.json`):
 - 6 da Mari, escritas sem olhar os dados (GitLab, S3, Mozilla, raios no Google, Knight Capital, Steam);
 - 3 sintomas difíceis (leap second, Redis, pacotes maliciosos);
 - 1 em que a busca falha: o incidente certo vem em 8º e não chega ao prompt;
@@ -120,20 +120,20 @@ também Redis) em 2º, e os trechos de cada um.
 
 **2. Conexão com o LLM (3.2)**
 ```bash
-python -I rag/llm.py
+python -I rag/e3/llm.py
 ```
 
 **3. O grafo (3.3)**
 ```bash
-python -I rag/grafo.py --mermaid
-python -I rag/ver_fluxo.py --simulado --citacao-errada
+python -I rag/e3/grafo.py --mermaid
+python -I rag/e3/ver_fluxo.py --simulado --citacao-errada
 ```
 Mostrar: o desenho do grafo e, no modo simulado (sem banco nem NIM, instantâneo), a aresta condicional
 mandando de volta ao `gerar` quando a resposta cita um ID inexistente.
 
 **4. Pergunta de ponta a ponta (3.3 e 3.4)**: em vídeo gravado antes, por causa dos ~2 minutos do NIM.
 ```bash
-python -I rag/ver_fluxo.py "Uma instância Redis primária caiu, o cluster rebalanceou e agora as conexões dos usuários estão falhando em cascata por todo o sistema. Algum incidente parecido no histórico?"
+python -I rag/e3/ver_fluxo.py "Uma instância Redis primária caiu, o cluster rebalanceou e agora as conexões dos usuários estão falhando em cascata por todo o sistema. Algum incidente parecido no histórico?"
 ```
 Mostrar: o estado mudando nó a nó, a resposta com [DAN-145] e a evidência "forte".
 

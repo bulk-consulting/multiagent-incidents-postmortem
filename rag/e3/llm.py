@@ -16,7 +16,7 @@ foi a única forma que funcionou com esse modelo no NIM: o response_format com j
 devolveu JSON quebrado, e o guided_json foi ignorado.
 
 Teste de conexão (entrega 3.2), a partir da raiz do repositório:
-    multiagent_env/bin/python -I rag/llm.py
+    multiagent_env/bin/python -I rag/e3/llm.py
 """
 from __future__ import annotations
 
@@ -29,10 +29,10 @@ import sys
 import httpx
 from dotenv import dotenv_values
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import limite_llm  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # a raiz do repositório, para achar rag/limite_llm.py
+from rag import limite_llm  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 _env = dotenv_values(ROOT / ".env")
 
 BASE_URL = _env.get("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1")

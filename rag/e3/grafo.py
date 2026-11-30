@@ -6,17 +6,17 @@ Pipeline RAG de ponta a ponta em LangGraph (entrega 3.3).
                                           └── IDs fora do contexto (no máximo 1 nova tentativa)
 
     recuperar           busca em duas etapas no pgvector (rag/busca.py, entrega 3.1)
-    montar_prompt       system prompt + contexto formatado + pergunta (rag/prompts.py, entrega 3.4)
-    gerar               LLM no NVIDIA NIM (LLM_MODEL do .env), com resposta estruturada (rag/llm.py, entrega 3.2)
+    montar_prompt       system prompt + contexto formatado + pergunta (rag/e3/prompts.py, entrega 3.4)
+    gerar               LLM no NVIDIA NIM (LLM_MODEL do .env), com resposta estruturada (rag/e3/llm.py, entrega 3.2)
     verificar_citacoes  confere, sem LLM, se cada ID citado está entre os recuperados
 
 Não usa o pacote langchain: os nós chamam a busca e o NIM diretamente. Ainda não tem
 checkpointer nem aprovação humana; isso entra na etapa dos agentes.
 
 Uso (a partir da raiz do repositório, com o container do pgvector no ar):
-    multiagent_env/bin/python -I rag/grafo.py "texto da pergunta" [--docs 5] [--trechos 2]
+    multiagent_env/bin/python -I rag/e3/grafo.py "texto da pergunta" [--docs 5] [--trechos 2]
                                               [--mostrar-prompt] [--json saida.json]
-    multiagent_env/bin/python -I rag/grafo.py --mermaid      # desenho do grafo (texto Mermaid)
+    multiagent_env/bin/python -I rag/e3/grafo.py --mermaid      # desenho do grafo (texto Mermaid)
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ import psycopg
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import RetryPolicy
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import llm  # noqa: E402
 import prompts  # noqa: E402

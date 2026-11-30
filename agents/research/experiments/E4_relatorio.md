@@ -164,7 +164,7 @@ Script: `agents/research/experiments/evaluate_research.py`, retirado em 30/11 ju
 As rodadas até 23/11 (arquivos `pesquisa_*`) são da versão com o código em português.
 
 **Perguntas:**
-- **12 da E3** (`rag/avaliacao/perguntas.json`): o incidente certo quase sempre vem em 1º na busca; uma
+- **12 da E3** (`rag/e3/avaliacao/perguntas.json`): o incidente certo quase sempre vem em 1º na busca; uma
   pergunta é sobre um incidente fora do corpus (q12, o Pix);
 - **20 difíceis** (`agents/research/experiments/questions_hard.json`): perguntas de sintoma da suíte da E2
   em que a busca põe o certo abaixo do 3º lugar (8 em 4º–5º, 6 em 6º–10º, 6 além do 10º).

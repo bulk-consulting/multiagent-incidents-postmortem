@@ -1,9 +1,9 @@
 """
 Avaliação qualitativa do RAG (entrega 3.5).
 
-Roda cada pergunta de rag/avaliacao/perguntas.json no pipeline (rag/grafo.py) e gera:
-    rag/avaliacao/resultados/<data-hora>.json   tudo o que o grafo produziu, para auditoria
-    rag/avaliacao/resultados/<data-hora>.md     planilha de leitura com as checagens automáticas
+Roda cada pergunta de rag/e3/avaliacao/perguntas.json no pipeline (rag/e3/grafo.py) e gera:
+    rag/e3/avaliacao/resultados/<data-hora>.json   tudo o que o grafo produziu, para auditoria
+    rag/e3/avaliacao/resultados/<data-hora>.md     planilha de leitura com as checagens automáticas
                                                 e colunas em branco para a nota humana
 
 Checagens automáticas (não substituem a leitura):
@@ -17,7 +17,7 @@ Notas humanas, de 0 a 2, por pergunta:
     citação      as fontes citadas sustentam o que foi dito? (0 não, 1 em parte, 2 sim)
 
 Uso (a partir da raiz do repositório, com o pgvector no ar):
-    multiagent_env/bin/python -I rag/avaliacao/avaliar_qualitativo.py [--paralelo 3] [--ids q01,q12]
+    multiagent_env/bin/python -I rag/e3/avaliacao/avaliar_qualitativo.py [--paralelo 3] [--ids q01,q12]
                                                             [--trechos 4] [--prompt v1|v2]
 
 Com o Nemotron 3.5 super-vl, cada chamada leva ~10 s (com o GPT-OSS-20B, até 17/11, levava uns 2 minutos).

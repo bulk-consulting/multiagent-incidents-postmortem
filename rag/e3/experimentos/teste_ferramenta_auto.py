@@ -19,12 +19,12 @@ Ferramentas oferecidas ao modelo:
     registrar_resposta(...)       -> mesmo schema do pipeline da E3 (resposta, IDs, evidência)
 
 Uso (precisa do Docker com o Postgres no ar e da NVIDIA_API_KEY no .env):
-    multiagent_env/bin/python -I rag/experimentos/teste_ferramenta_auto.py
-    multiagent_env/bin/python -I rag/experimentos/teste_ferramenta_auto.py --perguntas q07,q12
-    multiagent_env/bin/python -I rag/experimentos/teste_ferramenta_auto.py --modelo openai/gpt-oss-120b
+    multiagent_env/bin/python -I rag/e3/experimentos/teste_ferramenta_auto.py
+    multiagent_env/bin/python -I rag/e3/experimentos/teste_ferramenta_auto.py --perguntas q07,q12
+    multiagent_env/bin/python -I rag/e3/experimentos/teste_ferramenta_auto.py --modelo openai/gpt-oss-120b
 
 Cada chamada ao NIM gratuito leva ~2 min; com 4 perguntas e 2 a 3 chamadas cada, conte 20 a 30 min.
-O resultado vai para rag/experimentos/resultados/tool_auto_<data>.json e .md.
+O resultado vai para rag/e3/experimentos/resultados/tool_auto_<data>.json e .md.
 """
 from __future__ import annotations
 
@@ -44,15 +44,15 @@ from langchain_nvidia_ai_endpoints import ChatNVIDIA
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.types import RetryPolicy
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "rag"))
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "rag" / "e3"))
 import grafo  # noqa: E402  (reaproveita busca() e normalizar())
 import prompts  # noqa: E402
 
 PADRAO = ["q07", "q08", "q10", "q12"]  # sintoma difícil x2, busca que falha, fora do corpus
 MAX_BUSCAS = 3
 ID_RE = re.compile(r"\bDAN-\d{3}\b")
-SAIDA = ROOT / "rag" / "experimentos" / "resultados"
+SAIDA = ROOT / "rag" / "e3" / "experimentos" / "resultados"
 
 # --- ferramentas (schemas no formato OpenAI, como no llm.py) --------------------------------
 
@@ -262,7 +262,7 @@ def main() -> None:
     modelo = a.modelo or env.get("LLM_MODEL", "openai/gpt-oss-20b")
     base_url = env.get("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1")
 
-    todas = {q["id"]: q for q in json.loads((ROOT / "rag" / "avaliacao" / "perguntas.json").read_text())["perguntas"]}
+    todas = {q["id"]: q for q in json.loads((ROOT / "rag" / "e3" / "avaliacao" / "perguntas.json").read_text())["perguntas"]}
     ids = [i.strip() for i in a.perguntas.split(",") if i.strip()]
     faltando = [i for i in ids if i not in todas]
     if faltando:

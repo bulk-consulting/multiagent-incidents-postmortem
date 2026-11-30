@@ -1,16 +1,16 @@
 """
-Mostra, passo a passo, o que o LangGraph faz ao rodar o grafo do RAG (rag/grafo.py).
+Mostra, passo a passo, o que o LangGraph faz ao rodar o grafo do RAG (rag/e3/grafo.py).
 
 Para cada nó: quem o acionou, o que estava no estado quando ele começou, o que ele devolveu
 e como o estado ficou depois. Também mostra a decisão da aresta condicional e as novas
-tentativas da RetryPolicy. Serve para estudo; o pipeline em si continua em rag/grafo.py.
+tentativas da RetryPolicy. Serve para estudo; o pipeline em si continua em rag/e3/grafo.py.
 
 Uso (a partir da raiz do repositório):
-    multiagent_env/bin/python -I rag/ver_fluxo.py "texto da pergunta"     # de verdade (pgvector + NIM, ~2 min)
-    multiagent_env/bin/python -I rag/ver_fluxo.py --simulado              # sem banco nem NIM, em segundos
-    multiagent_env/bin/python -I rag/ver_fluxo.py --simulado --citacao-errada   # mostra o laço de correção
-    multiagent_env/bin/python -I rag/ver_fluxo.py --simulado --falha-nim        # mostra a RetryPolicy
-    multiagent_env/bin/python -I rag/ver_fluxo.py "texto da pergunta" --mostrar-prompt   # também imprime o prompt
+    multiagent_env/bin/python -I rag/e3/ver_fluxo.py "texto da pergunta"     # de verdade (pgvector + NIM, ~2 min)
+    multiagent_env/bin/python -I rag/e3/ver_fluxo.py --simulado              # sem banco nem NIM, em segundos
+    multiagent_env/bin/python -I rag/e3/ver_fluxo.py --simulado --citacao-errada   # mostra o laço de correção
+    multiagent_env/bin/python -I rag/e3/ver_fluxo.py --simulado --falha-nim        # mostra a RetryPolicy
+    multiagent_env/bin/python -I rag/e3/ver_fluxo.py "texto da pergunta" --mostrar-prompt   # também imprime o prompt
 """
 from __future__ import annotations
 
