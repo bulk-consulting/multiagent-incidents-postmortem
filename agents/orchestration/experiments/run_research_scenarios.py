@@ -67,6 +67,8 @@ def run_one(job):
             "deepened_ids": deepened, "queries": state["plan"]["new_queries"],
             # 2026-11-30: deepened by the code's safety net, not by the model (agent._auto_deepen)
             "auto_deepened_ids": [d["id"] for d in state["plan"]["deepen"] if d.get("auto")],
+            # times the code told the model to deepen now (agent.MAX_FIND_SIMILAR, prompts.DEEPEN_NOW)
+            "reminders": sum(1 for m in state.get("messages", []) if "Do not search again" in str(getattr(m, "content", ""))),
             "why": exp.get("why") if exp else None, "llm_calls": len(state.get("llm_calls", [])),
             "seconds": round(time.time() - start)}
 

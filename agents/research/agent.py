@@ -67,6 +67,9 @@ MAX_LLM_CALLS_AGENTIC = 4
 # find_similar_incidents and deepened nothing, so the Diagnosis agent got no passages. Two guards:
 #   - after MAX_FIND_SIMILAR searches without deepening, the next message tells it to deepen (prompts.DEEPEN_NOW);
 #   - if the round still ends with nothing deepened, code deepens the AUTO_DEEPEN most similar incidents.
+# Test (6 runs × 36 rounds, results/research_scenarios_2026-11-30_*_var{B,C,D}.json): the reminder was sent in 7 of
+# 216 rounds (6 in DAN-197) and the right incident was deepened in 5 of them; a prompt rewritten with decision cases
+# (variant B) showed no gain of its own, so the prompt stayed as it was.
 MAX_FIND_SIMILAR = 2
 AUTO_DEEPEN = 2
 N_DOCS_FIND_AGENTIC = 10   # incidents that find_similar_incidents returns in agentic mode (like the 10 candidates)
