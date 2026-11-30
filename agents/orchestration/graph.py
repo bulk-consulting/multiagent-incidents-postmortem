@@ -1,8 +1,8 @@
 """The main graph: Triage → Research → Diagnosis → Report, with the refinement loop and the pause for the analyst.
 
-    START → triage ─┬─ ask_user ──────────────► ask_analyst (interrupt) ──► triage
-                    ├─ tell_related_incident ─► related_incident ──► END
-                    ├─ go_to_research ────────► research ──► diagnosis ─┬─ evidence enough ─────────► report
+    START → triage ─┬─ information missing ───► ask_analyst (interrupt) ──► triage
+                    ├─ already investigated ──► related_incident ──► END
+                    ├─ new problem ───────────► research ──► diagnosis ─┬─ evidence enough ─────────► report
                     │                              │ (failed, nothing found ──► report)
                     │                              ▲                    ├─ refine, rounds left ─────► research
                     │                              └────────────────────┤
@@ -48,7 +48,6 @@ from agents.orchestration.trace import trace_error as _error
 from agents.orchestration.trace import trace_step as _step
 from agents.research import agent as research_agent
 from agents.triage.node import triage_node
-from agents.triage.routing import ASK_USER, GO_TO_RESEARCH, TELL_RELATED_INCIDENT, next_step
 
 MAX_ANALYST_ROUNDS = 3   # answers the analyst can give in one investigation (triage + diagnosis questions)
 ANSWER_PREFIX = "\n\nAnalyst answer: "  # how an answer is joined to the description (same as the experiments)
@@ -268,17 +267,24 @@ def validate_report_node(state: InvestigationState) -> dict:
 # ---------------------------------------------------------------- routing (code)
 
 def route_after_triage(state: InvestigationState) -> Literal["ask_analyst", "related_incident", "research", "report"]:
+    """Where the graph goes after the Triage agent. The order of the checks matters."""
     result = state.get("triage_result")
-    if result is None:  # the Triage agent failed
+
+    # 1. The Triage agent failed: the graph ends with an inconclusive report.
+    if result is None:
         return "report"
-    step = next_step(result)  # the decision of the Triage agent (agents/triage/routing.py)
-    if step == ASK_USER:
+
+    # 2. Information is missing: ask the analyst (unless the limit of answers was reached).
+    if not result.enough_information:
         if len(state.get("analyst_answers", [])) >= MAX_ANALYST_ROUNDS or not state.get("pending_questions"):
             return "report"
         return "ask_analyst"
-    if step == TELL_RELATED_INCIDENT:
+
+    # 3. The problem is already being investigated: tell the analyst.
+    if result.related_incident is not None:
         return "related_incident"
-    assert step == GO_TO_RESEARCH, step
+
+    # 4. A new problem: search the post-mortems.
     return "research"
 
 

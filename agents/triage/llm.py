@@ -12,6 +12,7 @@ from typing import Optional
 import httpx
 from dotenv import dotenv_values
 
+# The repository root: from this file, go up 2 folders (triage -> agents -> root).
 ROOT = Path(__file__).resolve().parents[2]
 env = dotenv_values(ROOT / ".env")
 
@@ -44,23 +45,27 @@ def call_llm_model(messages: list, tools: Optional[list] = None, max_tokens: int
 
     With the reasoning on, it can also have "reasoning_content" (what the model "thought"); we do not use it.
 
-    temperature: None keeps the model's default (the Triage agent uses the default).
-    options: other fields for the NIM request, passed as they are (e.g. top_p=0.95, or
-    chat_template_kwargs={"enable_thinking": False} to turn the model's reasoning off).
+    The Triage agent only passes `messages` and `tools`. The other parameters are used by the Diagnosis
+    agent and by the experiments:
+      temperature: None keeps the model's default.
+      options: other fields for the NIM request, passed as they are (e.g. top_p=0.95, or
+               chat_template_kwargs={"enable_thinking": False} to turn the model's reasoning off).
     """
     if not API_KEY:
         raise RuntimeError(f"NVIDIA_API_KEY not found in {ROOT / '.env'}")
 
+    # The request body: the model, the conversation and the extra options.
     body = {"model": MODEL, "messages": messages, "max_tokens": max_tokens}
     if temperature is not None:
         body["temperature"] = temperature
-    body.update(options)
+    body.update(options)  # adds every extra option to the body (nothing, for the Triage agent)
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "auto"  # the model decides if it needs a tool
 
     problem = ""
     for attempt in range(1, ATTEMPTS + 1):
+        # 1. Send the request. Timeouts and network problems raise an error: we note it and try again.
         try:
             response = httpx.post(
                 f"{BASE_URL}/chat/completions",
@@ -68,20 +73,25 @@ def call_llm_model(messages: list, tools: Optional[list] = None, max_tokens: int
                 headers={"Authorization": f"Bearer {API_KEY}"},
                 timeout=TIMEOUT,
             )
-        except httpx.TransportError as error:  # timeouts and network problems
-            problem = f"network problem: {error!r}"
-        else:
-            if response.status_code == 200:
-                choices = response.json().get("choices")
-                if choices:
-                    return choices[0]["message"]
-                problem = "HTTP 200 but the answer has no 'choices'"
-            else:
-                problem = f"HTTP {response.status_code}: {response.text[:300]}"
-                # Only "too many requests" and server errors are worth trying again.
-                if response.status_code != 429 and response.status_code < 500:
-                    raise RuntimeError(problem)
+        except httpx.TransportError as error:
+            response = None
+            problem = f"network problem: {error}"
 
+        # 2. NVIDIA answered with success (200): return the model's message.
+        if response is not None and response.status_code == 200:
+            choices = response.json().get("choices")
+            if choices:
+                return choices[0]["message"]
+            problem = "HTTP 200 but the answer has no 'choices'"
+
+        # 3. NVIDIA answered with an error. Only "too many requests" (429) and server errors (500 or more)
+        #    are worth trying again. Any other error (for example 401, a wrong key) stops here.
+        elif response is not None:
+            problem = f"HTTP {response.status_code}: {response.text[:300]}"
+            if response.status_code != 429 and response.status_code < 500:
+                raise RuntimeError(problem)
+
+        # 4. Wait a little before the next attempt.
         if attempt < ATTEMPTS:
             time.sleep(WAIT_SECONDS)
 

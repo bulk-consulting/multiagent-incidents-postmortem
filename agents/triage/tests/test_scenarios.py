@@ -15,51 +15,50 @@ import sys
 import time
 
 from agents.triage.agent import run_agent
-from agents.triage.routing import ASK_USER, GO_TO_RESEARCH, TELL_RELATED_INCIDENT, next_step
 from agents.triage.tests.checks import Checker
 
 # The Windows console cannot print some characters the model writes (like special hyphens).
 sys.stdout.reconfigure(encoding="utf-8")
 
 # For each scenario:
-#   message      what the analyst writes
-#   next_step    what the code should decide after the agent
-#   related_id   the investigation that should be found (None = none)
+#   message             what the analyst writes
+#   enough_information  should the agent find enough information to investigate?
+#   related_id          the open investigation that should be found (None = none)
 SCENARIOS = [
     {
         "name": "duplicate",
         "message": "Since the deploy this afternoon the login page is returning error 500.",
-        "next_step": TELL_RELATED_INCIDENT,
+        "enough_information": True,
         "related_id": "INC-042",
     },
     {
         "name": "duplicate_in_portuguese",
         "message": "A página de login está retornando erro 500 desde o deploy das 14h.",
-        "next_step": TELL_RELATED_INCIDENT,
+        "enough_information": True,
         "related_id": "INC-042",
     },
     {
         "name": "new_problem",
         "message": "Our recommendations service returns empty lists since this morning. There are no errors in the logs.",
-        "next_step": GO_TO_RESEARCH,
+        "enough_information": True,
         "related_id": None,
     },
     {
         "name": "same_service_different_problem",
         "message": "The login page loads very slowly since this morning, but it does not show any error.",
-        "next_step": GO_TO_RESEARCH,
+        "enough_information": True,
         "related_id": None,
     },
     {
         "name": "closed_investigation_is_ignored",
         "message": "The batch-jobs service was killed again last night because it ran out of memory (OOMKilled).",
-        "next_step": GO_TO_RESEARCH,
+        "enough_information": True,
         "related_id": None,
     },
     {
         "name": "vague",
         "message": "Something is broken, please help!",
-        "next_step": ASK_USER,
+        "enough_information": False,
         "related_id": None,
     },
 ]
@@ -80,11 +79,11 @@ def run_scenario(scenario, checker):
     print(result.model_dump_json(indent=2))
 
     related_id = result.related_incident.incident_id if result.related_incident else None
-    step = next_step(result)
     name = scenario["name"]
 
     # Only the checks that fail show details, so we put the actual values in `detail`.
-    checker.check(f"{name}: next step is {scenario['next_step']}", step == scenario["next_step"], f"(got {step})")
+    checker.check(f"{name}: enough information is {scenario['enough_information']}",
+                  result.enough_information == scenario["enough_information"], f"(got {result.enough_information})")
     checker.check(f"{name}: related incident is {scenario['related_id']}", related_id == scenario["related_id"], f"(got {related_id})")
 
 

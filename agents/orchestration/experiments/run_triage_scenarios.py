@@ -35,9 +35,17 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import agents.triage.agent as triage_agent  # noqa: E402
 from agents.triage import prompts as triage_prompts  # noqa: E402
-from agents.triage.routing import ASK_USER, next_step  # noqa: E402
 from agents.triage.schema import TriageResult  # noqa: E402
 from rag import limite_llm  # noqa: E402
+
+
+def next_step(result) -> str:
+    """The path the graph takes after the Triage agent, with the labels of the older results files."""
+    if not result.enough_information:
+        return "ask_user"
+    if result.related_incident is not None:
+        return "tell_related_incident"
+    return "go_to_research"
 
 CASES_DIR = HERE / "postmortems"
 MAX_ANSWERS = 3
@@ -146,7 +154,7 @@ def scenario_b(case):
     for _ in range(MAX_ANSWERS + 1):
         turn = run_triage(description)
         turns.append(turn)
-        if turn["next_step"] != ASK_USER or len(turns) > MAX_ANSWERS:
+        if turn["next_step"] != "ask_user" or len(turns) > MAX_ANSWERS:
             break
         answer, topics = answer_for(turn["result"]["missing_information"], case["conversation"])
         turn["analyst_answer"], turn["answer_topics"] = answer, topics

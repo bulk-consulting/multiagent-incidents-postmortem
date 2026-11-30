@@ -23,13 +23,15 @@ def list_investigations(service: Optional[str] = None) -> dict:
     if not service:
         return {"service_filter": None, "investigations": investigations}
 
-    # Filter by service. The match is loose ("Checkout page" matches "checkout").
+    # Filter by service. The match is loose: it is enough that one name contains the other.
+    # Example: the model asks for "checkout page" and the investigation says "checkout": "checkout page"
+    # contains "checkout", so it matches. The other way also works ("checkout" asked, "checkout page" saved).
     wanted = service.strip().lower()
-    matches = [
-        item
-        for item in investigations
-        if wanted in item["service"].lower() or item["service"].lower() in wanted
-    ]
+    matches = []
+    for investigation in investigations:
+        saved = investigation["service"].lower()
+        if saved in wanted or wanted in saved:
+            matches.append(investigation)
     if matches:
         return {"service_filter": service, "investigations": matches}
 
@@ -74,8 +76,8 @@ TOOLS = [
 
 
 def clean_tool_name(name: str) -> str:
-    """GPT-OSS sometimes glues extra text to the tool name (for example 'list_investigationscommentary').
-    If the name starts with a known tool name, use the known name."""
+    """Some models glue extra text to the tool name (GPT-OSS did it: 'list_investigationscommentary').
+    If the name starts with a known tool name, use the known name. It protects the agent if the model changes."""
     for known in TOOL_FUNCTIONS:
         if name.startswith(known):
             return known
@@ -92,7 +94,10 @@ def run_tool(name: str, arguments_json: str) -> dict:  # the tool result, or {"e
     if function is None:
         return {"error": f"Unknown tool: {name}"}
     try:
+        # The arguments come as JSON text, for example '{"service": "checkout"}'. Without arguments, "{}".
         arguments = json.loads(arguments_json or "{}")
+        # The ** turns the dict into named arguments:
+        # {"service": "checkout"} becomes list_investigations(service="checkout").
         return function(**arguments)
     except Exception as error:
         return {"error": str(error)}

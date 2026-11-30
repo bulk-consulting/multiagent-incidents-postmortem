@@ -3,7 +3,8 @@ When should the Triage agent ask whether anything changed before the problem? Tw
 
     A  ask ONCE whenever no analyst message mentions recent changes
     B  ask about changes only when another question is needed anyway (the symptom or the service is missing)
-Both rules are in agents/triage/prompts.py (TRIGGER_RULES); B is the default since 2026-11-25.
+The team chose B, and only B is in agents/triage/prompts.py now. To run A again, put its rule back in the
+prompt (it is in the git history of prompts.py, in TRIGGER_RULES).
 
 The first message of each reworded case says WHAT fails and WHERE, but no change (conversation[0] + the answers about
 the service and the symptoms): the situation where A and B behave differently. A simulated analyst answers the
@@ -14,7 +15,7 @@ Measured per case: questions answered by the analyst, triggers that reached the 
 post-mortem was found and deepened, and whether the top hypothesis is based on it.
 
 Usage (from the repository root, database up):
-    multiagent_env/bin/python -I agents/orchestration/experiments/run_trigger_policy.py --policy A [--cases DAN-018,...]
+    multiagent_env/bin/python -I agents/orchestration/experiments/run_trigger_policy.py --policy B [--cases DAN-018,...]
         [--real-report]   # Mari's Reporting agent (default: the report built in code)
         [--postgres]      # PostgresSaver, as in the demo (default: InMemorySaver)
 Output: agents/orchestration/experiments/results/trigger_policy_<A|B>_<date>.json
@@ -36,8 +37,6 @@ from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
 from langgraph.types import Command  # noqa: E402
 
 import agents.orchestration.graph as graph  # noqa: E402
-import agents.triage.agent as triage_agent  # noqa: E402
-from agents.triage.prompts import build_system_prompt  # noqa: E402
 from agents.orchestration.state import make_serializer  # noqa: E402
 
 CASES = ["DAN-104", "DAN-145", "DAN-211", "DAN-125", "DAN-018", "DAN-017", "DAN-116", "DAN-164",
@@ -114,7 +113,7 @@ def run_case(g, case_id):
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--policy", choices=["A", "B"], required=True)
+    ap.add_argument("--policy", choices=["B"], required=True)  # only the rule that is in the prompt now
     ap.add_argument("--cases", default=",".join(CASES))
     ap.add_argument("--real-report", action="store_true", help="Mari's Reporting agent instead of the report in code")
     ap.add_argument("--postgres", action="store_true", help="PostgresSaver (as in the demo) instead of InMemorySaver")
@@ -122,7 +121,6 @@ def main() -> None:
                     help="the Reporting agent's model with the reasoning off and temperature 0 (the test of "
                          "2026-11-25, section 17 of the report; since then it is the default in agents/reporting)")
     a = ap.parse_args()
-    triage_agent.SYSTEM_PROMPT = build_system_prompt(a.policy)  # the rule of policy A or B
     if not a.real_report:
         graph.run_reporting = graph.code_report_node  # the report in code: not measured here
     if a.report_no_thinking:

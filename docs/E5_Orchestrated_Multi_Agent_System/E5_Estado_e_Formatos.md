@@ -25,10 +25,10 @@ feitos em paralelo sem um esperar o outro.
 ## 2. O grafo
 
 ```
-START → triage ─┬─ ask_user ──────────────► ask_analyst (interrupt) ──► triage
-                ├─ tell_related_incident ─► related_incident (código) ──► END
-                ├─ erro no Triagem ───────► report (inconclusivo)
-                └─ go_to_research ────────► research ──► diagnosis ─┬─ evidência suficiente ─────────► report
+START → triage ─┬─ falta informação ─────► ask_analyst (interrupt) ──► triage
+                ├─ já em investigação ───► related_incident (código) ──► END
+                ├─ erro no Triagem ──────► report (inconclusivo)
+                └─ problema novo ────────► research ──► diagnosis ─┬─ evidência suficiente ─────────► report
                                                │ (falhou, nada encontrado ──► report inconclusivo)
                                                ▲                    ├─ refinar e ainda há tentativa ─► research
                                                └────────────────────┤
@@ -57,7 +57,7 @@ e escrevem o mesmo estado, salvo por `incident_id`.
 
 **Quem escreve as perguntas ao analista:** o agente que percebeu a falta.
 - **Triagem** (falta informação para começar: o serviço, o gatilho): já é assim hoje. O agente da Mari escreve as
-  perguntas em `missing_information`, no idioma do analista, e o caminho `ask_user` as devolve. A E1.2 não previa
+  perguntas em `missing_information`, no idioma do analista, e o grafo as leva ao `ask_analyst`. A E1.2 não previa
   esse caso; ele nasceu na construção do Triagem.
 - **Diagnóstico** (falta evidência do incidente atual para concluir, por exemplo o código de erro): **mudança em
   relação à E1.2**. Na E1.2, o Agente Relatório redigia esse pedido de dados. A proposta é o próprio Diagnóstico
