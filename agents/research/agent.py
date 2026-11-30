@@ -8,8 +8,8 @@
     refinement_search  code, only in a refinement (a new round asked by the Diagnosis agent): searches with the
                        request and the description, leaving out the incidents already seen, so the LLM reads
                        only NEW candidates
-    agent              LLM (Nemotron 3.5 on NVIDIA NIM, via ChatNVIDIA) with tool_choice="auto": decides whether
-                       to call find_similar_incidents, search_inside_incidents or none
+    agent              LLM (LLM_MODEL in .env, on NVIDIA NIM, via ChatNVIDIA) with tool_choice="auto": decides
+                       whether to call find_similar_incidents, search_inside_incidents or none
     tools              LangGraph ToolNode: runs the tools the LLM asked for (tools.py)
     build_findings     code: incidents + passages (similar / deep search) + log of every search
 
@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import json
 import operator
-import sys
 import time
 from pathlib import Path
 from typing import Annotated, Literal, TypedDict
@@ -40,18 +39,14 @@ from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
 from langgraph.types import RetryPolicy
 
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:  # lets the scripts in experiments/ find the packages agents/ and rag/
-    sys.path.insert(0, str(ROOT))
-from agents.research import prompts, tools  # noqa: E402
-from rag import limite_llm  # noqa: E402  (calls per minute and long waits on HTTP 429)
+from agents.research import prompts, tools
+from rag import limite_llm  # calls per minute and long waits on HTTP 429
+
+ROOT = Path(__file__).resolve().parents[2]  # the repository root, where the .env is
 
 N_REFINEMENT_CANDIDATES = 10  # incidents the LLM reads in a refinement (title and summary of each one)
-MAX_FINDINGS = 8           # incidents in the output: the deepened ones first, then the most similar
-MIN_SUMMARY_CHARS = 100    # a shorter summary goes with the start of the most similar passage
-N_SIMILAR_PASSAGES = 2     # passages similar to the description, per incident
-MAX_PASSAGES = 7           # passages per incident in the findings (up to 5 from the deep search + 2 similar)
-MAX_LLM_CALLS = 4          # per run of the agent
+MAX_FINDINGS = 8              # incidents in the output: the deepened ones first, then the most similar
+MAX_LLM_CALLS = 4             # per run of the agent
 # 2026-11-30 (feedback: weaker models need firmer structure). The LLM sometimes spent all its calls on
 # find_similar_incidents and deepened nothing, so the Diagnosis agent got no passages. Two guards:
 #   - after MAX_FIND_SIMILAR searches without deepening, the next message tells it to deepen (prompts.DEEPEN_NOW);
@@ -61,6 +56,7 @@ MAX_LLM_CALLS = 4          # per run of the agent
 # (variant B) showed no gain of its own, so the prompt stayed as it was.
 MAX_FIND_SIMILAR = 2
 AUTO_DEEPEN = 2
+AUTO_DEEPEN_REASON = "deepened by code: the model did not look inside any incident (one of the most similar)"
 # Model settings (the model itself is LLM_MODEL in .env). The reasoning stays on (NIM's default) and the temperature
 # is 1.0, as in the E4 tests; unlike the Diagnosis agent (temperature 0, reasoning off), these were never compared in a
 # test of settings. The reasoning spends tokens before the answer, hence the 4096.
@@ -76,7 +72,7 @@ class ResearchState(TypedDict, total=False):
     search_request: str                               # from the Diagnosis agent; empty in the first round
     previous_findings: list[dict]                     # refinement: the findings of the earlier rounds
     seen_ids: list[str]                               # incidents already seen: left out of every search
-    candidates: list[dict]                            # refinement: incidents found by refinement_search
+    refinement_candidates: list[dict]                 # refinement: incidents found by refinement_search
     # produced by the agent
     messages: Annotated[list[AnyMessage], add_messages]
     findings: list[dict]                              # the output for the Diagnosis agent
@@ -91,10 +87,10 @@ class ResearchState(TypedDict, total=False):
 # ---------------------------------------------------------------- refinement search (code)
 
 def _tag_origin(incidents: list[dict], query: str) -> list[dict]:
-    for r in incidents:
-        for d in r["passages"]:
-            d.setdefault("origin", "similar")
-            d.setdefault("query", query)
+    for incident in incidents:
+        for passage in incident["passages"]:
+            passage.setdefault("origin", "similar")
+            passage.setdefault("query", query)
     return incidents
 
 
@@ -102,16 +98,16 @@ def _merge_by_post_mortem(lists: list[list[dict]]) -> list[dict]:
     """One record per incident, with the highest similarity and the passages of all searches (no repeats)."""
     by_id: dict[str, dict] = {}
     for found in lists:
-        for r in found:
-            current = by_id.get(r["post_mortem_id"])
+        for incident in found:
+            current = by_id.get(incident["post_mortem_id"])
             if current is None:
-                by_id[r["post_mortem_id"]] = {**r, "passages": list(r["passages"])}
+                by_id[incident["post_mortem_id"]] = {**incident, "passages": list(incident["passages"])}
                 continue
-            texts = {d["content"] for d in current["passages"]}
-            current["passages"] += [d for d in r["passages"] if d["content"] not in texts]
-            if r["similarity"] > current["similarity"]:
-                current.update({k: v for k, v in r.items() if k != "passages"})
-    return sorted(by_id.values(), key=lambda r: -r["similarity"])
+            texts = {passage["content"] for passage in current["passages"]}
+            current["passages"] += [passage for passage in incident["passages"] if passage["content"] not in texts]
+            if incident["similarity"] > current["similarity"]:
+                current.update({k: v for k, v in incident.items() if k != "passages"})
+    return sorted(by_id.values(), key=lambda incident: -incident["similarity"])
 
 
 def refinement_search(state: ResearchState) -> dict:
@@ -120,30 +116,12 @@ def refinement_search(state: ResearchState) -> dict:
     lists, log = [], []
     exclude = sorted(state.get("seen_ids", []))
     for query in [q for q in (state.get("search_request", ""), state["description"]) if q.strip()]:
-        found = _tag_origin(tools.search_post_mortems(query, N_REFINEMENT_CANDIDATES, N_SIMILAR_PASSAGES, exclude), query)
-        lists.append(found)
+        found = tools.search_post_mortems(query, N_REFINEMENT_CANDIDATES, tools.N_SIMILAR_PASSAGES, exclude)
+        lists.append(_tag_origin(found, query))
         log.append({"step": "refinement_search", "query": query, "filter": {"exclude": exclude} if exclude else None,
-                    "ids": [r["post_mortem_id"] for r in found]})
-    return {"candidates": _merge_by_post_mortem(lists)[:N_REFINEMENT_CANDIDATES], "search_log": log,
+                    "ids": [incident["post_mortem_id"] for incident in found]})
+    return {"refinement_candidates": _merge_by_post_mortem(lists)[:N_REFINEMENT_CANDIDATES], "search_log": log,
             "timings": {"refinement_search": round(time.time() - start, 1)}}
-
-
-def build_summary_list(candidates: list[dict]) -> str:
-    """What the LLM reads in a refinement: ID, company, title and summary of each candidate (the danluu catalog
-    summaries have a median of ~250 characters and usually say what happened and why). The passages do not
-    go: the cause and fix details come through search_inside_incidents."""
-    blocks = []
-    for k, r in enumerate(candidates, 1):
-        summary = (r.get("summary") or "").strip()
-        lines = [f"### {k}. [{r['post_mortem_id']}] {r['company']} — {r['title']}", f"Summary: {summary or '(no summary)'}"]
-        if len(summary) < MIN_SUMMARY_CHARS:
-            best = r.get("best_chunk") or {}
-            if best.get("type") == "summary" or not best.get("content"):  # the best chunk was the summary itself
-                best = (r.get("passages") or [{}])[0]
-            if best.get("content"):
-                lines.append(f"Most similar passage: {best['content'][:300]}")
-        blocks.append("\n".join(lines))
-    return "\n\n".join(blocks) if blocks else "(no incident found)"
 
 
 # ---------------------------------------------------------------- agent (LLM with tools)
@@ -165,56 +143,42 @@ def llm_with_tools():
     return _llm
 
 
-def fill_missing_arguments(msg: AIMessage) -> int:
-    """Fixes arguments in the wrong format before the tool validates them: a list sent as text (JSON inside
-    a string) becomes a list, and a missing why in search_inside_incidents gets a neutral value so the tool
-    still runs instead of failing validation. Returns how many fields were filled (it is logged: a sign
-    that the model did not follow the format)."""
-    n = 0
-    for c in msg.tool_calls:
-        # List sent as text with JSON inside (seen with Nemotron 3.5 on 2026-11-18:
-        # {"searches": "[{\"post_mortem_id\": ...}]"}): convert it to a list before the tool validates it.
-        for field in ("searches", "queries"):
-            value = c["args"].get(field)
-            if isinstance(value, str) and value.strip().startswith("["):
-                try:
-                    converted = json.loads(value)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(converted, list):
-                    c["args"][field], n = converted, n + 1
-        if c["name"] != "search_inside_incidents":
-            continue
-        for item in c["args"].get("searches") or []:
-            if isinstance(item, dict) and not isinstance(item.get("why"), str):
-                item["why"], n = "", n + 1
-    if n:  # also fix the raw tool_calls, which ChatNVIDIA sends back to NIM in the next call
-        raw = {b.get("id"): b for b in msg.additional_kwargs.get("tool_calls", [])}
-        for c in msg.tool_calls:
-            if c["id"] in raw:
-                raw[c["id"]].setdefault("function", {})["arguments"] = json.dumps(c["args"])
-    return n
-
-
 def agent(state: ResearchState) -> dict:
-    new = []
-    if not state.get("messages"):  # first call of the run: the message that starts the work
-        if state.get("candidates"):  # refinement: the new incidents found by refinement_search
-            text = prompts.refinement_message(state["description"], state.get("symptoms", []),
-                                              state.get("search_request", ""), build_summary_list(state["candidates"]))
-        else:  # first round: no incidents yet; the LLM searches
-            text = prompts.first_message(state["description"], state.get("symptoms", []),
-                                         state.get("search_request", ""))
-        new.append(HumanMessage(text))
+    """The LLM node: the message that starts the run (first call only), the reminder (first guard, when needed),
+    then one LLM call, asked again once if the answer comes back malformed or empty."""
+    new = [] if state.get("messages") else [_first_message(state)]
     searches, deepened = _tool_calls_so_far(state.get("messages", []))
     if searches >= MAX_FIND_SIMILAR and not deepened:  # first guard: tell the LLM to deepen now
         new.append(HumanMessage(prompts.DEEPEN_NOW.format(n=searches)))
     history = [SystemMessage(prompts.SYSTEM_PROMPT)] + list(state.get("messages", [])) + new
-    infos = []
-    for attempt in range(2):  # the 2nd only if the call comes back malformed or empty
+    msg, infos, notices = _call_with_retry(history)
+    return {"messages": new + notices + [msg], "llm_calls": infos,
+            "timings": {f"agent_{len(state.get('llm_calls', [])) + 1}": round(sum(i["seconds"] for i in infos), 1)}}
+
+
+def _first_message(state: ResearchState) -> HumanMessage:
+    if state.get("refinement_candidates"):  # refinement: the new incidents found by refinement_search
+        return HumanMessage(prompts.refinement_message(state["description"], state.get("symptoms", []),
+                                                       state.get("search_request", ""), state["refinement_candidates"]))
+    # first round: no incidents yet; the LLM searches
+    return HumanMessage(prompts.first_message(state["description"], state.get("symptoms", []),
+                                              state.get("search_request", "")))
+
+
+def _tool_calls_so_far(messages: list) -> tuple[int, int]:
+    """How many times the LLM has called find_similar_incidents and search_inside_incidents in this run."""
+    names = [call["name"] for msg in messages if isinstance(msg, AIMessage) for call in msg.tool_calls]
+    return names.count("find_similar_incidents"), names.count("search_inside_incidents")
+
+
+def _call_with_retry(history: list) -> tuple[AIMessage, list[dict], list[HumanMessage]]:
+    """Calls the LLM; if the answer is malformed (only broken tool calls) or empty, asks once more.
+    Returns (the answer kept, the info of each call, the notices added to the history)."""
+    history, infos, notices = list(history), [], []
+    for attempt in range(2):
         msg, info = _call_llm(history)
         infos.append(info)
-        malformed = bool(msg.invalid_tool_calls) and not msg.tool_calls  # only broken tool calls
+        malformed = bool(msg.invalid_tool_calls) and not msg.tool_calls
         empty = not msg.tool_calls and not msg.invalid_tool_calls and not str(msg.content or "").strip()
         if attempt == 1 or not (malformed or empty):  # a good answer, or the second try: keep it
             break
@@ -225,23 +189,17 @@ def agent(state: ResearchState) -> dict:
             continue
         # Malformed call (invalid JSON in the arguments): the bad message does not go into the history
         # (NIM would refuse a tool_call without an answer); the model gets the error and tries again.
-        error = "; ".join(str(c.get("error") or "invalid arguments")[:200] for c in msg.invalid_tool_calls)
+        error = "; ".join(str(call.get("error") or "invalid arguments")[:200] for call in msg.invalid_tool_calls)
         print(f"[agent] malformed tool call ({error}); asking again", flush=True)
         notice = HumanMessage(f"Your tool call was malformed ({error}). Call the tool again, with the arguments "
                               "in valid JSON, following the tool's format.")
-        new.append(notice)
+        notices.append(notice)
         history.append(notice)
-    return {"messages": new + [msg], "llm_calls": infos,
-            "timings": {f"agent_{len(state.get('llm_calls', [])) + 1}": round(sum(i["seconds"] for i in infos), 1)}}
-
-
-def _tool_calls_so_far(messages: list) -> tuple[int, int]:
-    """How many times the LLM has called find_similar_incidents and search_inside_incidents in this run."""
-    calls = [c["name"] for m in messages if isinstance(m, AIMessage) for c in m.tool_calls]
-    return calls.count("find_similar_incidents"), calls.count("search_inside_incidents")
+    return msg, infos, notices
 
 
 def _call_llm(history: list) -> tuple[AIMessage, dict]:
+    """One LLM call (through rag/limite_llm.py) and what is logged about it."""
     start = time.time()
     try:
         msg = limite_llm.chamar(lambda: llm_with_tools().invoke(history), aviso="research agent")
@@ -249,13 +207,44 @@ def _call_llm(history: list) -> tuple[AIMessage, dict]:
         print(f"[agent] failed ({type(e).__name__}: {str(e)[:120]}); the graph will try again", flush=True)
         raise
     info = {"seconds": round(time.time() - start, 1),
-            "tool_calls": [{"name": c["name"], "args": c["args"]} for c in msg.tool_calls],
-            "invalid": [{"name": c.get("name"), "args": str(c.get("args"))[:500], "error": str(c.get("error"))[:300]}
-                        for c in msg.invalid_tool_calls],
+            "tool_calls": [{"name": call["name"], "args": call["args"]} for call in msg.tool_calls],
+            "invalid": [{"name": call.get("name"), "args": str(call.get("args"))[:500],
+                         "error": str(call.get("error"))[:300]} for call in msg.invalid_tool_calls],
             "text": msg.content if isinstance(msg.content, str) else str(msg.content),
             "usage": dict(msg.usage_metadata or {})}
     info["fields_filled"] = fill_missing_arguments(msg)
     return msg, info
+
+
+def fill_missing_arguments(msg: AIMessage) -> int:
+    """Fixes arguments in the wrong format before the tool validates them: a list sent as text (JSON inside
+    a string) becomes a list, and a missing why in search_inside_incidents gets a neutral value so the tool
+    still runs instead of failing validation. Returns how many fields were filled (it is logged: a sign
+    that the model did not follow the format)."""
+    n = 0
+    for call in msg.tool_calls:
+        # List sent as text with JSON inside (seen with Nemotron 3.5 on 2026-11-18:
+        # {"searches": "[{\"post_mortem_id\": ...}]"}): convert it to a list before the tool validates it.
+        for field in ("searches", "queries"):
+            value = call["args"].get(field)
+            if isinstance(value, str) and value.strip().startswith("["):
+                try:
+                    converted = json.loads(value)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(converted, list):
+                    call["args"][field], n = converted, n + 1
+        if call["name"] != "search_inside_incidents":
+            continue
+        for item in call["args"].get("searches") or []:
+            if isinstance(item, dict) and not isinstance(item.get("why"), str):
+                item["why"], n = "", n + 1
+    if n:  # also fix the raw tool_calls, which ChatNVIDIA sends back to NIM in the next call
+        raw = {raw_call.get("id"): raw_call for raw_call in msg.additional_kwargs.get("tool_calls", [])}
+        for call in msg.tool_calls:
+            if call["id"] in raw:
+                raw[call["id"]].setdefault("function", {})["arguments"] = json.dumps(call["args"])
+    return n
 
 
 def _should_retry(e: Exception) -> bool:
@@ -276,10 +265,10 @@ def after_agent(state: ResearchState) -> Literal["tools", "build_findings"]:
 
 def after_tools(state: ResearchState) -> Literal["agent", "build_findings"]:
     this_round = []
-    for m in reversed(state["messages"]):
-        if not isinstance(m, ToolMessage):
+    for msg in reversed(state["messages"]):
+        if not isinstance(msg, ToolMessage):
             break
-        this_round.append(m.name)
+        this_round.append(msg.name)
     if "find_similar_incidents" in this_round and len(state.get("llm_calls", [])) < MAX_LLM_CALLS:
         return "agent"
     return "build_findings"
@@ -287,72 +276,70 @@ def after_tools(state: ResearchState) -> Literal["agent", "build_findings"]:
 
 # ---------------------------------------------------------------- output (code)
 
-def _auto_deepen(incidents: list[dict], deepened: dict, reasons: dict, log: list, plan: dict) -> None:
-    """Second guard: the run ended with nothing deepened, so code looks inside the AUTO_DEEPEN incidents most
-    similar to the search (only the fixed cause and fix queries, see tools.passages_for_post_mortem). Fills
-    deepened, reasons, log and plan in place; they go first in the findings, like the ones the LLM chooses."""
-    best = {}
-    for r in incidents:
-        if r["post_mortem_id"] not in best or r.get("similarity", 0) > best[r["post_mortem_id"]].get("similarity", 0):
-            best[r["post_mortem_id"]] = r
-    chosen = sorted(best.values(), key=lambda r: -r.get("similarity", 0))[:AUTO_DEEPEN]
-    for r in chosen:
-        i = r["post_mortem_id"]
-        passages, entries = tools.passages_for_post_mortem(i, None, set())
-        if not passages:
-            continue
-        deepened[i] = passages
-        reasons[i] = "deepened by code: the model did not look inside any incident (one of the most similar)"
-        log += entries
-        plan["deepen"].append({"id": i, "query": "", "why": reasons[i], "auto": True})
-    if chosen:
-        plan["warnings"].append(f"the model deepened nothing; code deepened {[r['post_mortem_id'] for r in chosen]}")
-
-
 def _read_tool_results(messages: list) -> tuple[dict, list, dict, list, dict]:
     """Goes through the messages of the run and collects what the tools found and what the LLM decided.
     Returns (deepened, new_post_mortems, reasons, search_log, plan)."""
-    deepened, new_post_mortems, reasons, log, warnings = {}, [], {}, [], []
-    plan = {"deepen": [], "new_queries": [], "final_note": "", "warnings": warnings}
-    for m in messages:
-        if isinstance(m, AIMessage):  # what the LLM asked for
-            for c in m.tool_calls:
-                if c["name"] == "search_inside_incidents":
-                    plan["deepen"] += [{"id": tools.short_id(str(s.get("post_mortem_id", ""))), "query": s.get("query", ""),
-                                        "why": s.get("why")}
-                                       for s in c["args"].get("searches", []) if isinstance(s, dict)]
-                elif c["name"] == "find_similar_incidents":
-                    plan["new_queries"] += list(c["args"].get("queries", []))
+    deepened, new_post_mortems, reasons, log = {}, [], {}, []
+    plan = {"deepen": [], "new_queries": [], "final_note": "", "warnings": []}
+    for msg in messages:
+        if isinstance(msg, AIMessage):  # what the LLM asked for
+            for call in msg.tool_calls:
+                if call["name"] == "search_inside_incidents":
+                    plan["deepen"] += [{"id": tools.normalize_id(search.get("post_mortem_id", "")),
+                                        "query": search.get("query", ""), "why": search.get("why")}
+                                       for search in call["args"].get("searches", []) if isinstance(search, dict)]
+                elif call["name"] == "find_similar_incidents":
+                    plan["new_queries"] += list(call["args"].get("queries", []))
                 else:
-                    warnings.append(f"unknown tool: {c['name']}")
-            if not m.tool_calls and isinstance(m.content, str) and m.content.strip():
-                plan["final_note"] = m.content.strip()
-        elif isinstance(m, ToolMessage):  # what the tools found (the artifact has the full data)
-            if m.status == "error":
-                warnings.append(f"{m.name}: {str(m.content)[:200]}")
-            art = m.artifact or {}
-            for i, passages in art.get("passages_by_post_mortem", {}).items():
-                deepened.setdefault(i, []).extend(passages)
-            new_post_mortems += art.get("post_mortems", [])
-            reasons.update(art.get("reasons", {}))
-            log += art.get("search_log", [])
-            warnings += art.get("warnings", [])
+                    plan["warnings"].append(f"unknown tool: {call['name']}")
+            if not msg.tool_calls and isinstance(msg.content, str) and msg.content.strip():
+                plan["final_note"] = msg.content.strip()
+        elif isinstance(msg, ToolMessage):  # what the tools found (the artifact has the full data)
+            if msg.status == "error":
+                plan["warnings"].append(f"{msg.name}: {str(msg.content)[:200]}")
+            artifact = msg.artifact or {}
+            for pm_id, passages in artifact.get("passages_by_post_mortem", {}).items():
+                deepened.setdefault(pm_id, []).extend(passages)
+            new_post_mortems += artifact.get("post_mortems", [])
+            reasons.update(artifact.get("reasons", {}))
+            log += artifact.get("search_log", [])
+            plan["warnings"] += artifact.get("warnings", [])
     return deepened, new_post_mortems, reasons, log, plan
+
+
+def _auto_deepen(incidents: list[dict]) -> tuple[list[str], dict[str, tuple[list[dict], list[dict]]]]:
+    """Second guard, used when the run ended with nothing deepened: code looks inside the AUTO_DEEPEN incidents most
+    similar to the search, with only the fixed cause and fix queries (tools.passages_for_post_mortem).
+    Returns the IDs chosen and, for each one that has passages, (passages, search log)."""
+    best = {}  # one record per incident, the one with the highest similarity
+    for incident in incidents:
+        pm_id = incident["post_mortem_id"]
+        if pm_id not in best or incident.get("similarity", 0) > best[pm_id].get("similarity", 0):
+            best[pm_id] = incident
+    chosen = [incident["post_mortem_id"]
+              for incident in sorted(best.values(), key=lambda incident: -incident.get("similarity", 0))[:AUTO_DEEPEN]]
+    found = {}
+    for pm_id in chosen:
+        passages, log = tools.passages_for_post_mortem(pm_id, None, set())
+        if passages:
+            found[pm_id] = (passages, log)
+    return chosen, found
 
 
 def _merge_passages(incidents: list[dict], deepened: dict, reasons: dict) -> list[dict]:
     """One finding per incident: the passages of the deep search first, then the similar ones (no repeats)."""
     findings, done = [], set()
-    for r in incidents:
-        if r["post_mortem_id"] in done:
+    for incident in incidents:
+        pm_id = incident["post_mortem_id"]
+        if pm_id in done:
             continue
-        done.add(r["post_mortem_id"])
-        passages = list(r.get("passages", []))
-        texts = {d["content"] for d in passages}
-        extra = [d for d in deepened.get(r["post_mortem_id"], []) if d["content"] not in texts]
-        is_deepened = r["post_mortem_id"] in deepened or bool(r.get("deepened"))  # refinement: keeps the earlier one
-        findings.append({**r, "deepened": is_deepened, "why": reasons.get(r["post_mortem_id"], r.get("why")),
-                         "passages": (extra + passages)[:MAX_PASSAGES]})
+        done.add(pm_id)
+        passages = list(incident.get("passages", []))
+        texts = {passage["content"] for passage in passages}
+        extra = [passage for passage in deepened.get(pm_id, []) if passage["content"] not in texts]
+        is_deepened = pm_id in deepened or bool(incident.get("deepened"))  # refinement: keeps the earlier one
+        findings.append({**incident, "deepened": is_deepened, "why": reasons.get(pm_id, incident.get("why")),
+                         "passages": (extra + passages)[:tools.MAX_PASSAGES]})
     return findings
 
 
@@ -368,24 +355,32 @@ def _order_findings(findings: list[dict], plan: dict, deepened: dict, previous_f
     for item in plan["deepen"]:
         llm_order.setdefault(item["id"], len(llm_order))
 
-    def chosen_now(r):
-        return r["post_mortem_id"] in llm_order and r["post_mortem_id"] in deepened
+    def chosen_now(finding):
+        return finding["post_mortem_id"] in llm_order and finding["post_mortem_id"] in deepened
 
-    ids = {r["post_mortem_id"] for r in findings}
-    deepened_now = sorted([r for r in findings if chosen_now(r)], key=lambda r: llm_order[r["post_mortem_id"]])
-    earlier_rounds = [r for r in previous_findings if r.get("deepened") and r["post_mortem_id"] not in ids]
-    deepened_before = [r for r in findings if not chosen_now(r) and r["deepened"]]
-    others = [r for r in findings if not chosen_now(r) and not r["deepened"]]
+    ids = {finding["post_mortem_id"] for finding in findings}
+    deepened_now = sorted([f for f in findings if chosen_now(f)], key=lambda f: llm_order[f["post_mortem_id"]])
+    earlier_rounds = [f for f in previous_findings if f.get("deepened") and f["post_mortem_id"] not in ids]
+    deepened_before = [f for f in findings if not chosen_now(f) and f["deepened"]]
+    others = [f for f in findings if not chosen_now(f) and not f["deepened"]]
     return deepened_now + earlier_rounds + deepened_before + others
 
 
 def build_findings(state: ResearchState) -> dict:
     deepened, new_post_mortems, reasons, log, plan = _read_tool_results(state.get("messages", []))
-    if not deepened:
-        _auto_deepen([*state.get("candidates", []), *new_post_mortems], deepened, reasons, log, plan)
-    findings = _merge_passages([*state.get("candidates", []), *new_post_mortems], deepened, reasons)
+    incidents = [*state.get("refinement_candidates", []), *new_post_mortems]
+    if not deepened:  # second guard: code deepens the most similar ones
+        chosen, found = _auto_deepen(incidents)
+        for pm_id, (passages, entries) in found.items():
+            deepened[pm_id] = passages
+            reasons[pm_id] = AUTO_DEEPEN_REASON
+            log += entries
+            plan["deepen"].append({"id": pm_id, "query": "", "why": AUTO_DEEPEN_REASON, "auto": True})
+        if chosen:
+            plan["warnings"].append(f"the model deepened nothing; code deepened {chosen}")
+    findings = _merge_passages(incidents, deepened, reasons)
     previous = state.get("previous_findings", [])
-    seen = set(state.get("seen_ids", [])) | {r["post_mortem_id"] for r in findings + previous}
+    seen = set(state.get("seen_ids", [])) | {finding["post_mortem_id"] for finding in findings + previous}
     findings = _order_findings(findings, plan, deepened, previous)[:MAX_FINDINGS]  # the rest stay in seen_ids
     return {"findings": findings, "deepened": deepened, "new_post_mortems": new_post_mortems, "plan": plan,
             "seen_ids": sorted(seen), "search_log": log}
@@ -414,6 +409,6 @@ def run_agent(description: str, symptoms: list[str] | None = None, request: str 
     previous: the final state of the earlier round (refinement), with its findings and seen_ids."""
     entry: dict = {"description": description, "symptoms": symptoms or [], "search_request": request}
     if previous:
-        seen = set(previous.get("seen_ids", [])) | {r["post_mortem_id"] for r in previous["findings"]}
+        seen = set(previous.get("seen_ids", [])) | {finding["post_mortem_id"] for finding in previous["findings"]}
         entry.update({"previous_findings": previous["findings"], "seen_ids": sorted(seen)})
     return build_graph().invoke(entry, {"recursion_limit": 20})

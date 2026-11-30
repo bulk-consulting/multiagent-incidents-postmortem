@@ -63,8 +63,8 @@ refinamento:  START → refinement_search → agent ⇄ tools → build_findings
 | depois de 2 buscas sem aprofundar nada, o código manda o modelo aprofundar agora (lembrete `DEEPEN_NOW`) | `agent.agent` |
 | se a rodada terminar sem nenhum aprofundamento, o código aprofunda os 2 incidentes mais parecidos | `agent._auto_deepen` |
 | para cada incidente aprofundado: até 2 trechos pela consulta do modelo, 1 pela consulta fixa de causa e 2 pela consulta fixa de correção, com preferência por seções de correção (*Remediation*, *Action Items*…) | `tools.passages_for_post_mortem` |
-| limites: até 3 incidentes por aprofundamento, 2 consultas por busca, 4 chamadas ao modelo, 8 incidentes e 7 trechos por incidente na saída | constantes no topo de `agent.py` e `tools.py` |
-| só aceita IDs de incidentes já encontrados; trechos repetidos ou com menos de 200 caracteres ficam de fora | `tools.py` |
+| limites: até 3 incidentes por aprofundamento, 2 consultas por busca, 4 chamadas ao modelo, 8 incidentes e 7 trechos por incidente na saída | constantes no topo de `agent.py` (chamadas, incidentes) e de `tools.py` (buscas, trechos) |
+| só aceita IDs de incidentes já encontrados (`dan-012` e `DAN-012` são o mesmo, `tools.normalize_id`); trechos repetidos ou com menos de 200 caracteres ficam de fora | `tools.py` |
 | ordem da saída: os aprofundados agora (na ordem do modelo), os aprofundados em rodadas anteriores, depois os outros por similaridade | `agent._order_findings` |
 | formato das chamadas: lista enviada como texto é convertida e `why` esquecido é preenchido; resposta malformada ou vazia ganha uma nova tentativa | `agent.fill_missing_arguments`, `agent.agent` |
 
@@ -120,8 +120,8 @@ nunca foram comparadas num teste de configurações, como foi feito no Diagnóst
 | Arquivo | O que tem |
 |---|---|
 | `agent.py` | `run_agent`, o subgrafo (nós e roteamento), as duas garantias e a montagem dos achados |
-| `tools.py` | as duas ferramentas e a ponte com `rag/busca.py` |
-| `prompts.py` | o prompt de sistema, o lembrete e as mensagens da 1ª rodada e do refinamento |
+| `tools.py` | as duas ferramentas, a ponte com `rag/busca.py` e os limites de trechos por incidente |
+| `prompts.py` | tudo o que o modelo lê: o prompt de sistema, o lembrete, as mensagens da 1ª rodada e do refinamento e o texto que as ferramentas devolvem |
 | `tests/` | teste do fluxo sem o modelo e sem o banco |
 | `demo.py` | demonstração passo a passo, em inglês (usada na apresentação da E4) |
 | `research_agent_flow.svg` | o desenho do fluxo |
@@ -135,7 +135,7 @@ A partir da raiz do repositório:
 
 ```bash
 # sem o modelo e sem o banco (~1 s): 1ª rodada, lembrete, aprofundamento por código, limite de chamadas,
-# refinamento, validação dos IDs, conserto das chamadas e nova tentativa
+# refinamento, validação dos IDs, conserto das chamadas e nova tentativa (36 verificações)
 multiagent_env/bin/python -m agents.research.tests.test_agent_flow
 
 # com o modelo, nos 12 casos reescritos, a partir das conversas da Triagem (banco no ar, ~8 min)

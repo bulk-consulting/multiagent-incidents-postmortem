@@ -163,6 +163,9 @@ state, _ = run([find("a"), deepen("DAN-999", "DAN-002")])
 checker.check("an incident never found is ignored, with a warning",
               "DAN-999" not in state["deepened"] and "DAN-002" in state["deepened"]
               and any("DAN-999" in w for w in state["plan"]["warnings"]))
+state, _ = run([find("a"), deepen("dan-012 ", "DAN-003")])
+checker.check("an ID written in lowercase is the same incident, in the LLM's order",
+              ids(state["findings"])[:2] == ["DAN-012", "DAN-003"] and state["plan"]["deepen"][0]["id"] == "DAN-012")
 
 print("\nFixes of the arguments' format")
 msg = AIMessage("", tool_calls=[{"name": "search_inside_incidents", "id": "c1", "type": "tool_call",

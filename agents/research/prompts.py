@@ -1,4 +1,5 @@
-"""The instructions (system prompt) and the messages of the Research RAG agent.
+"""Everything the Research RAG agent's LLM reads: the instructions (system prompt), the messages that start a
+run, the reminder, and the text of the incidents and passages that the tools send back.
 
 The LLM writes its own searches with find_similar_incidents and looks inside the incidents that look like the
 current one with search_inside_incidents (tools.py).
@@ -60,7 +61,7 @@ def first_message(description: str, symptoms: list[str], request: str = "") -> s
     return "\n\n---\n\n".join(parts)
 
 
-def refinement_message(description: str, symptoms: list[str], request: str, candidates_text: str) -> str:
+def refinement_message(description: str, symptoms: list[str], request: str, candidates: list[dict]) -> str:
     """The first message of a refinement: the Diagnosis agent's request plus the NEW incidents found by the
     code's search (refinement_search in agent.py)."""
     parts = [f"CURRENT INCIDENT:\n{description}"]
@@ -68,7 +69,60 @@ def refinement_message(description: str, symptoms: list[str], request: str, cand
         parts.append("SYMPTOMS:\n" + "\n".join(f"- {s}" for s in symptoms))
     if request:
         parts.append(f"REQUEST FROM THE DIAGNOSIS AGENT:\n{request}")
-        parts.append(f"NEW INCIDENTS FOUND (the ones examined in earlier rounds were left out):\n\n{candidates_text}")
+        parts.append(f"NEW INCIDENTS FOUND (the ones examined in earlier rounds were left out):\n\n"
+                     f"{candidates_text(candidates)}")
     else:
-        parts.append(f"INCIDENTS FOUND:\n\n{candidates_text}")
+        parts.append(f"INCIDENTS FOUND:\n\n{candidates_text(candidates)}")
     return "\n\n---\n\n".join(parts)
+
+
+# ---------------------------------------------------------------- incidents and passages as the LLM reads them
+
+MIN_SUMMARY_CHARS = 100      # in a refinement, a shorter summary goes with the start of the most similar passage
+PASSAGE_CHARS_FOR_LLM = 700  # each passage that search_inside_incidents sends back to the LLM
+
+
+def _incident_block(incident: dict, number: int | None = None) -> list[str]:
+    """ID, company, title and summary of one incident (the danluu catalog summaries have a median of ~250
+    characters and usually say what happened and why)."""
+    summary = (incident.get("summary") or "").strip()
+    head = f"### {number}. " if number else "### "
+    return [f"{head}[{incident['post_mortem_id']}] {incident['company']} — {incident['title']}",
+            f"Summary: {summary or '(no summary)'}"]
+
+
+def candidates_text(candidates: list[dict]) -> str:
+    """The incidents found by the refinement search, numbered. The passages do not go (the cause and fix details
+    come through search_inside_incidents), except the start of one when the summary is too short."""
+    blocks = []
+    for number, incident in enumerate(candidates, 1):
+        lines = _incident_block(incident, number)
+        if len((incident.get("summary") or "").strip()) < MIN_SUMMARY_CHARS:
+            best = incident.get("best_chunk") or {}
+            if best.get("type") == "summary" or not best.get("content"):  # the best chunk was the summary itself
+                best = (incident.get("passages") or [{}])[0]
+            if best.get("content"):
+                lines.append(f"Most similar passage: {best['content'][:300]}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) if blocks else "(no incident found)"
+
+
+def found_incidents_text(incidents: list[dict]) -> str:
+    """What find_similar_incidents sends back to the LLM."""
+    if not incidents:
+        return "No new incident found."
+    blocks = ["\n".join(_incident_block(incident)) for incident in incidents]
+    return "\n\n".join(blocks) + "\n\nTo see the cause and the fix of one of them, use search_inside_incidents."
+
+
+def passages_text(results: list[tuple[str, str, list[dict]]], warnings: list[str]) -> str:
+    """What search_inside_incidents sends back to the LLM. results: (post_mortem_id, query, passages) per incident."""
+    lines = []
+    for pm_id, query, passages in results:
+        lines.append(f"### [{pm_id}] query: {query}")
+        lines += [f"Passage ({passage['section'] or 'no section'}): {passage['content'][:PASSAGE_CHARS_FOR_LLM]}"
+                  for passage in passages]
+    text = "\n\n".join(lines) or "No passage found."
+    if warnings:
+        text += "\n\nWarnings: " + " ".join(warnings)
+    return text
