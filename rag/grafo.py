@@ -7,7 +7,7 @@ Pipeline RAG de ponta a ponta em LangGraph (entrega 3.3).
 
     recuperar           busca em duas etapas no pgvector (rag/busca.py, entrega 3.1)
     montar_prompt       system prompt + contexto formatado + pergunta (rag/prompts.py, entrega 3.4)
-    gerar               GPT-OSS-20B no NVIDIA NIM, com resposta estruturada (rag/llm.py, entrega 3.2)
+    gerar               LLM no NVIDIA NIM (LLM_MODEL do .env), com resposta estruturada (rag/llm.py, entrega 3.2)
     verificar_citacoes  confere, sem LLM, se cada ID citado está entre os recuperados
 
 Não usa o pacote langchain: os nós chamam a busca e o NIM diretamente. Ainda não tem
@@ -153,7 +153,7 @@ def _progresso(no: str, delta: dict) -> None:
             print(f"   {k}. {prompts._id_curto(r['post_mortem_id'])}  {r['similaridade']:.3f}  {r['company']} — {r['title'][:70]}")
     elif no == "montar_prompt":
         print(f"[montar_prompt] contexto com {len(delta['contexto'])} caracteres")
-        print("[gerar] chamando o GPT-OSS-20B no NIM (pode levar uns 2 minutos)...", flush=True)
+        print(f"[gerar] chamando o {llm.MODELO} no NIM...", flush=True)
     elif no == "gerar":
         u = delta["uso"][0]
         rotulo = "resposta recebida" if delta["tentativas"] == 1 else f"resposta corrigida ({delta['tentativas']}ª geração)"

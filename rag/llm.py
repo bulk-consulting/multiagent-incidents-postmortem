@@ -1,5 +1,6 @@
 """
-Cliente do LLM: GPT-OSS-20B no NVIDIA NIM (API no formato da OpenAI).
+Cliente do LLM da E3 no NVIDIA NIM (API no formato da OpenAI). O modelo é o LLM_MODEL do .env (hoje o
+Nemotron 3.5 super-vl; até 17/11, o GPT-OSS-20B, que saiu do NIM).
 
 Configuração no arquivo .env da raiz do repositório (fora do git):
     NVIDIA_API_KEY=nvapi-...
@@ -124,6 +125,6 @@ def estruturado(mensagens: list[dict], nome: str, descricao: str, schema: dict,
 
 if __name__ == "__main__":
     print(f"modelo: {MODELO} em {BASE_URL}")
-    print("chamando (o NIM gratuito pode levar uns 2 minutos)...")
+    print("chamando o NIM...")
     r = conversar([{"role": "user", "content": "Qual número é maior, 9.11 ou 9.8? Responda em uma frase."}])
     print(f"resposta ({r['segundos']}s, {r['uso'].get('total_tokens')} tokens): {r['conteudo']}")

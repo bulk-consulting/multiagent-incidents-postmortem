@@ -20,7 +20,7 @@ Uso (a partir da raiz do repositório, com o pgvector no ar):
     multiagent_env/bin/python -I rag/avaliacao/avaliar_qualitativo.py [--paralelo 3] [--ids q01,q12]
                                                             [--trechos 4] [--prompt v1|v2]
 
-O NIM gratuito leva uns 2 minutos por chamada; com 3 em paralelo, as 12 perguntas levam ~10 minutos.
+Com o Nemotron 3.5 super-vl, cada chamada leva ~10 s (com o GPT-OSS-20B, até 17/11, levava uns 2 minutos).
 """
 from __future__ import annotations
 

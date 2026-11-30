@@ -1,4 +1,20 @@
-# RAG: pergunta → busca no pgvector → GPT-OSS-20B → resposta com fontes
+# RAG: pergunta → busca no pgvector → LLM → resposta com fontes
+
+## O que os agentes usam desta pasta
+
+A maior parte desta pasta é a entrega da semana 3 (o RAG de pergunta e resposta, descrito abaixo). Dois arquivos,
+porém, são usados pelo sistema de agentes em toda investigação. **Não apagar nem mudar o formato da saída deles sem
+conferir os agentes:**
+
+| Arquivo | Quem usa | Para quê |
+|---|---|---|
+| [busca.py](busca.py) | Agente Pesquisa (`agents/research/tools.py`) | a busca em duas etapas no pgvector (`buscar`) e a busca dentro de um post-mortem (`buscar_no_post_mortem`) |
+| [limite_llm.py](limite_llm.py) | Agentes Pesquisa e Diagnóstico | limite de chamadas por minuto ao NIM (`LLM_RPM` no `.env`, padrão 10) e espera longa quando o NIM devolve 429 |
+
+O resto (`grafo.py`, `llm.py`, `prompts.py`, `ver_fluxo.py`, `avaliacao/`, `experimentos/`) é o RAG da E3, que
+continua rodando (conferido em 30/11 com o modelo atual), mas não faz parte do sistema de agentes.
+
+## O RAG da semana 3
 
 Entregas da semana 3. Os comandos rodam a partir da raiz do repositório, com o banco da ingestão no ar (`docker compose up -d` na raiz; ver [docs/E2_Infrastructure_and_Data_Ingestion/E2_1_Ambiente_Desenvolvimento.md](../docs/E2_Infrastructure_and_Data_Ingestion/E2_1_Ambiente_Desenvolvimento.md)) e o `DATABASE_URL` no `.env`.
 
@@ -19,10 +35,11 @@ O arquivo `.env` na raiz do repositório fica fora do git e nunca deve ser commi
 ```
 NVIDIA_API_KEY=nvapi-...
 NVIDIA_BASE_URL=https://integrate.api.nvidia.com/v1
-LLM_MODEL=openai/gpt-oss-20b
+LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b
 ```
 
-A chave se gera em https://build.nvidia.com/openai/gpt-oss-20b.
+A chave se gera em https://build.nvidia.com. Até 17/11 o modelo era o `openai/gpt-oss-20b`, que saiu do NIM em
+18/11; os resultados de `avaliacao/resultados/` até 12/11 são dele.
 
 ## O fluxo (LangGraph)
 
@@ -38,8 +55,8 @@ START → recuperar → montar_prompt → gerar → verificar_citacoes → END
   - Depois, os 2 trechos mais parecidos de cada um desses incidentes.
   - Cada resultado vem com a pontuação de similaridade.
 - **montar_prompt:** junta o system prompt, o contexto (um bloco por incidente, com ID, fonte, resumo e trechos) e a pergunta.
-- **gerar:** chama o GPT-OSS-20B no NVIDIA NIM.
-  - A resposta é estruturada (`resposta`, `incidentes_citados`, `evidencia`). Para isso, o modelo é obrigado a usar uma ferramenta: foi a única forma de saída estruturada que funcionou com esse modelo no NIM.
+- **gerar:** chama o LLM no NVIDIA NIM (`LLM_MODEL` do `.env`).
+  - A resposta é estruturada (`resposta`, `incidentes_citados`, `evidencia`). Para isso, o modelo é obrigado a usar uma ferramenta: foi a única forma de saída estruturada que funcionou com o GPT-OSS-20B, o modelo da época, no NIM.
   - Se a chamada estourar o tempo ou der erro 429 ou 5xx, o LangGraph tenta de novo, até 3 vezes.
 - **verificar_citacoes:** confere, sem LLM, se cada ID citado está entre os recuperados. Se não estiver, pede a correção ao modelo uma vez.
 
@@ -64,5 +81,5 @@ Essas 6 rodadas foram feitas sobre o banco da ingestão anterior do André (bran
 
 ## Limitações conhecidas
 
-- **Latência:** o NIM gratuito leva uns 2 minutos por chamada, por causa da fila.
+- **Latência:** com o Nemotron 3.5 super-vl, cerca de 10 s por chamada (uma pergunta de ponta a ponta levou 27 s em 30/11, contando o carregamento do modelo de embedding); com o GPT-OSS-20B levava uns 2 minutos.
 - **Só os 5 primeiros incidentes da busca vão para o prompt.** Se o incidente certo vier abaixo disso, o modelo não o vê.

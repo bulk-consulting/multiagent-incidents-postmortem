@@ -25,7 +25,6 @@ from pydantic import BaseModel, Field
 
 from agents.research import prompts
 from rag import busca
-from rag.prompts import _id_curto as short_id  # "danluu:DAN-137" -> "DAN-137" (cuts what comes before ":")
 
 # Limits of each tool call
 MAX_POST_MORTEMS_PER_CALL = 3   # search_inside_incidents: incidents per call
@@ -56,8 +55,13 @@ FIX_LABEL = re.compile(r"\b(REMEDIATION|PREVENTION|RESOLUTION|ACTION ITEMS|NEXT 
 HIDDEN_IDS: set[str] = set()
 
 
+def short_id(post_mortem_id: str) -> str:
+    """"danluu:DAN-137" -> "DAN-137": cuts what comes before ":" (IDs from the database stay as they are)."""
+    return post_mortem_id.split(":", 1)[-1]
+
+
 def normalize_id(raw: str) -> str:
-    """The incident ID as used everywhere: "dan-012 " and "danluu:DAN-012" become "DAN-012"."""
+    """The incident ID written by the model, as used everywhere: "dan-012 " and "danluu:DAN-012" become "DAN-012"."""
     return short_id(str(raw).strip().upper())
 
 
