@@ -24,6 +24,8 @@ por hipótese, e as regras ficam em código (`rules.py`). Detalhes em
 
 ## O fluxo
 
+![Fluxo interno do Agente Diagnóstico](diagnosis_agent_flow.svg)
+
 ```
 achados do Pesquisa + Triagem + texto do analista
   → prompts.py monta a mensagem
@@ -91,6 +93,7 @@ vezes acabavam antes da resposta.
 | `schema.py` | o formato da resposta: `Hypothesis`, `DiagnosisDraft` (o que o modelo escreve) e `DiagnosisResult` (o que o agente devolve) |
 | `rules.py` | as regras em código: `decide`, `check_based_on`, `repeats` |
 | `tests/` | testes sem o modelo |
+| `diagnosis_agent_flow.svg` | o desenho do fluxo |
 
 No grafo, o agente é chamado pelo nó `diagnosis` (`agents/orchestration/graph.py`, função `_run_diagnosis`).
 

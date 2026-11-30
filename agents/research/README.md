@@ -1,245 +1,162 @@
-# E4 — Primeiro agente: Agente Pesquisa RAG
+# Agente Pesquisa RAG
 
-Este documento descreve o primeiro agente do Incident Copilot, onde está a evidência de cada entrega e
-como ele foi testado. O código está nesta pasta, `agents/research/`.
+O Agente Pesquisa recebe a descrição de um incidente em andamento e encontra, na base de post-mortems públicos,
+os incidentes passados mais parecidos, junto com os trechos que explicam a causa e a correção de cada um. Esses
+achados são a evidência do Agente Diagnóstico. O código está nesta pasta, `agents/research/`.
 
-**Resumo:** o Agente Pesquisa RAG recebe a descrição de um incidente em andamento e encontra, na base de
-post-mortems, os incidentes passados mais parecidos com os trechos que explicam a causa e a correção de
-cada um. Uma busca inicial em código traz 10 candidatos; o LLM lê o título e o resumo de cada um e
-decide, chamando ferramentas, quais aprofundar e com que consulta, ou se procura outros incidentes. No teste
-completo (32 perguntas), o incidente certo foi aprofundado em todas as perguntas em que estava entre os 10
-candidatos, e os trechos entregues traziam a correção completa em 23 dos 27 incidentes conferidos à mão.
+**A ideia central:** o modelo escolhe o que buscar e em quais incidentes olhar dentro, e o código garante o
+resto. O modelo escreve as próprias buscas, compara os resumos encontrados com o incidente atual e decide quais
+aprofundar. O código busca sempre também com o texto do analista, impõe os limites e garante que o Diagnóstico
+receba trechos, mesmo quando o modelo não aprofunda nada. O relatório da entrega da E4, com os testes da época,
+está em `experiments/E4_relatorio.md`.
 
-**Versão atual (30/11):** o código ficou só com o **modo híbrido** (o único que o grafo usa): o LLM escreve as
-próprias buscas e, na primeira, o código busca também com a descrição do analista. Os modos normal e agêntico, as
-chaves de experimento e os consertos de formato do GPT-OSS saíram (estão no commit `481591b`, junto com o script
-de avaliação `evaluate_research.py`). As seções 4, 5, 6 e 9 descrevem a versão atual; as seções 7 e 8 guardam os
-testes da E4, feitos ainda com a busca inicial em código.
-
-**Troca de modelo (18/11):** o `openai/gpt-oss-20b` saiu do NVIDIA NIM em 18/11/2026. A equipe adotou o
-`nvidia/nemotron-3.5-super-vl-120b-a12b`. Com o mesmo agente, ele repetiu o resultado do GPT-OSS nas 32 perguntas
-(duas rodadas), sem nenhum problema de chamada de ferramenta e em ~12 s por pergunta (o GPT-OSS levava ~3 min).
-A rapidez permitiu testar a suíte inteira da E2: o incidente certo foi aprofundado em 284 de 284 perguntas em que
-estava entre os 10 candidatos (ver a seção 7). Os resultados das seções 7 e 8 até 17/11 são do GPT-OSS-20B.
-
-## 1. Entregas e evidências
-
-| Entrega | O que foi feito | Evidência |
-|---|---|---|
-| **4.1** Primeiro agente | Agente Pesquisa RAG em LangGraph: papel e instruções no prompt, duas ferramentas, decisão pelo LLM, saída estruturada (`findings`) | `agents/research/agent.py`, `agents/research/prompts.py` |
-| **4.2** Agente com o RAG como ferramenta | o LLM chama a busca do RAG (`rag/busca.py`) por meio das ferramentas, decidindo se busca, qual ferramenta usar, em quais incidentes e com que consulta | `agents/research/tools.py` |
-| **4.3** Ferramentas | `search_inside_incidents` e `find_similar_incidents`, com schema, validação e limites | `agents/research/tools.py` |
-| **4.4** Testes do agente isolado | 12 perguntas da E3 + 20 perguntas difíceis da suíte da E2; incidente certo aprofundado, chamadas de ferramenta válidas e causa/correção conferidas à mão | `agents/research/experiments/`, `agents/research/experiments/results/README.md` |
-| **4.5** Documentação | este documento | |
-
-## 2. Papel e responsabilidades
-
-No desenho da E1.2, o Agente Pesquisa RAG fica entre o Agente Triagem e o Agente Diagnóstico.
+## Papel
 
 **Faz:**
-- encontra os incidentes passados mais parecidos com o incidente atual;
-- escolhe quais deles aprofundar e busca, dentro de cada um, os trechos de causa e de correção;
-- procura outros incidentes quando os encontrados não servem;
+- encontra os incidentes passados mais parecidos com o atual;
+- escolhe quais aprofundar e busca, dentro de cada um, os trechos de causa e de correção;
+- numa nova rodada pedida pelo Diagnóstico, busca o que ele pediu, deixando de fora os incidentes já vistos;
 - registra todas as buscas feitas (rastreabilidade).
 
 **Não faz:**
 - não responde ao analista;
 - não avalia se a evidência basta: isso é do Agente Diagnóstico;
-- não controla o número de tentativas do loop de refinamento: isso é do roteamento do grafo principal.
+- não conta as rodadas do laço de refinamento: isso é do roteamento do grafo (`agents/orchestration/graph.py`).
 
-## 3. Entrada e saída
+## O fluxo
 
-**Entrada** (estado do LangGraph):
-
-| Campo | O que é | Origem |
-|---|---|---|
-| `description` | descrição do incidente em andamento | analista |
-| `symptoms` | sintomas separados, opcional | Agente Triagem (`TriageResult.symptoms`) |
-| `search_request` | o que falta, opcional (refinamento) | Agente Diagnóstico |
-| `previous_findings`, `seen_ids` | achados de uma rodada anterior e incidentes já vistos (refinamento) | rodada anterior do agente |
-
-**Saída:**
-
-| Campo | O que é |
-|---|---|
-| `findings` | até 8 incidentes, os aprofundados primeiro. Cada um com `post_mortem_id`, `company`, `title`, `url`, `summary`, `similarity`, `deepened`, `why` (por que o LLM o escolheu) e até 7 trechos (`passages`) |
-| `search_log` | registro de cada busca: etapa, consulta, filtro e IDs encontrados |
-| `llm_calls` | tempo, tokens, ferramentas chamadas e correções aplicadas em cada chamada ao LLM |
-
-Cada trecho traz `section`, `content`, `similarity` e `origin`: `similar` (busca por incidentes) ou `deep_search`
-(aprofundamento), com a consulta que o trouxe (`query`) e de onde ela veio (`query_source`: `llm`, `cause` ou `fix`).
-
-O código e os nomes estão em inglês, como no Agente Triagem. A busca em si continua no `rag/busca.py` (E3, em
-português); as duas funções do topo de `tools.py` traduzem o resultado dela para os nomes em inglês.
-
-## 4. O fluxo
+![Fluxo interno do Agente Pesquisa](research_agent_flow.svg)
 
 ```
 1ª rodada:    START → agent ⇄ tools → build_findings → END
 refinamento:  START → refinement_search → agent ⇄ tools → build_findings → END
 ```
 
-O desenho `research_agent_flow.svg` é da E4 e ainda mostra a busca inicial em código na 1ª rodada.
-
 | Nó | O que faz | LLM? |
 |---|---|---|
 | `refinement_search` | só no refinamento: busca com o pedido do Diagnóstico e com a descrição, sem os incidentes já vistos, e fica com os 10 mais parecidos | não |
-| `agent` | LLM no NVIDIA NIM (`nvidia/nemotron-3.5-super-vl-120b-a12b`), via `ChatNVIDIA` com `tool_choice="auto"`: decide se chama uma ferramenta | sim |
+| `agent` | o modelo decide se chama uma ferramenta, e qual | sim |
 | `tools` | `ToolNode` do LangGraph: executa a ferramenta chamada | não |
 | `build_findings` | junta os incidentes encontrados e os trechos do aprofundamento; ordena, limita e registra | não |
-
-Na 1ª rodada, o LLM começa sem nenhum incidente e escreve as buscas com `find_similar_incidents`. Na primeira
-chamada, o código busca também com a descrição do analista, para que uma consulta vaga do LLM não perca os
-incidentes óbvios. No refinamento, o LLM recebe o título e o resumo dos 10 incidentes novos.
 
 **Roteamento (código):**
 - do `START`: no refinamento, vai à `refinement_search`; senão, direto ao `agent`;
 - do `agent`: se chamou ferramenta, vai às `tools`; senão, a `build_findings`;
-- das `tools`: volta ao `agent` só se a ferramenta foi `find_similar_incidents` e o LLM foi chamado
-  menos de 4 vezes; senão, vai a `build_findings`.
+- das `tools`: volta ao `agent` só se a ferramenta foi `find_similar_incidents` (há incidentes novos para olhar)
+  e o modelo foi chamado menos de 4 vezes; senão, vai a `build_findings`.
 
-## 5. Ferramentas
+## Quem decide o quê
 
-### `search_inside_incidents`
+**O modelo** (instruções em `prompts.py`):
+1. escreve buscas de vários ângulos: o sintoma visível, o componente afetado e a causa provável;
+2. compara o incidente atual com o resumo de cada incidente encontrado: mesmo tipo de falha, mesmo componente,
+   mesmo gatilho (palavras em comum não bastam);
+3. aprofunda os que mais se parecem (até 3), com uma consulta e uma frase dizendo por que escolheu cada um (`why`);
+4. se nenhum se parece, busca de novo com outras palavras;
+5. se houver pedido do Diagnóstico, segue o pedido.
 
-Busca, dentro de incidentes já encontrados, os trechos que explicam a causa e a correção.
+**O código** (`agent.py` e `tools.py`):
 
-| Argumento | O que é |
+| Regra | Onde |
 |---|---|
-| `searches` | lista de até 3 itens `{post_mortem_id, query, why}`: o incidente, uma consulta curta em inglês e uma frase dizendo por que foi escolhido |
+| a primeira busca do modelo também busca com o texto do analista: os 10 incidentes dela entram sempre, e as consultas do modelo somam até 5 novos | `tools.find_similar_incidents` |
+| depois de 2 buscas sem aprofundar nada, o código manda o modelo aprofundar agora (lembrete `DEEPEN_NOW`) | `agent.agent` |
+| se a rodada terminar sem nenhum aprofundamento, o código aprofunda os 2 incidentes mais parecidos | `agent._auto_deepen` |
+| para cada incidente aprofundado: até 2 trechos pela consulta do modelo, 1 pela consulta fixa de causa e 2 pela consulta fixa de correção, com preferência por seções de correção (*Remediation*, *Action Items*…) | `tools.passages_for_post_mortem` |
+| limites: até 3 incidentes por aprofundamento, 2 consultas por busca, 4 chamadas ao modelo, 8 incidentes e 7 trechos por incidente na saída | constantes no topo de `agent.py` e `tools.py` |
+| só aceita IDs de incidentes já encontrados; trechos repetidos ou com menos de 200 caracteres ficam de fora | `tools.py` |
+| ordem da saída: os aprofundados agora (na ordem do modelo), os aprofundados em rodadas anteriores, depois os outros por similaridade | `agent._order_findings` |
+| formato das chamadas: lista enviada como texto é convertida e `why` esquecido é preenchido; resposta malformada ou vazia ganha uma nova tentativa | `agent.fill_missing_arguments`, `agent.agent` |
 
-Para cada incidente, o código traz:
-- até 2 trechos pela consulta do LLM;
-- 1 trecho pela consulta fixa de causa (*"what was the root cause of the failure"*);
-- 2 trechos pela consulta fixa de correção (*"how the problem was corrected, remediation, action items,
-  prevention, next steps"*), dando preferência a trechos cujo título de seção indica correção
-  (*How was the problem corrected*, *Remediation*, *Action Items*, *Next steps*…).
+As duas garantias (lembrete e aprofundamento por código) vieram de um teste de 30/11: o lembrete foi enviado em 7
+de 216 rodadas (6 no DAN-197) e o certo foi aprofundado em 5 delas. Um prompt reescrito com casos de decisão não
+teve ganho próprio e foi descartado (`agents/orchestration/experiments/results/research_scenarios_2026-11-30_*_var*.json`).
 
-Trechos repetidos ou com menos de 200 caracteres ficam de fora. Só são aceitos IDs que o agente já viu.
+## Entrada e saída
 
-### `find_similar_incidents`
+**Entrada** de `run_agent(description, symptoms, request, previous)`:
 
-Procura outros incidentes parecidos com o atual.
-
-| Argumento | O que é |
+| Campo | O que é |
 |---|---|
-| `queries` | até 2 consultas curtas em inglês |
+| `description` | o que o analista escreveu (todas as mensagens) |
+| `symptoms` | os sintomas listados pela Triagem (opcional) |
+| `request` | o que buscar numa nova rodada, escrito pelo Diagnóstico (vazio na 1ª rodada) |
+| `previous` | o estado final da rodada anterior (refinamento), com os achados e os incidentes já vistos |
 
-Usa a mesma busca em duas etapas, excluindo os incidentes já vistos, e devolve até 10 incidentes com título
-e resumo. Na primeira chamada, os 10 da busca com a descrição do analista entram sempre, e as consultas do LLM
-somam até 5 novos. Depois disso, o LLM é chamado de novo e pode aprofundar os que encontrou.
+**Saída:** o estado final do subgrafo. O que importa para os outros agentes:
 
-As duas ferramentas devolvem um texto curto para o LLM e os dados completos para o `build_findings`
-(`response_format="content_and_artifact"`).
-
-## 6. Critérios de decisão
-
-**O que o LLM decide** (instruções em `prompts.py`):
-1. escrever buscas de vários ângulos: o sintoma visível, o componente afetado e a causa provável;
-2. comparar o incidente atual com o resumo de cada incidente encontrado: mesmo tipo de falha, mesmo
-   componente, mesmo gatilho; palavras em comum não bastam;
-3. aprofundar os que mais se parecem (até 3), com uma consulta e o `why` de cada um;
-4. se nenhum se parece, buscar de novo com outras palavras;
-5. se houver pedido do Diagnóstico, segui-lo.
-
-**O que fica em código:**
-- limites: até 3 incidentes aprofundados, até 2 consultas por busca, até 4 chamadas ao LLM, até 8 incidentes e
-  7 trechos por incidente na saída;
-- validação: só IDs já vistos; consulta vazia é ignorada;
-- duas garantias de que o Diagnóstico recebe trechos (30/11): depois de 2 buscas sem aprofundar nada, o código
-  manda o LLM aprofundar agora (`DEEPEN_NOW`); se a rodada ainda terminar sem aprofundamento, o código aprofunda
-  os 2 incidentes mais parecidos. No teste de 6 × 36 rodadas, o lembrete foi enviado em 7 rodadas (6 no DAN-197)
-  e o certo foi aprofundado em 5 delas;
-- correções do formato do modelo: lista de argumentos enviada como texto é convertida; campo `why` esquecido é
-  preenchido vazio; se a chamada vier malformada ou vazia, o modelo tenta de novo uma vez;
-- novas tentativas em erro do NIM (tempo esgotado, 429, 5xx): até 3, com espera crescente.
-
-## 7. Testes do agente isolado
-
-Script: `agents/research/experiments/evaluate_research.py`, retirado em 30/11 junto com os modos que ele testava
-(roda no commit `481591b`). Cada rodada gera um `.md` e um `.json` em `agents/research/experiments/results/`.
-As rodadas até 23/11 (arquivos `pesquisa_*`) são da versão com o código em português.
-
-**Perguntas:**
-- **12 da E3** (`rag/avaliacao/perguntas.json`): o incidente certo quase sempre vem em 1º na busca; uma
-  pergunta é sobre um incidente fora do corpus (q12, o Pix);
-- **20 difíceis** (`agents/research/experiments/questions_hard.json`): perguntas de sintoma da suíte da E2
-  em que a busca põe o certo abaixo do 3º lugar (8 em 4º–5º, 6 em 6º–10º, 6 além do 10º).
-
-**O que foi conferido:**
-- **decisão:** o LLM aprofundou o incidente certo?
-- **ferramentas:** as chamadas vieram válidas? precisaram de correção?
-- **saída:** os trechos entregues trazem a causa e a correção? Leitura dos trechos inteiros do incidente
-  certo, comparando com o post-mortem completo para separar falha da busca de limite do corpus
-  (`results/conferencia_causa_correcao_2026-11-17.md`).
-
-**Resultado da versão atual** (rodadas `2026-11-17_1831` e `2026-11-17_1840_perguntas_dificeis`):
-
-| | Resultado |
+| Campo | O que é |
 |---|---|
-| certo aprofundado, 12 da E3 | 11/11 |
-| certo aprofundado, difíceis 4º–5º | 8/8 |
-| certo aprofundado, difíceis 6º–10º | 6/6 |
-| certo aprofundado, difíceis além do 10º | 0/6 |
-| causa completa nos trechos (27 incidentes) | 24 (3 parciais) |
-| correção completa nos trechos (27 incidentes) | 23 (3 parciais, 1 ausente) |
-| chamadas ao LLM | 33, todas executadas; 2 com JSON sem fechar, consertadas em código |
-| q12 (fora do corpus) | procurou outros incidentes e encerrou sem aprofundar nenhum |
+| `findings` | até 8 incidentes, os aprofundados primeiro. Cada um com `post_mortem_id`, `company`, `title`, `url`, `summary`, `similarity`, `deepened`, `why` e até 7 trechos (`passages`) |
+| `seen_ids` | todos os incidentes já vistos (ficam de fora das próximas buscas) |
+| `plan` | o que o modelo decidiu: incidentes aprofundados (com `auto: true` quando foi o código), consultas, avisos |
+| `search_log` | cada busca feita: etapa, consulta, filtro e IDs encontrados |
+| `llm_calls` | tempo, tokens e ferramentas chamadas em cada chamada ao modelo |
 
-As correções parciais ou ausentes são limite do corpus: uma issue do GitHub (Steam), uma thread de e-mail
-(kernel) e um post curto (BBC) que não descrevem a correção.
+Cada trecho traz `section`, `content`, `similarity` e `origin`: `similar` (veio da busca por incidentes) ou
+`deep_search` (veio do aprofundamento), com a consulta que o trouxe (`query`) e de onde ela veio (`query_source`:
+`llm`, `cause` ou `fix`).
 
-**Como se chegou à versão atual** (detalhe em `results/README.md`):
+## Ferramentas
 
-| Mudança | Efeito medido |
+| Ferramenta | Argumentos | O que devolve |
+|---|---|---|
+| `find_similar_incidents` | `queries`: até 2 consultas curtas em inglês | até 10 incidentes novos, com título e resumo |
+| `search_inside_incidents` | `searches`: até 3 itens `{post_mortem_id, query, why}` | os trechos de causa e correção de cada incidente |
+
+As duas devolvem um texto curto para o modelo e os dados completos para o `build_findings`
+(`response_format="content_and_artifact"`). A busca em si fica em `rag/busca.py` (busca em duas etapas no
+pgvector, da E3); as duas funções do topo de `tools.py` traduzem o resultado dela para os nomes em inglês.
+
+## Configuração do modelo
+
+Mesmo modelo do sistema (`LLM_MODEL` no `.env`, hoje `nvidia/nemotron-3.5-super-vl-120b-a12b`), via `ChatNVIDIA`
+com `tool_choice="auto"`. Usa **temperatura 1.0, com o raciocínio ligado** e até 4.096 tokens (`TEMPERATURE`,
+`MAX_TOKENS` no topo de `agent.py`). É diferente do Diagnóstico (temperatura 0, sem raciocínio), e essas escolhas
+nunca foram comparadas num teste de configurações, como foi feito no Diagnóstico.
+
+## Arquivos
+
+| Arquivo | O que tem |
 |---|---|
-| LLM escolhendo o que aprofundar, em vez de aprofundar sempre os 3 primeiros | certo em 4º–5º: 8/8 contra 0/8 |
-| o LLM chama as ferramentas, em vez de devolver um plano que o código executa | atende a 4.2; nas difíceis, 2 acertos com `find_similar_incidents` |
-| 10 candidatos com título e resumo, em vez de 5 com trechos | certo em 6º–10º: de 2/6 para 6/6, com 1 chamada ao LLM |
-| consultas fixas separadas em causa e correção, com preferência por título de correção | correção completa: de 11 para 17 dos 20 incidentes conferidos |
-| testado e retirado: o LLM avaliar cada incidente como strong/partial/weak | o modelo marcou incidentes errados como strong nas 6 perguntas difíceis |
-| testado e retirado: uma consulta alternativa sempre executada em código | 1 acerto em 6, com 2 incidentes de ruído em toda pergunta |
+| `agent.py` | `run_agent`, o subgrafo (nós e roteamento), as duas garantias e a montagem dos achados |
+| `tools.py` | as duas ferramentas e a ponte com `rag/busca.py` |
+| `prompts.py` | o prompt de sistema, o lembrete e as mensagens da 1ª rodada e do refinamento |
+| `tests/` | teste do fluxo sem o modelo e sem o banco |
+| `demo.py` | demonstração passo a passo, em inglês (usada na apresentação da E4) |
+| `research_agent_flow.svg` | o desenho do fluxo |
+| `experiments/` | relatório e testes da E4 (perguntas e resultados) |
 
-**Com o Nemotron 3.5 super-vl** (rodadas de 18/11, `results/README.md`):
+No grafo, o agente é chamado pelo nó `research` (`agents/orchestration/graph.py`, função `_run_research`).
 
-| | Resultado |
-|---|---|
-| 12 da E3 + 20 difíceis, 2 rodadas | igual ao GPT-OSS nas duas: 11/11, 8/8, 6/6, 0/6 |
-| 137 perguntas de sintoma da suíte da E2, 2 rodadas | certo aprofundado em 130/131 e 131/131 até o 10º lugar; 0/6 além do 10º |
-| suíte inteira da E2 (295 perguntas: sintoma, causa e geral) | certo aprofundado em 284/284 até o 10º lugar; das 5 fora do corpus, 3 procuraram outros incidentes e encerraram sem aprofundar |
-| chamadas de ferramenta | sem JSON malformado nem nome vazado; 1 vez a lista de argumentos veio como texto (convertida em código) |
-| tempo | ~10 a 12 s por pergunta (mediana) |
+## Como rodar os testes
 
-Com 20 candidatos em vez de 10 (`--candidates 20`), as 4 perguntas de sintoma com o certo entre o 11º e o 20º
-também foram resolvidas, sem perder nenhuma das outras. O padrão ficou em 10, porque poucos casos se beneficiam.
-
-## 8. Limitações
-
-- **Incidente certo além do 10º lugar:** o agente não o encontra, porque quase nunca decide procurar outros
-  quando algum candidato parece parecido. Na suíte da E2, isso acontece em ~4% das perguntas de sintoma.
-- **Latência:** com o GPT-OSS-20B, cada chamada ao NIM gratuito levava ~2,5 minutos; com o Nemotron 3.5 super-vl, ~10 s.
-- **Dependência do provedor:** o modelo usado até 17/11 saiu do NIM sem aviso prévio no projeto; o mesmo pode acontecer com o atual.
-- **Caminhos testados só em parte:** a entrada com sintomas e o refinamento com pedido do Diagnóstico ainda
-  não foram testados na versão atual; dependem dos agentes Triagem e Diagnóstico.
-- **Amostra pequena e modelo variável:** cada versão rodou uma vez, com `temperature=1.0`. Diferenças de 1 ou
-  2 perguntas são tendência, não prova.
-- **Ruído nos trechos de correção:** em alguns incidentes, o título da seção indica correção, mas o conteúdo
-  não ajuda (lista de arquivos, pedido de desculpas).
-
-## 9. Como rodar
-
-A partir da raiz do repositório, com o banco no ar (`docker compose up -d`) e o `.env` configurado:
+A partir da raiz do repositório:
 
 ```bash
-# teste sem o modelo e sem o banco (modelo roteirizado + corpus inventado, ~1 s): o fluxo da 1ª rodada, as duas
-# garantias, o limite de chamadas, o refinamento, a validação dos IDs e as novas tentativas
+# sem o modelo e sem o banco (~1 s): 1ª rodada, lembrete, aprofundamento por código, limite de chamadas,
+# refinamento, validação dos IDs, conserto das chamadas e nova tentativa
 multiagent_env/bin/python -m agents.research.tests.test_agent_flow
 
-# demonstração passo a passo (em inglês, usada na apresentação da E4)
-multiagent_env/bin/python -I agents/research/demo.py [--example mars] [--pause 3]
-
-# o agente nos 12 casos reescritos, a partir das conversas da Triagem (36 rodadas, ~8 min)
+# com o modelo, nos 12 casos reescritos, a partir das conversas da Triagem (banco no ar, ~8 min)
 multiagent_env/bin/python -I agents/orchestration/experiments/run_research_scenarios.py --inputs concat
+
+# demonstração passo a passo
+multiagent_env/bin/python -I agents/research/demo.py [--example mars] [--pause 3]
 ```
 
-No sistema completo, o agente é chamado pelo grafo (`agents/orchestration/graph.py`, função `_run_research`).
+## Resultados
+
+- **12 casos reescritos, a partir das conversas da Triagem (30/11, 4 execuções de 36 rodadas):** o post-mortem
+  certo foi aprofundado em 30 a 32 das 36 rodadas, sem erros e sem nenhuma rodada sem aprofundamento. 9 dos 12
+  casos acertam nas 3 rodadas em todas as execuções.
+- **E4 (17–23/11), perguntas isoladas:** nas 12 perguntas da E3 e nas 20 difíceis da suíte da E2, o certo foi
+  aprofundado em 30 de 31 na rodada de 23/11 (o modo atual, então chamado "híbrido"). Detalhes em `experiments/E4_relatorio.md`.
+
+## Limitações
+
+- **A busca não encontra o certo em 2 casos.** No DAN-125, o texto da conversa inteira dilui o gatilho, e o certo
+  cai para 30º (sozinho, o gatilho o põe em 2º). No DAN-018, a descrição que levaria ao certo nunca entra na
+  conversa, porque a Triagem não pergunta sobre ela.
+- **Temperatura 1.0:** o resultado varia entre execuções. Diferenças de 1 ou 2 casos são variação, não prova.
+- **Dependência do provedor:** o modelo usado até 17/11 saiu do NIM sem aviso; o mesmo pode acontecer com o atual.

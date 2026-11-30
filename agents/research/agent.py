@@ -61,6 +61,12 @@ MAX_LLM_CALLS = 4          # per run of the agent
 # (variant B) showed no gain of its own, so the prompt stayed as it was.
 MAX_FIND_SIMILAR = 2
 AUTO_DEEPEN = 2
+# Model settings (the model itself is LLM_MODEL in .env). The reasoning stays on (NIM's default) and the temperature
+# is 1.0, as in the E4 tests; unlike the Diagnosis agent (temperature 0, reasoning off), these were never compared in a
+# test of settings. The reasoning spends tokens before the answer, hence the 4096.
+TEMPERATURE = 1.0
+MAX_TOKENS = 4096
+TIMEOUT = 300  # seconds; ChatNVIDIA's polling gives up after 60 s by default, and NIM can take minutes
 
 
 class ResearchState(TypedDict, total=False):
@@ -154,8 +160,7 @@ def llm_with_tools():
         model = ChatNVIDIA(model=env.get("LLM_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
                            api_key=env["NVIDIA_API_KEY"],
                            base_url=env.get("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1"),
-                           temperature=1.0, max_completion_tokens=4096,  # reasoning models spend tokens before answering
-                           timeout=300)  # ChatNVIDIA's polling gives up after 60 s by default; NIM can take minutes
+                           temperature=TEMPERATURE, max_completion_tokens=MAX_TOKENS, timeout=TIMEOUT)
         _llm = model.bind_tools(tools.TOOLS, tool_choice="auto")
     return _llm
 
