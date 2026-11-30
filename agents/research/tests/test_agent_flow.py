@@ -1,0 +1,188 @@
+"""Test: does the Research agent's graph follow its rules? The model AND the database are replaced by fakes
+(a scripted LLM and a small made-up corpus), so it runs in a few seconds, without NIM or Postgres.
+
+What it checks: the first round (the LLM searches, the description's search is added in code, then it deepens),
+the reminder after 2 searches without deepening, the safety net when nothing is deepened, the limit of LLM calls,
+the refinement (a new round asked by the Diagnosis agent), the tool's validation of IDs, the fixes of the
+arguments' format and the second try after a malformed or empty answer.
+
+Run from the repository root:
+    python -m agents.research.tests.test_agent_flow
+"""
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+from agents.research import agent, prompts, tools
+from agents.triage.tests.checks import Checker
+from rag import limite_llm
+
+checker = Checker()
+limite_llm.LLM_RPM = 10_000  # the fake model answers at once: no waiting for the calls-per-minute limit
+
+
+# ---------------------------------------------------------------- fake corpus (instead of rag/busca.py)
+
+def incident(n):
+    i = f"DAN-{n:03d}"
+    return {"post_mortem_id": i, "company": f"Company {n}", "title": f"Outage {n}", "url": None,
+            "summary": f"Summary of incident {n}: a storage cluster failed after a change. " * 3,
+            "similarity": 0.9 - n / 100, "best_chunk": {"type": "text", "section": "", "content": ""},
+            "passages": [{"section": "What happened", "content": f"{i} similar passage. " + "x" * 250,
+                          "similarity": 0.8}]}
+
+
+CORPUS = [incident(n) for n in range(1, 41)]
+SEARCHES = []  # every fake search: (query, excluded IDs)
+
+
+def fake_search_post_mortems(query, n_docs, n_passages, exclude=None):
+    """The description finds DAN-001..; any other query finds DAN-011.. (so the LLM's queries bring new ones)."""
+    SEARCHES.append((query, sorted(exclude or [])))
+    start = 0 if query == DESCRIPTION or query.startswith("REQ") else 10
+    found = [r for r in CORPUS[start:] if r["post_mortem_id"] not in set(exclude or [])]
+    return [{**r, "passages": [dict(d) for d in r["passages"]]} for r in found[:n_docs]]
+
+
+def fake_search_in_post_mortem(post_mortem_id, query, n):
+    """Inside an incident: a cause passage, a short one (must be left out) and a fix section."""
+    passages = [{"section": "Root cause", "content": f"{post_mortem_id} cause: " + "c" * 250, "similarity": 0.7},
+                {"section": "Note", "content": "Further details here.", "similarity": 0.6},
+                {"section": "Timeline", "content": f"{post_mortem_id} timeline: " + "t" * 250, "similarity": 0.5},
+                {"section": "Remediation", "content": f"{post_mortem_id} fix: " + "f" * 250, "similarity": 0.4}]
+    return [dict(d) for d in passages[:n]]
+
+
+tools.search_post_mortems = fake_search_post_mortems
+tools.search_in_post_mortem = fake_search_in_post_mortem
+
+
+# ---------------------------------------------------------------- fake model (instead of NIM)
+
+def find(*queries):
+    return {"name": "find_similar_incidents", "args": {"queries": list(queries)}}
+
+
+def deepen(*ids):
+    return {"name": "search_inside_incidents",
+            "args": {"searches": [{"post_mortem_id": i, "query": "cause fix", "why": f"{i} looks similar"} for i in ids]}}
+
+
+class FakeLLM:
+    """Returns the scripted answers in order; each one is a tool call (dict), an AIMessage or a text."""
+
+    def __init__(self, answers):
+        self.answers, self.histories = list(answers), []
+
+    def invoke(self, history, **kw):
+        self.histories.append(list(history))
+        answer = self.answers.pop(0) if self.answers else "I searched what was needed."
+        if isinstance(answer, AIMessage):
+            return answer
+        if isinstance(answer, dict):
+            return AIMessage("", tool_calls=[{**answer, "id": f"call-{len(self.histories)}", "type": "tool_call"}])
+        return AIMessage(answer)
+
+
+def run(answers, request="", previous=None):
+    fake = FakeLLM(answers)
+    agent.llm_with_tools = lambda: fake
+    SEARCHES.clear()
+    state = agent.research(DESCRIPTION, ["reads fail"], request=request, previous=previous)
+    return state, fake
+
+
+def ids(rows):
+    return [r["post_mortem_id"] for r in rows]
+
+
+def texts(history):
+    return [m.content for m in history if isinstance(m, HumanMessage)]
+
+
+DESCRIPTION = "Our object store returns errors for reads and writes."
+
+print("First round: the LLM searches, then deepens")
+state, fake = run([find("storage outage", "cluster failure"), deepen("DAN-012", "DAN-003")])
+first = fake.histories[0]
+checker.check("2 LLM calls", len(fake.histories) == 2)
+checker.check("the system prompt goes first", first[0].content == prompts.SYSTEM_PROMPT)
+checker.check("the first message starts the search", "Start searching with find_similar_incidents" in first[1].content
+              and "reads fail" in first[1].content)
+checker.check("the first search also uses the description (in code)", SEARCHES[0][0] == DESCRIPTION)
+checker.check("10 from the description + up to 5 new from the LLM queries",
+              len(state["new_post_mortems"]) == 15 and ids(state["new_post_mortems"])[10] == "DAN-011")
+checker.check("the deepened ones come first, in the LLM's order", ids(state["findings"])[:2] == ["DAN-012", "DAN-003"])
+checker.check("at most 8 findings", len(state["findings"]) == agent.MAX_FINDINGS)
+top = state["findings"][0]
+checker.check("deep search passages come before the similar ones",
+              top["passages"][0]["origin"] == "deep_search" and top["passages"][-1]["origin"] == "similar")
+checker.check("the fix section is among the passages", any(d["section"] == "Remediation" for d in top["passages"]))
+checker.check("passages shorter than 200 characters are left out",
+              all(len(d["content"]) >= tools.MIN_PASSAGE_CHARS for d in top["passages"]))
+checker.check("the LLM's why is kept", top["why"] == "DAN-012 looks similar")
+checker.check("every incident seen goes to seen_ids", set(ids(state["new_post_mortems"])) <= set(state["seen_ids"]))
+checker.check("no warnings", state["plan"]["warnings"] == [])
+
+print("\nFirst guard: the reminder after 2 searches without deepening")
+state, fake = run([find("a"), find("b"), deepen("DAN-016")])
+checker.check("3 LLM calls", len(fake.histories) == 3)
+checker.check("the 3rd call gets the reminder", any("Do not search again" in t for t in texts(fake.histories[2])))
+checker.check("the 2nd call does not", not any("Do not search again" in t for t in texts(fake.histories[1])))
+checker.check("only the first find_similar_incidents searches with the description",
+              [q for q, _ in SEARCHES].count(DESCRIPTION) == 1)
+checker.check("the 2nd search leaves out the incidents already seen", "DAN-001" in SEARCHES[-1][1])
+
+print("\nSecond guard: code deepens when the LLM deepens nothing")
+state, fake = run([find("a"), "Nothing fits."])
+auto = [d for d in state["plan"]["deepen"] if d.get("auto")]
+checker.check("code deepened the 2 most similar", [d["id"] for d in auto] == ["DAN-001", "DAN-002"])
+checker.check("they are marked deepened and come first", ids(state["findings"])[:2] == ["DAN-001", "DAN-002"]
+              and state["findings"][0]["deepened"])
+checker.check("a warning says so", any("deepened nothing" in w for w in state["plan"]["warnings"]))
+checker.check("the LLM's final note is kept", state["plan"]["final_note"] == "Nothing fits.")
+
+print("\nLimit of LLM calls")
+state, fake = run([find("a"), find("b"), find("c"), find("d"), find("e")])
+checker.check(f"stops after {agent.MAX_LLM_CALLS} calls", len(fake.histories) == agent.MAX_LLM_CALLS)
+checker.check("and the safety net still deepens", any(d.get("auto") for d in state["plan"]["deepen"]))
+
+print("\nRefinement: a new round asked by the Diagnosis agent")
+first_state, _ = run([find("a"), deepen("DAN-012", "DAN-003")])
+state, fake = run([deepen("DAN-021")], request="REQ metadata overload", previous=first_state)
+message = fake.histories[0][1].content
+checker.check("code searches with the request and the description", [q for q, _ in SEARCHES[:2]] ==
+              ["REQ metadata overload", DESCRIPTION])
+checker.check("the incidents already seen are left out of the search", set(first_state["seen_ids"]) <= set(SEARCHES[0][1]))
+checker.check("the LLM reads the request and the NEW incidents", "REQUEST FROM THE DIAGNOSIS AGENT" in message
+              and "NEW INCIDENTS FOUND" in message and "[DAN-021]" in message)
+checker.check("the new deepened one comes first, then the ones deepened before",
+              ids(state["findings"])[:3] == ["DAN-021", "DAN-012", "DAN-003"])
+checker.check("seen_ids keeps the earlier rounds", set(first_state["seen_ids"]) <= set(state["seen_ids"]))
+
+print("\nThe tool checks the IDs")
+state, _ = run([find("a"), deepen("DAN-999", "DAN-002")])
+checker.check("an incident never found is ignored, with a warning",
+              "DAN-999" not in state["deepened"] and "DAN-002" in state["deepened"]
+              and any("DAN-999" in w for w in state["plan"]["warnings"]))
+
+print("\nFixes of the arguments' format")
+msg = AIMessage("", tool_calls=[{"name": "search_inside_incidents", "id": "c1", "type": "tool_call",
+                                 "args": {"searches": '[{"post_mortem_id": "DAN-001", "query": "q"}]'}}])
+n = agent.fill_missing_arguments(msg)
+checker.check("a list sent as text becomes a list, and a missing why is filled",
+              n == 2 and msg.tool_calls[0]["args"]["searches"] == [{"post_mortem_id": "DAN-001", "query": "q", "why": ""}])
+
+print("\nSecond try after a bad answer")
+malformed = AIMessage("", invalid_tool_calls=[{"name": "find_similar_incidents", "args": "{", "id": "x",
+                                               "error": "bad JSON", "type": "invalid_tool_call"}])
+state, fake = run([AIMessage(""), find("a"), deepen("DAN-001")])
+checker.check("an empty answer: asked again with the same history", len(fake.histories) == 3
+              and len(fake.histories[0]) == len(fake.histories[1]))
+state, fake = run([malformed, find("a"), deepen("DAN-001")])
+checker.check("a malformed call: the model gets the error and tries again",
+              any("malformed" in t for t in texts(fake.histories[1])) and "DAN-001" in state["deepened"])
+checker.check("the malformed message does not stay in the history",
+              not any(isinstance(m, AIMessage) and m.invalid_tool_calls for m in state["messages"]))
+checker.check("the tools ran normally after the second try",
+              sum(isinstance(m, ToolMessage) for m in state["messages"]) == 2)
+
+checker.finish()

@@ -231,6 +231,10 @@ também foram resolvidas, sem perder nenhuma das outras. O padrão ficou em 10, 
 A partir da raiz do repositório, com o banco no ar (`docker compose up -d`) e o `.env` configurado:
 
 ```bash
+# teste sem o modelo e sem o banco (modelo roteirizado + corpus inventado, ~1 s): o fluxo da 1ª rodada, as duas
+# garantias, o limite de chamadas, o refinamento, a validação dos IDs e as novas tentativas
+multiagent_env/bin/python -m agents.research.tests.test_agent_flow
+
 # demonstração passo a passo (em inglês, usada na apresentação da E4)
 multiagent_env/bin/python -I agents/research/demo.py [--example mars] [--pause 3]
 
