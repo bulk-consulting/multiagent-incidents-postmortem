@@ -77,7 +77,7 @@ def main() -> None:
     out = HERE / "results" / f"diagnosis_config_{datetime.now():%Y-%m-%d_%H%M}.json"
     cases = {c: findings_for(c, CASES[c]) for c in a.cases.split(",")}
     for c, d in cases.items():
-        print(f"{c}: {len(d['findings'])} findings, deepened {[r['incident_id'] for r in d['findings'] if r['deepened']]}"
+        print(f"{c}: {len(d['findings'])} findings, deepened {[r["post_mortem_id"] for r in d['findings'] if r['deepened']]}"
               f"{' · warnings: ' + str(d['warnings']) if d['warnings'] else ''}", flush=True)
     rows = []
     for name in a.configs.split(","):

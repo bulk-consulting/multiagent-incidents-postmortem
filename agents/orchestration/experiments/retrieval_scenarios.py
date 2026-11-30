@@ -40,7 +40,7 @@ TOP = 20
 
 
 def position(text, case_id):
-    ids = [r["incident_id"] for r in tools.search_incidents(text, TOP, 1)]
+    ids = [r["post_mortem_id"] for r in tools.search_post_mortems(text, TOP, 1)]
     return ids.index(case_id) + 1 if case_id in ids else 0  # 0 = not in the top 20
 
 

@@ -84,14 +84,14 @@ def traced_research(description, symptoms, request, previous):
     inside.append({
         "agent": "research", "seconds": round(time.time() - t0, 1),
         "input": {"symptoms": symptoms, "request": request,
-                  "previous_ids": [r["incident_id"] for r in (previous or {}).get("findings", [])]},
+                  "previous_ids": [r["post_mortem_id"] for r in (previous or {}).get("findings", [])]},
         "searches": [{"step": e.get("step"), "query": _short(e.get("query") or "", 300),
                       "excluded": len((e.get("filter") or {}).get("exclude") or []), "ids": e.get("ids")}
                      for e in state.get("search_log", [])],
         "llm_calls": [{"seconds": c.get("seconds"), "tool_calls": c.get("tool_calls"), "text": _short(c.get("text") or "", 600)}
                       for c in state.get("llm_calls", [])],
         "plan": state.get("plan"),
-        "findings": [{"id": r["incident_id"], "company": r.get("company"), "title": r.get("title"),
+        "findings": [{"id": r["post_mortem_id"], "company": r.get("company"), "title": r.get("title"),
                       "deepened": r.get("deepened"), "why": r.get("why"),
                       "passages": [{"section": d.get("section"), "source": d.get("query_source") or d.get("origin"),
                                     "content": _short(d.get("content") or "", 400)} for d in r.get("passages", [])[:4]]}
@@ -107,7 +107,7 @@ def traced_diagnosis(description, triage, findings, research_round, max_rounds, 
     draft = parse_diagnosis_answer(messages[-1]["content"])
     inside.append({"agent": "diagnosis", "seconds": round(time.time() - t0, 1),
                    "input": {"triage": triage, "research_round": research_round, "previous_requests": previous_requests,
-                             "findings": [(r["incident_id"], r.get("deepened")) for r in findings]},
+                             "findings": [(r["post_mortem_id"], r.get("deepened")) for r in findings]},
                    "user_message": _short(messages[1]["content"], 6000),
                    "model_draft": _dump(draft), "turns": sum(m["role"] == "assistant" for m in messages),
                    "decided_by_code": _dump(result)})
