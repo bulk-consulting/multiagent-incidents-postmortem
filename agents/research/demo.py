@@ -1,11 +1,11 @@
 """
-Demonstration of the Research RAG agent in hybrid mode, step by step, for screen recording (E4).
+Demonstration of the Research RAG agent, step by step, for screen recording (E4).
 
     multiagent_env/bin/python -I agents/research/demo.py                   # default example (hard case)
     multiagent_env/bin/python -I agents/research/demo.py --example mars    # Mars Pathfinder example
     multiagent_env/bin/python -I agents/research/demo.py "your incident description" [--pause 2]
 
-It runs the same agent (agents/research/agent.py, hybrid mode) and prints each step of the LangGraph flow:
+It runs the same agent (agents/research/agent.py) and prints each step of the LangGraph flow:
 the queries the LLM writes, where each candidate came from (analyst's text or LLM queries), which incidents
 the LLM chooses and why, and the root-cause and fix passages found inside them.
 """
@@ -126,16 +126,15 @@ def main() -> None:
     a = ap.parse_args()
     description = " ".join(a.description) or EXAMPLES[a.example]
 
-    agent.enable_hybrid_mode()
     console.print(Panel.fit(
-        "[bold]Incident Copilot · Research RAG Agent[/] (hybrid mode)\n"
+        "[bold]Incident Copilot · Research RAG Agent[/]\n"
         "LangGraph · LLM: NVIDIA NIM nemotron-3.5-super-vl · pgvector (2,494 passages, 212 post-mortems)\n\n"
         f"[bold]Analyst:[/] [white]{description}[/]", border_style="cyan"))
     console.print("[dim]loading the embedding model…[/]")
     agent.tools.busca.vetorizar("warm-up")
 
     start, call = time.time(), 0
-    entry = {"description": description, "symptoms": [], "search_request": "", "no_llm": False}
+    entry = {"description": description, "symptoms": [], "search_request": ""}
     state: dict = {}
     for part in agent.build_graph().stream(entry, {"recursion_limit": 20}, stream_mode=["updates", "values"],
                                            version="v2"):

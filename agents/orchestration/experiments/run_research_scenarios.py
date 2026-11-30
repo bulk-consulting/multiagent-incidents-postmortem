@@ -1,6 +1,6 @@
 """
 Step 3 of the Triage → Research test with the reworded post-mortem cases (DAN-xxx_rewrite.json): the Research
-agent in HYBRID mode receives each text that the Triage stage could hand over, and we check whether it finds and
+agent receives each text that the Triage stage could hand over, and we check whether it finds and
 looks inside (deepens) the right post-mortem.
 
 Inputs per case (texts from the Triage run triage_scenarios_2026-11-23_2116_ask-trigger_rewrite.json):
@@ -40,8 +40,7 @@ def jobs_from_triage():
             continue
         last = r["turns"][-1]
         res = last["result"]
-        base = {"case": r["case"], "round": r["round"], "symptoms": res["symptoms"], "trigger": res["trigger"],
-                "triage": {k: res.get(k) for k in ("trigger", "affected_service", "category", "symptoms")}}
+        base = {"case": r["case"], "round": r["round"], "symptoms": res["symptoms"], "trigger": res["trigger"]}
         if r["scenario"] == "B":
             jobs.append({**base, "input": "concat", "text": last["description"]})
             jobs.append({**base, "input": "search", "text": last["result"]["search_text"]})
@@ -53,7 +52,7 @@ def jobs_from_triage():
 def run_one(job):
     start = time.time()
     try:
-        state = agent.research(job["text"], job["symptoms"], triage=job["triage"] if agent.TRIAGE_CONTEXT else None)
+        state = agent.research(job["text"], job["symptoms"])
     except Exception as e:  # record it and go on
         return {**job, "error": f"{type(e).__name__}: {str(e)[:300]}", "seconds": round(time.time() - start)}
     case = job["case"]
@@ -76,16 +75,12 @@ def run_one(job):
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--parallel", type=int, default=3)
-    ap.add_argument("--mode", choices=["hybrid", "agentic"], default="hybrid")
-    ap.add_argument("--triage-context", action="store_true", help="give the LLM the whole Triage output + guidance")
     ap.add_argument("--inputs", default="concat,search,complete", help="e.g. concat")
     a = ap.parse_args()
-    agent.enable_hybrid_mode() if a.mode == "hybrid" else agent.enable_agentic_mode()
-    agent.TRIAGE_CONTEXT = a.triage_context
     tools.busca.vetorizar("warm-up")
     agent.llm_with_tools()
     jobs = [j for j in jobs_from_triage() if j["input"] in a.inputs.split(",")]
-    suffix = f"_{a.mode}" + ("_triage-context" if a.triage_context else "") + "_rewrite"
+    suffix = "_hybrid_rewrite"  # "hybrid": the name of the agent's mode in the older result files
     out = HERE / "results" / f"research_scenarios_{datetime.now():%Y-%m-%d_%H%M}{suffix}.json"
     done, lock, start = [], threading.Lock(), time.time()
 

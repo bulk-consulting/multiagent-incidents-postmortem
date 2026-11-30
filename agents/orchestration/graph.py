@@ -94,8 +94,7 @@ def build_graph(checkpointer=None, report=None, validate_report=None, related_in
 # ---------------------------------------------------------------- the agents (replaced by fakes in the tests)
 
 def _run_research(description: str, symptoms: list[str], request: str, previous: dict | None) -> dict:
-    """The Research agent (hybrid mode, the best in the E5 tests). Returns its final state."""
-    research_agent.enable_hybrid_mode()
+    """The Research agent. Returns its final state."""
     return research_agent.research(description, symptoms, request=request, previous=previous)
 
 

@@ -3,6 +3,10 @@
 Gerados por `agents/research/experiments/evaluate_research.py`, no banco da ingestão da main. Cada rodada tem
 um `.md` (tabela + decisões do LLM + trechos trazidos) e um `.json` (dados completos).
 
+**30/11/2026:** o script e os modos normal e agêntico saíram do código (o agente ficou só com o modo híbrido).
+Para rodar de novo estas avaliações, use o commit `481591b`. Os arquivos de perguntas (`questions_*.json`) ficam
+como registro das entradas.
+
 **Nomes em português e em inglês (23/11/2026):** o código do agente passou para o inglês, como o do Agente
 Triagem. As rodadas até 23/11 (`pesquisa_*.json` e `.md`) são registro histórico da versão em português e
 ficam como estão, com os nomes da época: `avaliar_pesquisa.py`, `perguntas_dificeis.json`, opções `--hibrido`,

@@ -73,7 +73,6 @@ def main() -> None:
     ap.add_argument("--cases", default=",".join(CASES))
     ap.add_argument("--reps", type=int, default=3)
     a = ap.parse_args()
-    research.enable_hybrid_mode()
     out = HERE / "results" / f"diagnosis_config_{datetime.now():%Y-%m-%d_%H%M}.json"
     cases = {c: findings_for(c, CASES[c]) for c in a.cases.split(",")}
     for c, d in cases.items():

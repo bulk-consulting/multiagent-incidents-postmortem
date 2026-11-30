@@ -3,8 +3,7 @@
     search_inside_incidents  searches for the cause and the fix INSIDE incidents already found
     find_similar_incidents   looks for OTHER incidents similar to the current one
 
-The names start differently (search_ / find_) so the model does not confuse them, and so the fix for a
-tool name with extra text glued to it can work by prefix (see fixed_tool_name in agent.py).
+The names start differently (search_ / find_) so the model does not confuse them.
 
 Each tool returns two things (response_format="content_and_artifact"):
     content   short text that goes back to the LLM as a ToolMessage
@@ -30,12 +29,8 @@ from rag.prompts import _id_curto as short_id  # "danluu-017" -> "DAN-017"
 MAX_POST_MORTEMS_PER_CALL = 3
 MAX_QUERIES_PER_CALL = 2
 N_PASSAGES = 2             # passages per query inside an incident
-N_DOCS = 5                 # incidents per query in find_similar_incidents
-INCLUDE_DESCRIPTION_IN_FIRST_SEARCH = False  # hybrid mode: see find_similar_incidents
-EXTRA_FROM_LLM = 5         # hybrid mode: new incidents from the LLM queries added to the description's
-# Experiment (2026-11-23): the description and the Triage symptoms in ONE search text, instead of one search
-# per symptom (normal mode) or the description alone (hybrid's guaranteed search). See description_query().
-SYMPTOMS_IN_ONE_QUERY = False
+N_DOCS = 10                # incidents per query in find_similar_incidents
+EXTRA_FROM_LLM = 5         # first search: new incidents from the LLM queries added to the description's N_DOCS
 # Experiments: incidents treated as if they were not in the corpus (no search returns them). Used to test a new
 # problem whose right post-mortem does not exist (agents/orchestration/experiments/run_diagnosis_cases.py --hide-right).
 HIDDEN_IDS: set[str] = set()
@@ -80,15 +75,6 @@ def search_post_mortems(query: str, n_docs: int, n_passages: int, exclude: list[
 def search_in_post_mortem(post_mortem_id: str, query: str, n: int) -> list[dict]:
     """The n passages of one incident most similar to the query, with English keys."""
     return [_passage(d) for d in busca.buscar_no_post_mortem(post_mortem_id, query, n)]
-
-
-def description_query(state: dict) -> str:
-    """The text of the code search for the description: the description alone or, with SYMPTOMS_IN_ONE_QUERY,
-    the description followed by the symptoms joined in one text."""
-    symptoms = [s for s in state.get("symptoms") or [] if s.strip()]
-    if SYMPTOMS_IN_ONE_QUERY and symptoms:
-        return f"{state['description']} {'; '.join(symptoms)}"
-    return state["description"]
 
 
 # ---------------------------------------------------------------- search_inside_incidents
@@ -191,15 +177,17 @@ def find_similar_incidents(queries: list[str], state: Annotated[dict, InjectedSt
     by_id, log = {}, []
     guaranteed: list[dict] = []
     first = not any(isinstance(m, ToolMessage) and m.name == "find_similar_incidents" for m in state.get("messages", []))
-    if INCLUDE_DESCRIPTION_IN_FIRST_SEARCH and first and state.get("description"):
-        # Hybrid mode: the LLM's first search also searches with the original description (done in code).
-        # Its N_DOCS incidents always come in; the LLM queries add up to EXTRA_FROM_LLM new ones.
-        guaranteed = search_post_mortems(description_query(state), N_DOCS, N_PASSAGES, exclude)
+    if first and state.get("description"):
+        # The LLM's first search also searches with the original description (done in code, so a vague LLM
+        # query cannot lose the obvious matches). Its N_DOCS incidents always come in; the LLM queries add up to
+        # EXTRA_FROM_LLM new ones.
+        description = state["description"]
+        guaranteed = search_post_mortems(description, N_DOCS, N_PASSAGES, exclude)
         for r in guaranteed:
             r["found_by"] = "description"
             for d in r["passages"]:
-                d.update({"origin": "similar", "query": description_query(state)})
-        log.append({"step": "find_similar_incidents (description)", "query": description_query(state),
+                d.update({"origin": "similar", "query": description})
+        log.append({"step": "find_similar_incidents (description)", "query": description,
                     "filter": {"exclude": exclude}, "ids": [r["post_mortem_id"] for r in guaranteed]})
     for query in [q.strip() for q in queries if q.strip()][:MAX_QUERIES_PER_CALL]:
         found = search_post_mortems(query, N_DOCS, N_PASSAGES, exclude)

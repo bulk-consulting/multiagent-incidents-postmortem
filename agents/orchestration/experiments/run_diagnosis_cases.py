@@ -54,7 +54,6 @@ def main() -> None:
     ap.add_argument("--live-triage", action="store_true",
                     help="run the current Triage agent on the conversation (triggers list) instead of the saved output")
     a = ap.parse_args()
-    research.enable_hybrid_mode()
     tag = ("_hidden" if a.hide_right else "") + ("_loop" if a.loop else "") + ("_livetriage" if a.live_triage else "")
     out = HERE / "results" / f"diagnosis_cases_{datetime.now():%Y-%m-%d_%H%M}{tag}.json"
     results = []
