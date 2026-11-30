@@ -17,7 +17,8 @@ docs/E5_Orchestrated_Multi_Agent_System/E5_Estado_e_Formatos.md, section 3):
 The agent's messages history stays inside the agent. It is not put in the shared state,
 because the Research agent has its own "messages" key and the two would mix.
 
-Where the graph goes next is decided by routing.next_step, which the graph calls directly.
+Where the graph goes next is decided by the graph itself (route_after_triage in graph.py), from the fields of
+the TriageResult: enough_information and related_incident.
 """
 import time
 
@@ -34,13 +35,16 @@ def triage_node(state: dict) -> dict:
     try:
         result = run_agent(state["description"])
     except Exception as error:
-        return {"triage_result": None, **trace_error("triage", start, error)}
+        update = {"triage_result": None}
+        update.update(trace_error("triage", start, error))  # adds the "errors" and "trace" keys
+        return update
 
     # 2. Update State: What the other nodes read from the state.
-    update = {"triage_result": result, "symptoms": list(result.symptoms)}
+    update = {"triage_result": result, "symptoms": result.symptoms}
     if not result.enough_information:
-        update["pending_questions"] = list(result.missing_information)
+        update["pending_questions"] = result.missing_information
 
     # 3. Terminal Logs, for example "enough information: True; symptoms: 2".
     summary = f"enough information: {result.enough_information}; symptoms: {len(result.symptoms)}"
-    return {**update, **trace_step("triage", start, summary)}
+    update.update(trace_step("triage", start, summary))  # adds the "trace" key
+    return update

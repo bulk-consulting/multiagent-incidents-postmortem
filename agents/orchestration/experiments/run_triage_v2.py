@@ -32,9 +32,17 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import agents.triage.agent as triage_agent  # noqa: E402
 from agents.triage import prompts as triage_prompts  # noqa: E402
-from agents.triage.routing import next_step  # noqa: E402
 from agents.triage.schema import TriageResult  # noqa: E402
 from rag import limite_llm  # noqa: E402
+
+
+def next_step(result) -> str:
+    """The path the graph takes after the Triage agent, with the labels of the older results files."""
+    if not result.enough_information:
+        return "ask_user"
+    if result.related_incident is not None:
+        return "tell_related_incident"
+    return "go_to_research"
 
 QUESTION_FILES = [ROOT / "rag/avaliacao/perguntas.json", ROOT / "agents/research/experiments/questions_hard.json"]
 

@@ -2,12 +2,13 @@
 
 Este documento descreve o primeiro agente funcional do projeto: o **Agente Triagem**. Ele recebe a mensagem
 de um analista, decide se há informação suficiente, confere se o problema já está sendo investigado e
-devolve uma resposta estruturada. Quem decide o próximo passo é o código, não o modelo.
+devolve uma resposta estruturada. Para onde a investigação vai depois quem decide é o grafo principal, em
+código, não o modelo.
 
 **Resumo:** o agente usa o `nvidia/nemotron-3.5-super-vl-120b-a12b` (NVIDIA NIM) e uma única ferramenta, `list_investigations`.
 O modelo extrai os sintomas, decide se a informação basta e, se basta, consulta as investigações abertas
-antes de responder. A resposta é validada com Pydantic e com duas regras em código. Nos testes, 33 checks
-sem modelo e 6 cenários reais com o modelo (18 checks) passaram.
+antes de responder. A resposta é validada com Pydantic e com duas regras em código. Nos testes, os 39 checks
+sem modelo passam; com o modelo, 6 cenários reais (12 checks), com um caso que varia (seção 8).
 
 ## 1. Papel e responsabilidades
 
@@ -18,7 +19,7 @@ trabalho dos agentes seguintes.
 |---|---|
 | Extrair os sintomas e o serviço afetado | o LLM lê a mensagem e preenche `symptoms` e `affected_service` |
 | Decidir se a informação basta | o LLM preenche `enough_information`; precisa de um sintoma **e** de onde ocorre |
-| Pedir o que falta | `missing_information`, com perguntas no idioma do analista; quando já precisa perguntar o sintoma ou o serviço, pergunta junto, uma única vez, se algo mudou logo antes do problema (E5, política B; a política A, perguntar sempre, fica em `prompts.py` e pode ser testada com `run_trigger_policy.py --policy A`) |
+| Pedir o que falta | `missing_information`, com perguntas no idioma do analista; quando já precisa perguntar o sintoma ou o serviço, pergunta junto, uma única vez, se algo mudou logo antes do problema (E5, política B) |
 | Registrar as mudanças citadas | `triggers` (E5): cada mudança que o analista citou (deploy, comando, configuração...), todas, não só a mais recente |
 | Evitar investigação duplicada | consulta `list_investigations` e preenche `related_incident` se achar a mesma |
 | Dar uma pista de categoria | `category` (opcional), só quando a mensagem deixa claro; ajuda a pesquisa depois |
@@ -86,7 +87,7 @@ Messages history  ← começa com: system (instruções) + user (mensagem)
 Validação (Pydantic + 2 regras) ── inválida: devolve o erro ao modelo e tenta de novo
         │
         ▼ TriageResult
-Decisão em código (fora do agente)
+O grafo principal escolhe o próximo nó (fora do agente)
 ```
 
 A **Messages history** é a memória de uma execução: a lista de mensagens enviada ao modelo a cada chamada.
@@ -94,7 +95,8 @@ A **Messages history** é a memória de uma execução: a lista de mensagens env
 
 Como ler o desenho: a linha tracejada roxa marca o que está **dentro do agente**; a linha tracejada dentro da
 Messages history separa o que é preenchido **no início** do que é adicionado **durante a execução**. Roxo é o
-LLM, cinza é código Python e verde é a função da ferramenta. A decisão final e as três saídas ficam fora do agente.
+LLM, cinza é código Python e verde é a função da ferramenta. A decisão final e as três saídas ficam fora do agente,
+no grafo principal.
 
 O laço roda no máximo **5 vezes** (`MAX_TURNS`); se não houver resposta válida, levanta erro.
 
@@ -117,15 +119,17 @@ O laço roda no máximo **5 vezes** (`MAX_TURNS`); se não houver resposta váli
 
 Quando uma regra falha, o erro volta ao modelo como mensagem e ele corrige (dentro das 5 voltas).
 
-### 5.3 A decisão final (`routing.py`)
+### 5.3 A decisão final (no grafo principal)
 
-Fora do agente, o código escolhe o próximo passo, nesta ordem:
+O agente só devolve o `TriageResult`. Quem escolhe o próximo nó é o `route_after_triage` do
+`agents/orchestration/graph.py`, nesta ordem:
 
-| Condição | Próximo passo | O que acontece |
+| Condição | Próximo nó | O que acontece |
 |---|---|---|
-| `enough_information` é falso | `ask_user` | devolve as perguntas ao analista |
-| há `related_incident` | `tell_related_incident` | avisa que o problema já foi reportado, com o `incident_id` |
-| nenhuma das duas | `go_to_research` | segue para o agente pesquisador |
+| o agente falhou (`triage_result` é `None`) | `report` | relatório inconclusivo |
+| `enough_information` é falso | `ask_analyst` | devolve as perguntas ao analista (até o limite de respostas; depois, `report`) |
+| há `related_incident` | `related_incident` | avisa que o problema já foi reportado, com o `incident_id` |
+| nenhuma das anteriores | `research` | segue para o agente pesquisador |
 
 ## 6. Decisões de projeto
 
@@ -133,7 +137,7 @@ Fora do agente, o código escolhe o próximo passo, nesta ordem:
 |---|---|
 | Uma ferramenta só | basta para o caso de uso; o agente fica pequeno e fácil de entender |
 | Laço escrito à mão, sem framework | mais fácil de estudar; depois vira um nó do LangGraph na E5 |
-| Decisão final em código | é previsível e testável; o modelo só extrai e compara |
+| Decisão final em código, no grafo | é previsível e testável; o modelo só extrai e compara, e o grafo é quem conhece os nós |
 | Validar a resposta e reenviar o erro | o modelo às vezes inventa argumentos ou escolhe a ferramenta errada; assim ele se corrige |
 | `category` opcional | 115 dos 212 documentos do danluu são "Uncategorized"; forçar uma categoria seria chute |
 | Segundo caminho (`get_investigation`) fora | complementar uma investigação existente fica para depois |
@@ -144,7 +148,7 @@ Todos os comandos, a partir da raiz do repositório. Cada cenário leva de 4 a 6
 
 | O que | Comando |
 |---|---|
-| Testes sem modelo (instantâneos) | `.venv/Scripts/python.exe -m agents.triage.tests.test_schema` (também `test_tools`, `test_routing`, `test_agent_rules`) |
+| Testes sem modelo (instantâneos) | `.venv/Scripts/python.exe -m agents.triage.tests.test_schema` (também `test_tools`, `test_agent_rules`, `test_node`) |
 | Ver uma execução por dentro, com uma mensagem sua | `.venv/Scripts/python.exe -m agents.triage.tests.test_agent_loop "sua mensagem"` |
 | Cenários reais, um por nome | `.venv/Scripts/python.exe -m agents.triage.tests.test_scenarios vague` |
 | Todos os cenários | `.venv/Scripts/python.exe -m agents.triage.tests.test_scenarios` |
@@ -156,19 +160,19 @@ Cenários: `duplicate`, `duplicate_in_portuguese`, `new_problem`, `same_service_
 
 Cada comando mostra o resultado em JSON e o próximo passo. Rodar um de cada vez.
 
-Caso 1, mensagem vaga. Esperado: `ask_user`.
+Caso 1, mensagem vaga. Esperado: falta informação (no grafo, vai para `ask_analyst`).
 
 ```bash
 .venv/Scripts/python.exe -m agents.triage.tests.test_agent_loop "Something is broken, please help!"
 ```
 
-Caso 2, problema já reportado. Esperado: `tell_related_incident`, com o `incident_id` INC-042.
+Caso 2, problema já reportado. Esperado: `related_incident` com o `incident_id` INC-042 (no grafo, vai para `related_incident`).
 
 ```bash
 .venv/Scripts/python.exe -m agents.triage.tests.test_agent_loop "Since the deploy this afternoon the login page is returning error 500."
 ```
 
-Caso 3, problema novo. Esperado: `go_to_research`, com os sintomas extraídos.
+Caso 3, problema novo. Esperado: informação suficiente, sem incidente relacionado, com os sintomas extraídos (no grafo, vai para `research`).
 
 ```bash
 .venv/Scripts/python.exe -m agents.triage.tests.test_agent_loop "Our recommendations API is returning empty lists messages since this morning for all types of Products"
@@ -176,20 +180,20 @@ Caso 3, problema novo. Esperado: `go_to_research`, com os sintomas extraídos.
 
 ## 8. Evidências dos testes
 
-**Sem modelo: 33 checks, todos passam** (esquema 9, ferramenta 13, decisão 3, regras do agente 8).
+**Sem modelo: 39 checks, todos passam** (esquema 9, ferramenta 13, regras do agente 8, nó 9).
 
-**Com o modelo: 6 cenários, 18 de 18 checks** (refeitos com o `nemotron-3.5-super-vl` depois da troca de modelo).
+**Com o modelo: 6 cenários, 12 checks** (`nemotron-3.5-super-vl`). Cada cenário confere `enough_information` e
+`related_incident`. Numa rodada completa passaram 11 de 12; o `same_service_different_problem` passou em 2 de 3
+repetições: às vezes o modelo não reconhece "login page" como o serviço e pergunta qual é.
 
 | Cenário | Esperado | Resultado |
 |---|---|---|
-| `duplicate` — página de login com erro 500 após o deploy | `tell_related_incident`, INC-042 | passou |
-| `duplicate_in_portuguese` — mesma situação em português | `tell_related_incident`, INC-042 | passou |
-| `new_problem` — recommendations devolve listas vazias | `go_to_research` | passou |
-| `same_service_different_problem` — login lento, sem erro | `go_to_research` (outro sintoma) | passou |
-| `closed_investigation_is_ignored` — batch-jobs sem memória | `go_to_research` (INC-043 está fechada) | passou |
-| `vague` — "Something is broken, please help!" | `ask_user`, sem usar a ferramenta | passou |
-
-Depois de renomear `id` para `incident_id`, o cenário `duplicate` foi rodado de novo e passou (3 de 3).
+| `duplicate` — página de login com erro 500 após o deploy | informação suficiente, INC-042 | passou |
+| `duplicate_in_portuguese` — mesma situação em português | informação suficiente, INC-042 | passou |
+| `new_problem` — recommendations devolve listas vazias | informação suficiente, nenhum incidente | passou |
+| `same_service_different_problem` — login lento, sem erro | informação suficiente, nenhum incidente (outro sintoma) | 2 de 3 |
+| `closed_investigation_is_ignored` — batch-jobs sem memória | informação suficiente, nenhum incidente (INC-043 está fechada) | passou |
+| `vague` — "Something is broken, please help!" | falta informação | passou |
 
 ## 9. Limitações conhecidas
 
@@ -212,7 +216,6 @@ Depois de renomear `id` para `incident_id`, o cenário `duplicate` foi rodado de
 | `prompts.py` | instruções do agente |
 | `agent.py` | `run_agent`: o laço do agente (chamar o modelo, rodar a ferramenta, conferir a resposta) |
 | `validation.py` | as 2 regras que o código confere na resposta final |
-| `routing.py` | a decisão final: `ask_user`, `tell_related_incident`, `go_to_research` |
 | `llm.py` | cliente do NVIDIA NIM com novas tentativas em erro temporário |
 | `data/investigations.json` | investigações de teste |
 | `node.py` | o nó do Triagem no grafo principal (`triage_node`) |
@@ -229,11 +232,11 @@ O agente mantém o próprio laço (`agent.py`). O grafo principal usa o nó do `
 | escreve | `triage_result` (o `TriageResult` completo), `symptoms` (a entrada do Agente Pesquisa), `pending_questions` (quando falta informação) e uma linha de `trace` para os logs |
 | se o agente falha | grava `triage_result: None` e o erro; o grafo segue e termina com um relatório inconclusivo |
 
-Para onde o grafo vai depois quem decide é o `next_step` do `routing.py`, que o grafo chama direto.
+Para onde o grafo vai depois quem decide é o próprio grafo (`route_after_triage`, seção 5.3).
 
 A Messages history fica dentro do agente e não entra no estado compartilhado, porque o Agente Pesquisa tem a
 sua própria chave `messages` e as duas se misturariam.
 
-Teste: `.venv/Scripts/python.exe -m agents.triage.tests.test_node` (grafo LangGraph de verdade com o agente
-trocado por um falso: 7 checks, sem modelo). Também foi rodado com o modelo real, passando pelo nó: os três
-casos da demonstração foram para `ask_user`, `tell_related_incident` e `go_to_research`.
+Teste: `.venv/Scripts/python.exe -m agents.triage.tests.test_node` (o nó chamado direto, com o agente trocado
+por um falso: 9 checks, sem modelo). Com o modelo real, passando pelo nó e pela decisão do grafo, os três casos da
+demonstração foram para `ask_analyst`, `related_incident` (INC-042) e `research`.
