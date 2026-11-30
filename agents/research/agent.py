@@ -44,7 +44,7 @@ if str(ROOT) not in sys.path:  # lets the scripts in experiments/ find the packa
 from agents.research import prompts, tools  # noqa: E402
 from rag import limite_llm  # noqa: E402  (calls per minute and long waits on HTTP 429)
 
-N_DOCS = 10                # candidates of the refinement search (the LLM sees the title and summary of each one)
+N_REFINEMENT_CANDIDATES = 10  # incidents the LLM reads in a refinement (title and summary of each one)
 MAX_FINDINGS = 8           # incidents in the output: the deepened ones first, then the most similar
 MIN_SUMMARY_CHARS = 100    # a shorter summary goes with the start of the most similar passage
 N_SIMILAR_PASSAGES = 2     # passages similar to the description, per incident
@@ -112,11 +112,11 @@ def refinement_search(state: ResearchState) -> dict:
     lists, log = [], []
     exclude = sorted(state.get("seen_ids", []))
     for query in [q for q in (state.get("search_request", ""), state["description"]) if q.strip()]:
-        found = _tag_origin(tools.search_post_mortems(query, N_DOCS, N_SIMILAR_PASSAGES, exclude), query)
+        found = _tag_origin(tools.search_post_mortems(query, N_REFINEMENT_CANDIDATES, N_SIMILAR_PASSAGES, exclude), query)
         lists.append(found)
         log.append({"step": "refinement_search", "query": query, "filter": {"exclude": exclude} if exclude else None,
                     "ids": [r["post_mortem_id"] for r in found]})
-    return {"candidates": _merge_by_post_mortem(lists)[:N_DOCS], "search_log": log,
+    return {"candidates": _merge_by_post_mortem(lists)[:N_REFINEMENT_CANDIDATES], "search_log": log,
             "timings": {"refinement_search": round(time.time() - start, 1)}}
 
 
@@ -207,8 +207,9 @@ def agent(state: ResearchState) -> dict:
     for attempt in range(2):  # the 2nd only if the call comes back malformed or empty
         msg, info = _call_llm(history)
         infos.append(info)
+        malformed = bool(msg.invalid_tool_calls) and not msg.tool_calls  # only broken tool calls
         empty = not msg.tool_calls and not msg.invalid_tool_calls and not str(msg.content or "").strip()
-        if attempt == 1 or msg.tool_calls or not (msg.invalid_tool_calls or empty):
+        if attempt == 1 or not (malformed or empty):  # a good answer, or the second try: keep it
             break
         if empty:
             # Answer with no text and no tool (seen with Nemotron 3.5: the reasoning uses up the token limit
@@ -301,11 +302,13 @@ def _auto_deepen(incidents: list[dict], deepened: dict, reasons: dict, log: list
         plan["warnings"].append(f"the model deepened nothing; code deepened {[r['post_mortem_id'] for r in chosen]}")
 
 
-def build_findings(state: ResearchState) -> dict:
+def _read_tool_results(messages: list) -> tuple[dict, list, dict, list, dict]:
+    """Goes through the messages of the run and collects what the tools found and what the LLM decided.
+    Returns (deepened, new_post_mortems, reasons, search_log, plan)."""
     deepened, new_post_mortems, reasons, log, warnings = {}, [], {}, [], []
     plan = {"deepen": [], "new_queries": [], "final_note": "", "warnings": warnings}
-    for m in state.get("messages", []):
-        if isinstance(m, AIMessage):
+    for m in messages:
+        if isinstance(m, AIMessage):  # what the LLM asked for
             for c in m.tool_calls:
                 if c["name"] == "search_inside_incidents":
                     plan["deepen"] += [{"id": tools.short_id(str(s.get("post_mortem_id", ""))), "query": s.get("query", ""),
@@ -317,7 +320,7 @@ def build_findings(state: ResearchState) -> dict:
                     warnings.append(f"unknown tool: {c['name']}")
             if not m.tool_calls and isinstance(m.content, str) and m.content.strip():
                 plan["final_note"] = m.content.strip()
-        elif isinstance(m, ToolMessage):
+        elif isinstance(m, ToolMessage):  # what the tools found (the artifact has the full data)
             if m.status == "error":
                 warnings.append(f"{m.name}: {str(m.content)[:200]}")
             art = m.artifact or {}
@@ -327,10 +330,13 @@ def build_findings(state: ResearchState) -> dict:
             reasons.update(art.get("reasons", {}))
             log += art.get("search_log", [])
             warnings += art.get("warnings", [])
-    if not deepened:
-        _auto_deepen([*state.get("candidates", []), *new_post_mortems], deepened, reasons, log, plan)
+    return deepened, new_post_mortems, reasons, log, plan
+
+
+def _merge_passages(incidents: list[dict], deepened: dict, reasons: dict) -> list[dict]:
+    """One finding per incident: the passages of the deep search first, then the similar ones (no repeats)."""
     findings, done = [], set()
-    for r in [*state.get("candidates", []), *new_post_mortems]:
+    for r in incidents:
         if r["post_mortem_id"] in done:
             continue
         done.add(r["post_mortem_id"])
@@ -339,25 +345,43 @@ def build_findings(state: ResearchState) -> dict:
         extra = [d for d in deepened.get(r["post_mortem_id"], []) if d["content"] not in texts]
         is_deepened = r["post_mortem_id"] in deepened or bool(r.get("deepened"))  # refinement: keeps the earlier one
         findings.append({**r, "deepened": is_deepened, "why": reasons.get(r["post_mortem_id"], r.get("why")),
-                         "passages": (extra + passages)[:MAX_PASSAGES]})  # deep search passages first
-    # Order: the ones the LLM looked inside, in the order it listed them (the first is the one it finds most
-    # similar); then the ones deepened in earlier rounds (refinement); then the others, by similarity.
+                         "passages": (extra + passages)[:MAX_PASSAGES]})
+    return findings
+
+
+def _order_findings(findings: list[dict], plan: dict, deepened: dict, previous_findings: list[dict]) -> list[dict]:
+    """The order of the output, in four groups:
+    1. the incidents deepened in this run, in the order the LLM listed them (the first is the one it finds most
+       similar);
+    2. refinement: the incidents deepened in earlier rounds that did not come up again, as evidence (the others
+       from earlier rounds do not come back: they would take the places of the new ones);
+    3. incidents of this run already marked as deepened by an earlier round;
+    4. the others, by similarity (the order they already have)."""
     llm_order = {}
     for item in plan["deepen"]:
         llm_order.setdefault(item["id"], len(llm_order))
-    findings.sort(key=lambda r: (0, llm_order[r["post_mortem_id"]])
-                  if r["post_mortem_id"] in llm_order and r["post_mortem_id"] in deepened
-                  else ((1, 0) if r["deepened"] else (2, 0)))
-    # Refinement: the incidents deepened in earlier rounds come back after the new deepened ones, as evidence
-    # (the others from earlier rounds do not: they would take the places of the new ones).
-    old = [r for r in state.get("previous_findings", []) if r.get("deepened") and r["post_mortem_id"] not in done]
-    findings = [r for r in findings if r["post_mortem_id"] in llm_order and r["post_mortem_id"] in deepened] + old + \
-               [r for r in findings if not (r["post_mortem_id"] in llm_order and r["post_mortem_id"] in deepened)]
-    findings = findings[:MAX_FINDINGS]  # the rest stay in seen_ids (they do not come back in a new search)
-    done |= {r["post_mortem_id"] for r in state.get("previous_findings", [])}
-    seen = sorted(set(state.get("seen_ids", [])) | done)
+
+    def chosen_now(r):
+        return r["post_mortem_id"] in llm_order and r["post_mortem_id"] in deepened
+
+    ids = {r["post_mortem_id"] for r in findings}
+    deepened_now = sorted([r for r in findings if chosen_now(r)], key=lambda r: llm_order[r["post_mortem_id"]])
+    earlier_rounds = [r for r in previous_findings if r.get("deepened") and r["post_mortem_id"] not in ids]
+    deepened_before = [r for r in findings if not chosen_now(r) and r["deepened"]]
+    others = [r for r in findings if not chosen_now(r) and not r["deepened"]]
+    return deepened_now + earlier_rounds + deepened_before + others
+
+
+def build_findings(state: ResearchState) -> dict:
+    deepened, new_post_mortems, reasons, log, plan = _read_tool_results(state.get("messages", []))
+    if not deepened:
+        _auto_deepen([*state.get("candidates", []), *new_post_mortems], deepened, reasons, log, plan)
+    findings = _merge_passages([*state.get("candidates", []), *new_post_mortems], deepened, reasons)
+    previous = state.get("previous_findings", [])
+    seen = set(state.get("seen_ids", [])) | {r["post_mortem_id"] for r in findings + previous}
+    findings = _order_findings(findings, plan, deepened, previous)[:MAX_FINDINGS]  # the rest stay in seen_ids
     return {"findings": findings, "deepened": deepened, "new_post_mortems": new_post_mortems, "plan": plan,
-            "seen_ids": seen, "search_log": log}
+            "seen_ids": sorted(seen), "search_log": log}
 
 
 # ---------------------------------------------------------------- graph and entry point
