@@ -38,8 +38,8 @@ def evaluate(q: dict, no_llm: bool, symptoms: list[str] | None = None, descripti
     except Exception as e:  # record it and go on to the next question
         return {"id": q["id"], "error": f"{type(e).__name__}: {str(e)[:300]}", "seconds": round(time.time() - start)}
     expected = set(q.get("esperado", [])) | set(q.get("aceitos", []))
-    initial = [r["incident_id"] for r in state.get("candidates", [])]
-    findings = [r["incident_id"] for r in state["findings"]]
+    initial = [r["post_mortem_id"] for r in state.get("candidates", [])]
+    findings = [r["post_mortem_id"] for r in state["findings"]]
     plan = state["plan"]
     deepened_ids = [d["id"] for d in plan["deepen"]]
     passages = {i: [{"section": d["section"], "similarity": round(d["similarity"], 3),
@@ -47,22 +47,22 @@ def evaluate(q: dict, no_llm: bool, symptoms: list[str] | None = None, descripti
                      "start": d["content"][:300].replace("\n", " ")} for d in ps]
                 for i, ps in state.get("deepened", {}).items()}
     # full passages of the expected incident (to check by hand whether they bring the cause and the fix)
-    expected_passages = {r["incident_id"]: [{"source": d.get("query_source") or d.get("origin"),
+    expected_passages = {r["post_mortem_id"]: [{"source": d.get("query_source") or d.get("origin"),
                                              "section": d.get("section", ""),
                                              "fix_title": tools.is_fix_passage(d), "text": d["content"]}
                                             for d in r["passages"]]
-                         for r in state["findings"] if r["incident_id"] in expected}
+                         for r in state["findings"] if r["post_mortem_id"] in expected}
     return {
         "id": q["id"], "type": q["tipo"], "expected": sorted(expected), "symptoms": symptoms or [], "description_used": description or q["pergunta"],
         "expected_passages": expected_passages,
         "initial_search_position": q.get("posicao_busca_inicial"),
-        "expected_in_new": sorted(expected & {r["incident_id"] for r in state.get("new_incidents", [])}),
+        "expected_in_new": sorted(expected & {r["post_mortem_id"] for r in state.get("new_post_mortems", [])}),
         "initial_search": initial, "findings": findings,
         "expected_in_initial_search": sorted(expected & set(initial)),
         "expected_in_findings": sorted(expected & set(findings)),
         "expected_deepened": sorted(expected & set(deepened_ids)),
         "plan": plan, "deep_search_passages": passages,
-        "new_incidents": [r["incident_id"] for r in state.get("new_incidents", [])],
+        "new_post_mortems": [r["post_mortem_id"] for r in state.get("new_post_mortems", [])],
         "search_log": state.get("search_log", []),
         "llm_calls": [{"seconds": c.get("seconds"), "tokens": (c.get("usage") or {}).get("total_tokens"),
                        "tools": [t["name"] for t in c.get("tool_calls", [])],
@@ -110,7 +110,7 @@ def to_markdown(results: list[dict], no_llm: bool) -> str:
         lines += [f"- deepen {d['id']}: `{d['query']}`" + (f" — {d['why']}" if d.get("why") else "") for d in p["deepen"]]
         lines += [f"- new query: `{s['query']}` → {', '.join(s['ids'])}" for s in r.get("search_log", [])
                   if s["step"].startswith("find_similar_incidents")]
-        if r["new_incidents"]:
+        if r["new_post_mortems"]:
             lines.append(f"- new incidents in the findings: {', '.join(r['new_incidents'])}")
         lines += [f"- warning: {w}" for w in p.get("warnings", [])]
         for i, ps in r["deep_search_passages"].items():

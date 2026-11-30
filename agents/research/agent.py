@@ -63,6 +63,15 @@ MAX_LLM_CALLS = 2          # per run of the agent
 # find_similar_incidents from the first call. Turned on by --agentic (or --hybrid).
 AGENTIC_MODE = False
 MAX_LLM_CALLS_AGENTIC = 4
+# 2026-11-30 (feedback: weaker models need firmer structure). The LLM sometimes spent all its calls on
+# find_similar_incidents and deepened nothing, so the Diagnosis agent got no passages. Two guards:
+#   - after MAX_FIND_SIMILAR searches without deepening, the next message tells it to deepen (prompts.DEEPEN_NOW);
+#   - if the round still ends with nothing deepened, code deepens the AUTO_DEEPEN most similar incidents.
+# Test (6 runs × 36 rounds, results/research_scenarios_2026-11-30_*_var{B,C,D}.json): the reminder was sent in 7 of
+# 216 rounds (6 in DAN-197) and the right incident was deepened in 5 of them; a prompt rewritten with decision cases
+# (variant B) showed no gain of its own, so the prompt stayed as it was.
+MAX_FIND_SIMILAR = 2
+AUTO_DEEPEN = 2
 N_DOCS_FIND_AGENTIC = 10   # incidents that find_similar_incidents returns in agentic mode (like the 10 candidates)
 # Experiment (2026-11-24): in agentic/hybrid mode, give the LLM the whole structured Triage output (state["triage"])
 # and the guidance on how to use it in its queries (prompts.TRIAGE_GUIDANCE).
@@ -308,6 +317,9 @@ def agent(state: ResearchState) -> dict:
     if state.get("no_llm"):
         msg = _fixed_call(state) if not state.get("messages") else AIMessage("--no-llm mode: done.")
         return {"messages": new + [msg]}
+    searches, deepened = _tool_calls_so_far(state.get("messages", []))
+    if searches >= MAX_FIND_SIMILAR and not deepened:  # only in this situation: a block for this case
+        new.append(HumanMessage(prompts.DEEPEN_NOW.format(n=searches)))
     history = [SystemMessage(_system_prompt())] + list(state.get("messages", [])) + new
     infos = []
     for attempt in range(2):  # the 2nd only if the call comes back malformed or empty
@@ -331,6 +343,12 @@ def agent(state: ResearchState) -> dict:
         history.append(notice)
     return {"messages": new + [msg], "llm_calls": infos,
             "timings": {f"agent_{len(state.get('llm_calls', [])) + 1}": round(sum(i["seconds"] for i in infos), 1)}}
+
+
+def _tool_calls_so_far(messages: list) -> tuple[int, int]:
+    """How many times the LLM has called find_similar_incidents and search_inside_incidents in this round."""
+    calls = [c["name"] for m in messages if isinstance(m, AIMessage) for c in m.tool_calls]
+    return calls.count("find_similar_incidents"), calls.count("search_inside_incidents")
 
 
 def _call_llm(history: list) -> tuple[AIMessage, dict]:
@@ -403,6 +421,28 @@ def after_tools(state: ResearchState) -> Literal["agent", "build_findings"]:
 
 # ---------------------------------------------------------------- output (code)
 
+def _auto_deepen(incidents: list[dict], deepened: dict, reasons: dict, log: list, plan: dict) -> None:
+    """Safety net: the round ended with nothing deepened, so code looks inside the AUTO_DEEPEN incidents most
+    similar to the search (fixed cause and fix queries, as in --no-llm mode). Fills deepened, reasons, log and
+    plan in place; they go first in the findings, like the ones the LLM chooses."""
+    best = {}
+    for r in incidents:
+        if r["post_mortem_id"] not in best or r.get("similarity", 0) > best[r["post_mortem_id"]].get("similarity", 0):
+            best[r["post_mortem_id"]] = r
+    chosen = sorted(best.values(), key=lambda r: -r.get("similarity", 0))[:AUTO_DEEPEN]
+    for r in chosen:
+        i = r["post_mortem_id"]
+        passages, entries = tools.passages_for_post_mortem(i, None, set())
+        if not passages:
+            continue
+        deepened[i] = passages
+        reasons[i] = "deepened by code: the model did not look inside any incident (one of the most similar)"
+        log += entries
+        plan["deepen"].append({"id": i, "query": "", "why": reasons[i], "auto": True})
+    if chosen:
+        plan["warnings"].append(f"the model deepened nothing; code deepened {[r['post_mortem_id'] for r in chosen]}")
+
+
 def build_findings(state: ResearchState) -> dict:
     deepened, new_post_mortems, reasons, log, warnings = {}, [], {}, [], []
     plan = {"deepen": [], "new_queries": [], "final_note": "", "warnings": warnings}
@@ -429,6 +469,8 @@ def build_findings(state: ResearchState) -> dict:
             reasons.update(art.get("reasons", {}))
             log += art.get("search_log", [])
             warnings += art.get("warnings", [])
+    if not deepened and not state.get("no_llm"):
+        _auto_deepen([*state.get("candidates", []), *new_post_mortems], deepened, reasons, log, plan)
     findings, done = [], set()
     for r in [*state.get("candidates", []), *new_post_mortems]:
         if r["post_mortem_id"] in done:

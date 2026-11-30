@@ -57,14 +57,18 @@ def run_one(job):
     except Exception as e:  # record it and go on
         return {**job, "error": f"{type(e).__name__}: {str(e)[:300]}", "seconds": round(time.time() - start)}
     case = job["case"]
-    findings = [r["incident_id"] for r in state["findings"]]
+    findings = [r["post_mortem_id"] for r in state["findings"]]
     deepened = [d["id"] for d in state["plan"]["deepen"]]
-    found = [r["incident_id"] for r in state.get("new_incidents", [])]
-    exp = next((r for r in state["findings"] if r["incident_id"] == case), None)
+    found = [r["post_mortem_id"] for r in state.get("new_post_mortems", [])]
+    exp = next((r for r in state["findings"] if r["post_mortem_id"] == case), None)
     return {**job,
             "found": case in found, "found_position": found.index(case) + 1 if case in found else 0,
             "deepened": case in deepened, "findings_position": findings.index(case) + 1 if case in findings else 0,
             "deepened_ids": deepened, "queries": state["plan"]["new_queries"],
+            # 2026-11-30: deepened by the code's safety net, not by the model (agent._auto_deepen)
+            "auto_deepened_ids": [d["id"] for d in state["plan"]["deepen"] if d.get("auto")],
+            # times the code told the model to deepen now (agent.MAX_FIND_SIMILAR, prompts.DEEPEN_NOW)
+            "reminders": sum(1 for m in state.get("messages", []) if "Do not search again" in str(getattr(m, "content", ""))),
             "why": exp.get("why") if exp else None, "llm_calls": len(state.get("llm_calls", [])),
             "seconds": round(time.time() - start)}
 

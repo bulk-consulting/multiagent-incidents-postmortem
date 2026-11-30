@@ -35,26 +35,26 @@ EXTRA = 5
 
 
 def search(query):
-    return tools.search_incidents(query, N, 2)
+    return tools.search_post_mortems(query, N, 2)
 
 
 def merged(queries):
-    return [r["incident_id"] for r in agent._merge_by_incident([search(q) for q in queries])[:N]]
+    return [r["post_mortem_id"] for r in agent._merge_by_post_mortem([search(q) for q in queries])[:N]]
 
 
 def variants(message, symptoms, summary):
     joined = "; ".join(symptoms)
-    msg = [r["incident_id"] for r in search(message)]
+    msg = [r["post_mortem_id"] for r in search(message)]
     out = {"E": msg}
     out["A"] = merged([message, *symptoms]) if symptoms else msg
     out["B"] = merged([message, joined]) if symptoms else msg
-    out["C"] = [r["incident_id"] for r in search(f"{message} {joined}")] if symptoms else msg
+    out["C"] = [r["post_mortem_id"] for r in search(f"{message} {joined}")] if symptoms else msg
     if symptoms:
-        extra = [r["incident_id"] for r in search(joined) if r["incident_id"] not in msg][:EXTRA]
+        extra = [r["post_mortem_id"] for r in search(joined) if r["post_mortem_id"] not in msg][:EXTRA]
         out["D"] = msg + extra
     else:
         out["D"] = msg
-    out["F"] = [r["incident_id"] for r in search(summary)] if summary else None
+    out["F"] = [r["post_mortem_id"] for r in search(summary)] if summary else None
     return out
 
 

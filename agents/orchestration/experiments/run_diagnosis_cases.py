@@ -85,10 +85,10 @@ def main() -> None:
                     "research_llm_calls": len(state.get("llm_calls", [])),
                     "searches": [{"step": e.get("step"), "query": (e.get("query") or "")[:150], "ids": e.get("ids")}
                                  for e in state.get("search_log", [])],
-                    "findings": [{"id": r["incident_id"], "deepened": r["deepened"], "title": r.get("title")}
+                    "findings": [{"id": r["post_mortem_id"], "deepened": r["deepened"], "title": r.get("title")}
                                  for r in findings],
-                    "right_incident_in_findings": any(r["incident_id"] == case_id for r in findings),
-                    "right_incident_deepened": any(r["incident_id"] == case_id and r["deepened"] for r in findings),
+                    "right_incident_in_findings": any(r["post_mortem_id"] == case_id for r in findings),
+                    "right_incident_deepened": any(r["post_mortem_id"] == case_id and r["deepened"] for r in findings),
                     "diagnosis": result.model_dump(),
                     # the model's own confidence, before the limit applied by code (schema.decide)
                     "model_confidence": [h.confidence for h in draft.hypotheses],
