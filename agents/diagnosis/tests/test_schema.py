@@ -4,7 +4,8 @@ No model call, so it runs in a second.
 Run from the repository root:
     python -m agents.diagnosis.tests.test_schema
 """
-from agents.diagnosis.schema import DiagnosisDraft, DiagnosisResult, check_based_on, decide, parse_diagnosis_answer
+from agents.diagnosis.rules import check_based_on, decide
+from agents.diagnosis.schema import DiagnosisDraft, DiagnosisResult, parse_diagnosis_answer
 from agents.triage.tests.checks import Checker
 
 checker = Checker()

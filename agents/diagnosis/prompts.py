@@ -3,7 +3,7 @@
 The agent reads the current incident (the analyst's own words), the Triage summary and the past incidents found by
 the Research agent, and writes a DiagnosisDraft (schema.py): the most likely causes, each with three comparisons
 (same kind of trigger? of component? same mechanism?), what is missing, a search request and questions for the analyst.
-Code turns it into the DiagnosisResult (schema.decide).
+Code turns it into the DiagnosisResult (rules.decide).
 """
 import json
 

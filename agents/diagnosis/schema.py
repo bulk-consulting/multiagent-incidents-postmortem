@@ -3,6 +3,9 @@
 Same idea as agents/triage/schema.py: if the model's answer does not fit the shape, Pydantic raises an
 error and the agent asks the model to answer again.
 
+    DiagnosisDraft   what the model writes (hypotheses with three comparisons each, gaps, a search request, questions)
+    DiagnosisResult  what the agent returns to the graph, after the rules in code (rules.decide)
+
 The Diagnosis agent reads the findings of the Research agent and says:
   - the most likely causes of the current incident (up to 3 hypotheses), each based on past incidents;
   - whether the evidence is enough to write a diagnosis;
@@ -36,7 +39,7 @@ class Hypothesis(BaseModel):
     differs: str
 
     # Three simple comparisons the model makes for this hypothesis. Code uses them to limit the confidence and to
-    # decide whether the evidence is enough (decide() below): in the tests the model judged each point well, but
+    # decide whether the evidence is enough (rules.decide): in the tests the model judged each point well, but
     # almost always said "the evidence is enough" when asked for an overall judgment.
     #   same_trigger: is the past trigger the same KIND as the current one? "unknown" when the current trigger is
     #                 not known.
@@ -89,7 +92,7 @@ class DiagnosisResult(BaseModel):
 
 
 class DiagnosisDraft(BaseModel):
-    """What the model writes. evidence_sufficient and next_step are decided by code (decide())."""
+    """What the model writes. evidence_sufficient and next_step are decided by code (rules.decide)."""
 
     hypotheses: list[Hypothesis] = Field(default_factory=list, max_length=MAX_HYPOTHESES)
     gaps: list[str] = Field(default_factory=list)
@@ -98,53 +101,6 @@ class DiagnosisDraft(BaseModel):
     search_request: str = ""
     # Questions that would decide between the hypotheses, in the analyst's language (can be empty).
     questions_for_analyst: list[str] = Field(default_factory=list, max_length=3)
-
-
-CONFIDENCE_ORDER = ["low", "medium", "high"]
-
-
-def _cap(confidence, top):
-    return confidence if CONFIDENCE_ORDER.index(confidence) <= CONFIDENCE_ORDER.index(top) else top
-
-
-def decide(draft, deepened_ids, research_round=1, max_rounds=3):
-    """Turn the model's draft into the DiagnosisResult, applying the rules in code:
-
-    1. Confidence limit: high only if same kind of trigger, component AND mechanism; medium at most otherwise;
-       low if trigger and component both differ.
-    2. Evidence is enough only if a high/medium hypothesis has the same kind of component and mechanism, is based
-       on at least one deepened incident (with passages) and its trigger is the same, or unknown from the second
-       research round on (with an unknown trigger, almost any incident with the same kind of component passed in
-       the first round: one more search is tried first).
-    3. Next step: enough → report. Not enough → refine_search while there are research rounds left (and a
-       search_request); otherwise ask_analyst if there are questions; otherwise an inconclusive report.
-    """
-    deepened = set(deepened_ids)
-    hypotheses = []
-    for h in draft.hypotheses:
-        if h.same_trigger == "yes" and h.same_component == "yes" and h.same_mechanism == "yes":
-            top = "high"
-        elif h.same_trigger == "no" and h.same_component == "no":
-            top = "low"
-        else:
-            top = "medium"
-        hypotheses.append(h.model_copy(update={"confidence": _cap(h.confidence, top)}))
-
-    trigger_ok = ("yes", "unknown") if research_round > 1 or research_round >= max_rounds else ("yes",)
-    sufficient = any(h.confidence in ("high", "medium") and h.same_component == "yes" and h.same_mechanism == "yes"
-                     and h.same_trigger in trigger_ok and deepened.intersection(h.based_on) for h in hypotheses)
-    if sufficient:
-        next_step = "report"
-    elif research_round < max_rounds and draft.search_request.strip():
-        next_step = "refine_search"
-    elif draft.questions_for_analyst:
-        next_step = "ask_analyst"
-    else:
-        next_step = "report"
-    return DiagnosisResult(
-        hypotheses=hypotheses, evidence_sufficient=sufficient, gaps=draft.gaps, next_step=next_step,
-        search_request=draft.search_request if next_step == "refine_search" else "",
-        questions_for_analyst=draft.questions_for_analyst if next_step == "ask_analyst" else [])
 
 
 def parse_diagnosis_answer(text):
@@ -159,16 +115,3 @@ def parse_diagnosis_answer(text):
     if start == -1 or end < start:
         raise ValueError("the answer does not contain a JSON object")
     return DiagnosisDraft.model_validate_json(text[start : end + 1])
-
-
-def check_based_on(result, finding_ids):
-    """Every incident a hypothesis is based on must be in the Research agent's findings.
-    This stops the model from inventing an incident. Raises ValueError if it is not."""
-    known = set(finding_ids)
-    for h in result.hypotheses:
-        unknown = [i for i in h.based_on if i not in known]
-        if unknown:
-            raise ValueError(
-                f"based_on must use only incidents from the findings: {sorted(known)}. "
-                f"Not in the findings: {unknown}."
-            )

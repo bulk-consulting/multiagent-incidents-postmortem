@@ -168,7 +168,7 @@ class DiagnosisResult(BaseModel):
 
 **Quem decide o quê (mudança de 24/11).** O modelo escreve um rascunho (`DiagnosisDraft`): as hipóteses, com as
 três comparações (`same_trigger`, `same_component`, `same_mechanism`), as lacunas, uma busca sugerida (sempre, em inglês) e até 3
-perguntas ao analista (opcional). O **código** (`decide()` em `agents/diagnosis/schema.py`) transforma o rascunho
+perguntas ao analista (opcional). O **código** (`decide()` em `agents/diagnosis/rules.py`) transforma o rascunho
 no `DiagnosisResult`:
 
 1. **Teto da confiança:** `high` só com mesmo tipo de gatilho, de componente **e** mesmo mecanismo; senão, no

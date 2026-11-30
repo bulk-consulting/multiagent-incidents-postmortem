@@ -89,7 +89,7 @@ def main() -> None:
                     "right_incident_in_findings": any(r["post_mortem_id"] == case_id for r in findings),
                     "right_incident_deepened": any(r["post_mortem_id"] == case_id and r["deepened"] for r in findings),
                     "diagnosis": result.model_dump(),
-                    # the model's own confidence, before the limit applied by code (schema.decide)
+                    # the model's own confidence, before the limit applied by code (rules.decide)
                     "model_confidence": [h.confidence for h in draft.hypotheses],
                     "diagnosis_turns": sum(m["role"] == "assistant" for m in messages),
                     "prompt_chars": len(messages[1]["content"]),
