@@ -52,7 +52,7 @@ def jobs_from_triage():
 def run_one(job):
     start = time.time()
     try:
-        state = agent.research(job["text"], job["symptoms"])
+        state = agent.run_agent(job["text"], job["symptoms"])
     except Exception as e:  # record it and go on
         return {**job, "error": f"{type(e).__name__}: {str(e)[:300]}", "seconds": round(time.time() - start)}
     case = job["case"]

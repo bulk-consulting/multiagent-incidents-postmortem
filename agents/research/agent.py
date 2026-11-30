@@ -1,5 +1,7 @@
 """The Research RAG agent: finds historical evidence (past post-mortems) for the Diagnosis agent.
 
+    run_agent(description, symptoms, request, previous) → the final state (the output is in state["findings"])
+
     first round:  START → agent ⇄ tools → build_findings → END
     refinement:   START → refinement_search → agent ⇄ tools → build_findings → END
 
@@ -401,8 +403,8 @@ def build_graph(first_retry_wait: float = 15.0):
     return g.compile()
 
 
-def research(description: str, symptoms: list[str] | None = None, request: str = "",
-             previous: dict | None = None) -> dict:
+def run_agent(description: str, symptoms: list[str] | None = None, request: str = "",
+              previous: dict | None = None) -> dict:
     """Runs the agent once and returns its final state (the output is in state["findings"]).
     previous: the final state of the earlier round (refinement), with its findings and seen_ids."""
     entry: dict = {"description": description, "symptoms": symptoms or [], "search_request": request}

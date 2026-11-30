@@ -58,7 +58,7 @@ def findings_for(case_id, hidden):
         return json.loads(path.read_text())
     description, triage = triage_output(case_id, 1)
     tools.HIDDEN_IDS = {case_id} if hidden else set()
-    state = research.research(description, triage["symptoms"])
+    state = research.run_agent(description, triage["symptoms"])
     tools.HIDDEN_IDS = set()
     data = {"case": case_id, "hidden": hidden, "description": description, "triage": triage,
             "warnings": (state.get("plan") or {}).get("warnings", []), "findings": state["findings"]}

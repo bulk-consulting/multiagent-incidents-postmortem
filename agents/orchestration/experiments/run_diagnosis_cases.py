@@ -73,7 +73,7 @@ def main() -> None:
         try:
             max_rounds = MAX_RESEARCH_ROUNDS if a.loop else 1
             for rnd in range(1, max_rounds + 1):
-                state = research.research(description, triage["symptoms"], request=request, previous=state)
+                state = research.run_agent(description, triage["symptoms"], request=request, previous=state)
                 findings = state["findings"]
                 result, messages = diagnosis.run_agent(description, triage, findings, rnd, MAX_RESEARCH_ROUNDS,
                                                        [request] if request else [])

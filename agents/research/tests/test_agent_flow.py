@@ -86,7 +86,7 @@ def run(answers, request="", previous=None):
     fake = FakeLLM(answers)
     agent.llm_with_tools = lambda: fake
     SEARCHES.clear()
-    state = agent.research(DESCRIPTION, ["reads fail"], request=request, previous=previous)
+    state = agent.run_agent(DESCRIPTION, ["reads fail"], request=request, previous=previous)
     return state, fake
 
 

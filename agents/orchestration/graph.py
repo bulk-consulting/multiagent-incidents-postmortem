@@ -95,7 +95,7 @@ def build_graph(checkpointer=None, report=None, validate_report=None, related_in
 
 def _run_research(description: str, symptoms: list[str], request: str, previous: dict | None) -> dict:
     """The Research agent. Returns its final state."""
-    return research_agent.research(description, symptoms, request=request, previous=previous)
+    return research_agent.run_agent(description, symptoms, request=request, previous=previous)
 
 
 def _run_diagnosis(description, triage: dict, findings, research_round: int, max_rounds: int,
