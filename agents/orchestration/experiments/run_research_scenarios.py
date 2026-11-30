@@ -65,6 +65,8 @@ def run_one(job):
             "found": case in found, "found_position": found.index(case) + 1 if case in found else 0,
             "deepened": case in deepened, "findings_position": findings.index(case) + 1 if case in findings else 0,
             "deepened_ids": deepened, "queries": state["plan"]["new_queries"],
+            # 2026-11-30: deepened by the code's safety net, not by the model (agent._auto_deepen)
+            "auto_deepened_ids": [d["id"] for d in state["plan"]["deepen"] if d.get("auto")],
             "why": exp.get("why") if exp else None, "llm_calls": len(state.get("llm_calls", [])),
             "seconds": round(time.time() - start)}
 
