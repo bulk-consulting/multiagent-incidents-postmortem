@@ -8,6 +8,7 @@ import logging
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 load_dotenv()  # .env at the repository root (NIM and database settings, used by the real agents)
 
@@ -25,6 +26,16 @@ app = FastAPI(
     description="Recebe a descrição de um incidente e devolve o relatório dos agentes.",
     version="0.1.0",
 )
+
+# CORS: the React frontend runs on another address (Vite uses port 5173) than this API (port 8000).
+# Without this, the browser blocks the calls from the frontend to the API.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["*"],
+)
+
 app.include_router(incidents.router, prefix="/api/v1")
 
 

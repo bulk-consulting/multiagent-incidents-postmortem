@@ -5,13 +5,20 @@ It checks that every way the graph can end becomes the same answer shape (a Repo
 Run from the repository root:
     python -m api.tests.test_api
 """
+import tempfile
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 from agents.diagnosis.schema import DiagnosisResult, Hypothesis
 from agents.orchestration import graph
 from agents.triage import node as triage_node
 from agents.triage.schema import RelatedIncident, TriageResult
+from api import storage
 from api.main import app
+
+# The tests save incidents in a temporary file, never in the real data/incidents.json.
+storage.INCIDENTS_FILE = Path(tempfile.mkdtemp()) / "incidents.json"
 
 client = TestClient(app)
 results = []
@@ -118,5 +125,39 @@ check("the limit also stops the Triage agent's questions", data["report"]["kind"
 print("\n7. Invalid input")
 status, _ = ask("")
 check("empty message: 422", status == 422)
+
+print("\n8. Saved incidents: list, open and continue a conversation")
+storage.INCIDENTS_FILE = Path(tempfile.mkdtemp()) / "incidents.json"  # an empty file for this case
+use_fake_agents(VAGUE_TRIAGE)
+status, first = ask("o upload está dando erro")
+incident_id = first["incident_id"]
+
+# the next message of the same conversation: only the message and the incident_id
+use_fake_agents(GOOD_TRIAGE)
+response = client.post("/api/v1/incidents", json={"message": "Desde as 21h40 os uploads falham com 401.",
+                                                 "incident_id": incident_id})
+second = response.json()
+check("the next message keeps the same incident_id", response.status_code == 200 and second["incident_id"] == incident_id)
+
+listing = client.get("/api/v1/incidents").json()
+check("the list has one incident, not two", len(listing) == 1)
+check("the list shows the title and the last kind", listing[0]["title"] == "o upload está dando erro"
+      and listing[0]["kind"] == "diagnosis")
+
+detail = client.get(f"/api/v1/incidents/{incident_id}").json()
+roles = [message["role"] for message in detail["messages"]]
+check("the incident has the whole conversation, in order", roles == ["user", "assistant", "user", "assistant"])
+check("the answers of the system keep their report", detail["messages"][3]["report"]["kind"] == "diagnosis")
+
+check("an incident_id that does not exist: 404 when opening", client.get("/api/v1/incidents/INC-nada").status_code == 404)
+response = client.post("/api/v1/incidents", json={"message": "oi", "incident_id": "INC-nada"})
+check("an incident_id that does not exist: 404 when sending a message", response.status_code == 404)
+
+print("\n9. Delete an incident")
+response = client.delete(f"/api/v1/incidents/{incident_id}")
+check("deleting an incident: 204", response.status_code == 204)
+check("the list is empty after deleting", client.get("/api/v1/incidents").json() == [])
+check("a deleted incident cannot be opened: 404", client.get(f"/api/v1/incidents/{incident_id}").status_code == 404)
+check("deleting an incident that does not exist: 404", client.delete("/api/v1/incidents/INC-nada").status_code == 404)
 
 print(f"\n{sum(results)} of {len(results)} checks passed")

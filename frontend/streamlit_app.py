@@ -60,6 +60,7 @@ with st.sidebar:
     if st.button("Nova conversa", use_container_width=True):
         st.session_state.messages = []
         st.session_state.pending = None
+        st.session_state.incident_id = None  # the next message starts a new incident
         st.rerun()
 
 # Show the conversation so far.
@@ -84,18 +85,18 @@ if prompt := st.chat_input("Ex.: desde as 21h40 o PUT /objects devolve 401 Unaut
     st.rerun()
 
 if pending is not None:
-    # everything before the pending message (which is the last one in the list)
-    history = [{"role": m["role"], "content": m["content"]} for m in st.session_state.messages[:-1]]
+    # The first message of a conversation goes alone. The next ones also carry the incident_id,
+    # so the API finds the conversation it already saved.
+    payload = {"message": pending}
+    if st.session_state.get("incident_id"):
+        payload["incident_id"] = st.session_state.incident_id
     with st.chat_message("assistant"):
         try:
             with st.spinner("Investigando o incidente..."):
-                response = requests.post(
-                    f"{API_URL}/incidents",
-                    json={"message": pending, "history": history},
-                    timeout=TIMEOUT_SECONDS,
-                )
+                response = requests.post(f"{API_URL}/incidents", json=payload, timeout=TIMEOUT_SECONDS)
             response.raise_for_status()
             data = response.json()
+            st.session_state.incident_id = data["incident_id"]
             st.session_state.messages.append({
                 "role": "assistant",
                 "content": data["report"]["message"],

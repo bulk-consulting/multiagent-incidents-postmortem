@@ -7,6 +7,9 @@ Every message of the chat is a new, independent run of the graph:
   - the graph receives everything the analyst wrote in the conversation (build_description);
   - when the graph needs more information it pauses (interrupt) with questions. For now we do not resume
     that pause: we send the questions to the chat, and the analyst's answer starts a new run.
+
+The conversation of each incident is saved in a JSON file (api/storage.py). The incident_id is the same for the
+whole conversation, so the frontend can list the incidents and open them again.
 """
 from __future__ import annotations
 
@@ -21,6 +24,7 @@ from agents.orchestration.graph import build_graph
 from agents.orchestration.state import make_serializer
 from agents.reporting.related import analyst_language
 from agents.reporting.schema import Report
+from api import storage
 from api.schemas.incident import IncidentRequest, IncidentResponse
 
 log = logging.getLogger(__name__)
@@ -30,6 +34,128 @@ QUESTIONS_INTRO = {
     "pt": "Para continuar a investigação, preciso de mais algumas informações:",
     "en": "To continue the investigation, I need some more information:",
 }
+
+
+class IncidentNotFound(Exception):
+    """There is no saved incident with the incident_id that was asked for."""
+
+
+def investigate(request: IncidentRequest) -> IncidentResponse:
+    """The main function: prepares the graph input, runs the graph, saves the conversation and returns the answer."""
+    # 1. Which incident is this, and what was said before in this conversation?
+    if request.incident_id:
+        # A next message: the conversation is already saved.
+        incident = storage.get_incident(request.incident_id)
+        if incident is None:
+            raise IncidentNotFound(f"Não existe o incidente {request.incident_id}")
+        incident_id = request.incident_id
+        history = incident["messages"]
+    else:
+        # The first message: a new incident. (A frontend can also send the earlier messages in "history".)
+        incident_id = f"INC-{uuid.uuid4().hex[:8]}"
+        history = [{"role": message.role, "content": message.content} for message in request.history]
+
+    # 2. Run the graph with everything the analyst wrote.
+    description = build_description(history, request.message)
+    answers = previous_answers(history, request.message)
+    log.info("%s: start (%d chars, %d answers from the analyst)", incident_id, len(description), len(answers))
+
+    start = time.perf_counter()
+    final_state, questions = run_graph(incident_id, description, answers)
+    seconds = round(time.perf_counter() - start, 2)
+
+    if questions:
+        report = questions_report(incident_id, description, questions)
+    else:
+        report = to_report(final_state["report"])
+
+    # 3. Save the conversation: what was said before, the new message and the answer of the system.
+    messages = history + [
+        {"role": "user", "content": request.message},
+        {"role": "assistant", "content": report.message, "report": report.model_dump(mode="json"), "seconds": seconds},
+    ]
+    storage.save_incident(incident_id, messages)
+
+    log.info("%s: done in %.2fs (kind=%s)", incident_id, seconds, report.kind)
+    return IncidentResponse(incident_id=incident_id, seconds=seconds, report=report)
+
+
+def list_incidents() -> list[dict]:
+    """The saved incidents for the list of the frontend, the most recent first."""
+    summaries = []
+    for incident in storage.list_incidents():
+
+        # The kind of the last answer of the system (diagnosis, questions...). It is None if there is no answer yet.
+        kind = None
+        for message in incident["messages"]:
+            if message.get("report"):
+                kind = message["report"]["kind"]
+
+        summaries.append({
+            "incident_id": incident["incident_id"],
+            "title": incident["title"],
+            "updated_at": incident["updated_at"],
+            "kind": kind,
+        })
+    return summaries
+
+
+def get_incident(incident_id: str) -> dict:
+    """One saved incident with its whole conversation."""
+    incident = storage.get_incident(incident_id)
+    if incident is None:
+        raise IncidentNotFound(f"Não existe o incidente {incident_id}")
+    return incident
+
+
+def delete_incident(incident_id: str) -> None:
+    """Removes a saved incident with its whole conversation."""
+    if not storage.delete_incident(incident_id):
+        raise IncidentNotFound(f"Não existe o incidente {incident_id}")
+
+
+def analyst_messages(history: list[dict], message: str) -> list[str]:
+    """Everything the analyst wrote in this conversation, in order: the earlier messages and the new one.
+
+    history is the list of earlier messages, each one {"role": "user" or "assistant", "content": ...}.
+    The system's answers (role "assistant") are skipped: the agents only need what the analyst said.
+
+    Example: history = [analyst: "uploads fail", system: "Which service?"], message = "the storage service"
+    gives ["uploads fail", "the storage service"].
+    """
+    messages = []
+
+    # 1. The messages the analyst wrote before.
+    for old_message in history:
+        if old_message["role"] == "user":
+            messages.append(old_message["content"])
+
+    # 2. The new message.
+    messages.append(message)
+    return messages
+
+
+def build_description(history: list[dict], message: str) -> str:
+    """Puts together, in one text, everything the analyst wrote in this conversation.
+
+    Example: if the analyst first wrote "uploads are failing" and now writes "it is a 401 error",
+    the graph receives both messages, so it understands the whole incident.
+    """
+    # One text, with a blank line between messages.
+    return "\n\n".join(analyst_messages(history, message))
+
+
+def previous_answers(history: list[dict], message: str) -> list[str]:
+    """The answers the analyst already gave to the system's questions in this conversation.
+
+    The graph asks the analyst at most MAX_ANALYST_ROUNDS times (3); after that it writes the report with what
+    it has. The graph counts the answers in the state key "analyst_answers", but every message of our chat is a
+    new run, so the graph would always count 0 and could ask forever. Here we give it the count from the chat.
+
+    Example: "uploads fail" (first message), then "the storage service" (answer 1), then "no deploy" (answer 2).
+    """
+    # The first message describes the problem; every message after it answers a question.
+    return analyst_messages(history, message)[1:]
 
 
 @lru_cache(maxsize=1)
@@ -43,52 +169,16 @@ def get_graph():
     return build_graph(checkpointer=checkpointer)
 
 
-def build_description(request: IncidentRequest) -> str:
-    """Puts together, in one text, everything the analyst wrote in this conversation.
-
-    Example: if the analyst first wrote "uploads are failing" and now writes "it is a 401 error",
-    the graph receives both messages, so it understands the whole incident.
-    """
-    analyst_messages = []
-
-    # 1. The messages the analyst wrote before (we skip the system's answers).
-    for old_message in request.history:
-        if old_message.role == "user":
-            analyst_messages.append(old_message.content)
-
-    # 2. The new message.
-    analyst_messages.append(request.message)
-
-    # 3. One text, with a blank line between messages.
-    return "\n\n".join(analyst_messages)
-
-
-def previous_answers(request: IncidentRequest) -> list[str]:
-    """The answers the analyst already gave to the system's questions in this conversation.
-
-    The graph asks the analyst at most MAX_ANALYST_ROUNDS times (3); after that it writes the report with what
-    it has. The graph counts the answers in the state key "analyst_answers", but every message of our chat is a
-    new run, so the graph would always count 0 and could ask forever. Here we give it the count from the chat.
-
-    Example: "uploads fail" (first message), then "the storage service" (answer 1), then "no deploy" (answer 2).
-    """
-    analyst_messages = []
-    for old_message in request.history:
-        if old_message.role == "user":
-            analyst_messages.append(old_message.content)
-    analyst_messages.append(request.message)
-
-    # The first message describes the problem; every message after it answers a question.
-    return analyst_messages[1:]
-
-
 def run_graph(incident_id: str, description: str, answers: list[str]) -> tuple[dict, list[str]]:
     """Runs the graph step by step and writes one log line per agent.
 
     Returns (final state, questions). The questions list is empty unless the graph paused to ask the analyst.
     """
     graph = get_graph()
-    config = {"configurable": {"thread_id": incident_id}}
+
+    # Every message is a new, independent run, so every run gets its own thread_id. If we used only the incident_id,
+    # the graph would load the state saved by the previous message (old findings, old rounds) and mix it with this run.
+    config = {"configurable": {"thread_id": f"{incident_id}-{uuid.uuid4().hex[:6]}"}}
     graph_input = {"incident_id": incident_id, "description": description, "analyst_answers": answers}
     questions = []
 
@@ -136,22 +226,3 @@ def to_report(raw_report) -> Report:
     if isinstance(raw_report, Report):
         return raw_report
     return Report.model_validate(raw_report)
-
-# API Logic before sending info to Langgraph
-def investigate(request: IncidentRequest) -> IncidentResponse:
-    incident_id = f"INC-{uuid.uuid4().hex[:8]}"  # no database yet: only to follow the run in the logs
-    description = build_description(request)
-    answers = previous_answers(request)
-    log.info("%s: start (%d chars, %d answers from the analyst)", incident_id, len(description), len(answers))
-
-    start = time.perf_counter()
-    final_state, questions = run_graph(incident_id, description, answers)
-    seconds = round(time.perf_counter() - start, 2)
-
-    if questions:
-        report = questions_report(incident_id, description, questions)
-    else:
-        report = to_report(final_state["report"])
-
-    log.info("%s: done in %.2fs (kind=%s)", incident_id, seconds, report.kind)
-    return IncidentResponse(incident_id=incident_id, seconds=seconds, report=report)
