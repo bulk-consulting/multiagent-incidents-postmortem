@@ -3,9 +3,10 @@
 **Projeto:** Incident Copilot (sistema multiagente de investigação de incidentes, treinamento de agentes de IA)
 **Data:** 01/12/2026 (revisão 2, depois da revisão arquitetural externa) · **Base analisada:** branch `skills`, igual à
 `main` no commit `1dfe488`
-**Status:** planejamento aprovado como direção de trabalho. Concluídas em 01/12/2026: Fase 0A, Fase 1 e, na Fase
-2, as configurações B e C do Pesquisa, com os experimentos A × C (seção 12). Próxima etapa: configuração D do
-Pesquisa. As demais fases ainda não começaram.
+**Status:** planejamento aprovado como direção de trabalho. Concluídas em 01/12/2026: Fase 0A, Fase 1 e Fase 2 do
+Pesquisa (configurações B, C e D, com os experimentos A × C × D; seção 12). A etapa experimental de prompts do
+Pesquisa foi encerrada sem adotar D como padrão. Próxima etapa: o benchmark isolado do RAG proposto em
+`E5_RAG_Diagnostic_Audit.md`, antes de novas variações de prompt. As demais fases ainda não começaram.
 
 ### Como ler este documento
 
@@ -933,7 +934,24 @@ flowchart LR
 
 ### Fase 2 — Pesquisa (skills para uso de ferramentas)
 
-> **Status (01/12/2026): configurações B e C concluídas; próxima etapa: configuração D.**
+> **Atualização (01/12/2026, fim do dia): configuração D concluída e etapa experimental de prompts encerrada.**
+> - **D** (`conditional_procedural`, commit `2984c15`): skills procedurais em `agents/research/skills_procedural/`,
+>   com a mesma seleção de C.
+> - **Experimentos A × C × D:** 3 execuções isoladas e 1 integrada por configuração. Registro em
+>   `results/E5_comparacao_pesquisa_A_C_D_2026-12-01.md`.
+>   - D mudou o comportamento formal do modelo (2 consultas por busca, `why` mais específico).
+>   - D não mudou a recuperação nem a seleção do esperado além da variação.
+>   - D custa ~24% mais tokens que A.
+>   - D não foi adotado como padrão; `legacy` continua o padrão.
+> - **Motivo do encerramento:** a auditoria do RAG (`docs/E5_Orchestrated_Multi_Agent_System/E5_RAG_Diagnostic_Audit.md`)
+>   comprovou perdas anteriores ao modelo:
+>   - o limite de 5 extras na 1ª busca;
+>   - a 3ª consulta descartada em silêncio;
+>   - candidatos apresentados só com título e resumo;
+>   - trechos cortados em 700, 900 e 1.200 caracteres.
+> - **Próxima etapa:** o benchmark isolado do RAG (seções 8 e 9 da auditoria).
+>
+> **Status anterior (01/12/2026): configurações B e C concluídas; próxima etapa: configuração D.**
 > - **Fase 1** (commit `be41669`): `agents/shared/skill_loader.py` e `prompt_builder.py`, mais as três skills do
 >   Pesquisa. B é idêntica ao legado byte a byte.
 > - **Configuração C** (commit `c13ff4b`):
@@ -1444,7 +1462,8 @@ está o que foi conferido no código.
 - [x] B idêntico ao `SYSTEM_PROMPT` (teste offline).
 - [x] Testes de seleção, incluindo refinamento sem candidatos e busca vazia; mutações.
 - [x] C com 3 execuções isoladas + 1 integrada; comparação em `E5_comparacao_pesquisa_A_C_2026-12-01.md`; alterações em `E5_alteracoes_pesquisa.md`.
-- [ ] D (conteúdo das skills revisado, mantendo a seleção de C), com 2–4 execuções; foco no DAN-197 e na seleção no refinamento.
+- [x] D (conteúdo das skills revisado, mantendo a seleção de C): 3 execuções isoladas + 1 integrada; comparação em `E5_comparacao_pesquisa_A_C_D_2026-12-01.md`. Não adotada como padrão.
+- [ ] Benchmark isolado do RAG e instrumentação mínima do contexto (`E5_RAG_Diagnostic_Audit.md`, seções 8 e 9) antes de novas variações de prompt.
 
 **Fase 0B — por agente, antes de cada fase**
 - [ ] Combinar com a Mari as mudanças nos arquivos dela.
