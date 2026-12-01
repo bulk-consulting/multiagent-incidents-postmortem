@@ -135,7 +135,8 @@ A partir da raiz do repositório:
 
 ```bash
 # sem o modelo e sem o banco (~1 s): 1ª rodada, lembrete, aprofundamento por código, limite de chamadas,
-# refinamento, validação dos IDs, conserto das chamadas e nova tentativa (36 verificações)
+# refinamento, validação dos IDs, conserto das chamadas, nova tentativa, métricas de cada chamada e o que é
+# enviado ao provedor (53 verificações)
 multiagent_env/bin/python -m agents.research.tests.test_agent_flow
 
 # com o modelo, nos 12 casos reescritos, a partir das conversas da Triagem (banco no ar, ~8 min)

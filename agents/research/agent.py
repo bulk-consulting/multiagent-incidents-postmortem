@@ -199,21 +199,43 @@ def _call_with_retry(history: list) -> tuple[AIMessage, list[dict], list[HumanMe
 
 
 def _call_llm(history: list) -> tuple[AIMessage, dict]:
-    """One LLM call (through rag/limite_llm.py) and what is logged about it."""
-    start = time.time()
+    """One LLM call (through rag/limite_llm.py) and what is logged about it.
+
+    The log goes to state["llm_calls"], never into the messages sent to the model. A metric the provider did not
+    send is None (unknown), never 0."""
+    start, model_seconds = time.time(), {}
+
+    def invoke():
+        t = time.time()
+        answer = llm_with_tools().invoke(history)
+        model_seconds["value"] = round(time.time() - t, 1)  # the successful call only, without limite_llm's waits
+        return answer
+
     try:
-        msg = limite_llm.chamar(lambda: llm_with_tools().invoke(history), aviso="research agent")
+        msg = limite_llm.chamar(invoke, aviso="research agent")
     except Exception as e:
         print(f"[agent] failed ({type(e).__name__}: {str(e)[:120]}); the graph will try again", flush=True)
         raise
-    info = {"seconds": round(time.time() - start, 1),
+    info = {"seconds": round(time.time() - start, 1),  # with the waits for the calls-per-minute limit and HTTP 429
+            "model_seconds": model_seconds.get("value"),
             "tool_calls": [{"name": call["name"], "args": call["args"]} for call in msg.tool_calls],
             "invalid": [{"name": call.get("name"), "args": str(call.get("args"))[:500],
                          "error": str(call.get("error"))[:300]} for call in msg.invalid_tool_calls],
             "text": msg.content if isinstance(msg.content, str) else str(msg.content),
-            "usage": dict(msg.usage_metadata or {})}
+            # input_tokens, output_tokens, total_tokens as the provider counted them; None if it sent no usage
+            "usage": dict(msg.usage_metadata) if msg.usage_metadata else None,
+            "finish_reason": (msg.response_metadata or {}).get("finish_reason"),  # e.g. "stop", "tool_calls", "length"
+            # size of what was sent: the system prompt, and the text of the other messages (tool-call arguments and
+            # the tools' schemas are sent too, but are not counted here)
+            "system_prompt_chars": sum(_chars(m) for m in history if isinstance(m, SystemMessage)),
+            "messages_chars": sum(_chars(m) for m in history if not isinstance(m, SystemMessage))}
     info["fields_filled"] = fill_missing_arguments(msg)
     return msg, info
+
+
+def _chars(message) -> int:
+    content = message.content
+    return len(content if isinstance(content, str) else json.dumps(content, ensure_ascii=False))
 
 
 def fill_missing_arguments(msg: AIMessage) -> int:

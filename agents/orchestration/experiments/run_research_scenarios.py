@@ -12,6 +12,8 @@ Each input is run once per Triage round (3 rounds), with that round's Triage sym
 Usage (from the repository root, database up):
     multiagent_env/bin/python -I agents/orchestration/experiments/run_research_scenarios.py [--parallel 3]
 Output: agents/orchestration/experiments/results/research_scenarios_<date>.json
+(per round: the old fields, plus llm_call_details, one item per LLM call, and usage_total; None = not sent by the
+provider)
 """
 from __future__ import annotations
 
@@ -69,7 +71,31 @@ def run_one(job):
             # times the code told the model to deepen now (agent.MAX_FIND_SIMILAR, prompts.DEEPEN_NOW)
             "reminders": sum(1 for m in state.get("messages", []) if "Do not search again" in str(getattr(m, "content", ""))),
             "why": exp.get("why") if exp else None, "llm_calls": len(state.get("llm_calls", [])),
+            # 2026-12-01 (E5 skills plan, phase 0A): the details of each call; "llm_calls" above stays the count
+            "llm_call_details": call_details(state), "usage_total": usage_total(state),
             "seconds": round(time.time() - start)}
+
+
+# The fields of agent._call_llm saved for each call. A field missing from the agent's log is saved as None (unknown).
+CALL_FIELDS = ("seconds", "model_seconds", "usage", "finish_reason", "system_prompt_chars", "messages_chars",
+               "tool_calls", "invalid", "fields_filled")
+
+
+def call_details(state: dict) -> list[dict]:
+    """One item per LLM call of the run, in order (a second try after an empty or malformed answer is a call too)."""
+    return [{"call": n, **{field: info.get(field) for field in CALL_FIELDS}}
+            for n, info in enumerate(state.get("llm_calls", []), 1)]
+
+
+def usage_total(state: dict) -> dict:
+    """Tokens of the whole run. A total is None when any call has no count for it (an unknown is not a zero)."""
+    calls = state.get("llm_calls", [])
+    total = {}
+    for key in ("input_tokens", "output_tokens", "total_tokens"):
+        values = [(info.get("usage") or {}).get(key) for info in calls]
+        total[key] = sum(values) if values and None not in values else None
+    total["calls_without_usage"] = sum(1 for info in calls if not info.get("usage"))
+    return total
 
 
 def main() -> None:
