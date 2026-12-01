@@ -44,3 +44,60 @@ Diferenças conhecidas, mantidas de propósito, para medir só o efeito da sele�
 
 A diferença de tokens esperada é pequena diante dos ~5,1 mil tokens por rodada do baseline. O que se mede em C é se
 a seleção muda o comportamento do agente (consultas, aprofundamento, buscas repetidas), não a economia.
+
+## Configuração D — `conditional_procedural` (01/12/2026)
+
+A seleção é a mesma de C (`prompts.select_skills`), assim como o `BASE_HEAD` e o `BASE_TAIL`. **Muda só o texto das
+três skills**, que fica numa pasta separada (`agents/research/skills_procedural/`), com os mesmos nomes lógicos. As
+skills de C (`agents/research/skills/`) ficaram intactas.
+
+| Etapa | Há incidentes para avaliar? | Skills | C (caracteres) | D (caracteres) | D − C | ≈ tokens a mais |
+|---|---|---|---|---|---|---|
+| 1ª rodada | não | `incident-search` | 1.576 | 3.069 | +1.493 | ~355 |
+| 1ª rodada | sim | `incident-search`, `incident-selection` | 1.931 | 4.961 | +3.030 | ~720 |
+| refinamento | não | `incident-search`, `research-refinement` | 1.613 | 4.556 | +2.943 | ~700 |
+| refinamento | sim | as três | 1.968 | 6.448 | +4.480 | ~1.070 |
+
+Os tokens são estimados a ~4,2 caracteres por token, a razão medida na comparação A × C. Numa rodada típica da
+Pesquisa isolada (1ª chamada sem candidatos e 2ª com candidatos), D deve acrescentar ~1.080 tokens de entrada aos
+~5,0 mil de C, cerca de 20%. Esse aumento será medido nos experimentos.
+
+O que muda em relação a C:
+1. **Cada skill é autocontida:** começa com um título próprio e numera os passos de 1 a n. Não há lacunas de
+   numeração nem referências a passos de outra skill. Em D, o `BASE_HEAD` ("How to work:") é seguido de uma linha
+   em branco antes da primeira skill.
+2. **`incident-search`** (227 → 1.720 caracteres):
+   - extrair componente, sintomas que discriminam (inclusive o que continua funcionando), gatilho e dependências;
+   - separar o que a descrição dá como observado (erros, horários, mudanças confirmadas) das causas só suspeitas;
+   - 2 consultas complementares;
+   - termo técnico equivalente quando a descrição parafraseia;
+   - evitar termos genéricos e não amarrar todas as consultas a uma causa suposta;
+   - usar as consultas para ângulos que a busca automática pela descrição pode perder;
+   - buscar no máximo duas vezes antes de aprofundar.
+3. **`incident-selection`** (355 → 1.892 caracteres):
+   - ler todos os incidentes listados (a ordem em que aparecem não garante relevância para o diagnóstico);
+   - checklist: componente, gatilho, sintomas, mecanismo, sequência, contradições, lacunas;
+   - informação ausente não é contradição;
+   - até 3 incidentes complementares numa só chamada, porque aprofundar encerra a rodada;
+   - a consulta de aprofundamento busca o detalhe a comparar, já que o código já busca a causa e a correção;
+   - `why` específico.
+4. **`research-refinement`** (37 → 1.487 caracteres):
+   - o REQUEST descreve evidência que falta, e a causa citada nele é hipótese;
+   - instruções condicionais ao que o modelo vê: **se** a conversa lista incidentes novos, eles vêm da busca automática
+     com o REQUEST e a descrição (que não acontece quando não há achados anteriores, porque o `route_start` pula a
+     `refinement_search`);
+   - incidente visto não é o mesmo que incidente aprofundado;
+   - com candidatos relevantes, chamar `search_inside_incidents` direto, sem `find_similar_incidents` antes;
+   - sem candidatos relevantes, buscar com consultas voltadas à lacuna do REQUEST, sem repetir a busca automática
+     quando ela aconteceu;
+   - o objetivo é evidência útil, não volume.
+5. **Mantidos de C de propósito, para isolar o efeito do conteúdo:**
+   - a mesma ativação;
+   - o `BASE_HEAD`, que ainda menciona o REQUEST e as duas ferramentas;
+   - o `BASE_TAIL`, com a regra de consultas e a "Note".
+   - A `incident-search` de D remete a essa nota em vez de repeti-la.
+6. **Sem conteúdo dos casos experimentais:** nenhum ID, nenhuma empresa dos 12 casos, nenhuma causa real e nenhuma
+   consulta pensada para um documento específico. Isso é verificado por teste (`test_procedural_mode.py`). O único
+   exemplo de termo técnico, "disk full", não aparece em nenhum dos 12 casos. Ele substituiu, em 01/12, o
+   "certificate expired", que atribuía uma causa a um sintoma. O "read replica" sugerido na revisão foi descartado
+   porque "replica" aparece nos casos DAN-164 e DAN-211.

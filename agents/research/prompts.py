@@ -56,6 +56,9 @@ the incident; the results of both searches come together."""
 # A change in SYSTEM_PROMPT must be made here and in the skills too.
 
 SKILLS_DIR = Path(__file__).resolve().parent / "skills"
+# Configuration D: the same skill names, with procedural instructions (how to use the tools), in their own folder.
+# skills/ stays as it was (configurations B and C).
+PROCEDURAL_SKILLS_DIR = Path(__file__).resolve().parent / "skills_procedural"
 SKILL_ORDER = ("incident-search", "incident-selection", "research-refinement")  # steps 1 | 2-4 | 5 of "How to work"
 
 BASE_HEAD = """You are the research agent of a system that investigates production incidents.
@@ -89,7 +92,8 @@ the incident; the results of both searches come together."""
 #   legacy       SYSTEM_PROMPT, as before
 #   modular_all  BASE_HEAD + all the skills + BASE_TAIL: the same text as SYSTEM_PROMPT (configuration B)
 #   conditional  BASE_HEAD + the skills of the current stage (select_skills) + BASE_TAIL (configuration C)
-PROMPT_MODES = ("legacy", "modular_all", "conditional")
+#   conditional_procedural  the same selection as conditional, with the skills of skills_procedural/ (configuration D)
+PROMPT_MODES = ("legacy", "modular_all", "conditional", "conditional_procedural")
 STAGES = ("first_round", "refinement")
 
 
@@ -122,17 +126,20 @@ def system_prompt(mode: str, stage: str, has_candidates: bool) -> tuple[str, tup
         names = SKILL_ORDER
     elif mode == "conditional":
         names = select_skills(stage, has_candidates)
+    elif mode == "conditional_procedural":  # the same selection; only the text of the skills changes
+        names = select_skills(stage, has_candidates)
+        return modular_system_prompt(names, PROCEDURAL_SKILLS_DIR).text, names
     else:
         raise ValueError(f"unknown prompt mode {mode!r}; expected one of {PROMPT_MODES}")
     return modular_system_prompt(names).text, names
 
 
-def modular_system_prompt(skill_names: tuple[str, ...] = SKILL_ORDER) -> BuiltPrompt:
+def modular_system_prompt(skill_names: tuple[str, ...] = SKILL_ORDER, skills_dir: Path = SKILLS_DIR) -> BuiltPrompt:
     """BASE_HEAD + the bodies of the skills, in the order given + BASE_TAIL, with nothing in between.
     The skills are read here (not when this module is imported): the legacy mode does not use them."""
     from agents.shared.prompt_builder import build_system_prompt
     from agents.shared.skill_loader import load_skill
-    return build_system_prompt(BASE_HEAD, [load_skill(SKILLS_DIR, name) for name in skill_names], BASE_TAIL)
+    return build_system_prompt(BASE_HEAD, [load_skill(skills_dir, name) for name in skill_names], BASE_TAIL)
 
 
 # Sent by the code (agent.py) only when the LLM has already called find_similar_incidents MAX_FIND_SIMILAR times
