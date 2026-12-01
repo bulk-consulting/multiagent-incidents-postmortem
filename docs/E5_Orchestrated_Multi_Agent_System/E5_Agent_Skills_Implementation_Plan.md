@@ -3,8 +3,9 @@
 **Projeto:** Incident Copilot (sistema multiagente de investigação de incidentes, treinamento de agentes de IA)
 **Data:** 01/12/2026 (revisão 2, depois da revisão arquitetural externa) · **Base analisada:** branch `skills`, igual à
 `main` no commit `1dfe488`
-**Status:** planejamento aprovado como direção de trabalho. Fase 0A concluída em 01/12/2026 (seção 12); as demais
-fases ainda não começaram.
+**Status:** planejamento aprovado como direção de trabalho. Concluídas em 01/12/2026: Fase 0A, Fase 1 e, na Fase
+2, as configurações B e C do Pesquisa, com os experimentos A × C (seção 12). Próxima etapa: configuração D do
+Pesquisa. As demais fases ainda não começaram.
 
 ### Como ler este documento
 
@@ -932,6 +933,28 @@ flowchart LR
 
 ### Fase 2 — Pesquisa (skills para uso de ferramentas)
 
+> **Status (01/12/2026): configurações B e C concluídas; próxima etapa: configuração D.**
+> - **Fase 1** (commit `be41669`): `agents/shared/skill_loader.py` e `prompt_builder.py`, mais as três skills do
+>   Pesquisa. B é idêntica ao legado byte a byte.
+> - **Configuração C** (commit `c13ff4b`):
+>   - `run_agent(..., prompt_mode="legacy" | "modular_all" | "conditional")`, com `legacy` como padrão;
+>   - seleção por `select_skills(stage, has_candidates)`, refeita antes de cada chamada;
+>   - `prompt_mode`, `skills` e `system_prompt_sha256` registrados por chamada;
+>   - `--prompt-mode` nos dois scripts.
+> - **Experimentos A × C:** 3 execuções isoladas e 1 integrada por configuração. Registro em
+>   `agents/orchestration/experiments/results/E5_comparacao_pesquisa_A_C_2026-12-01.md`.
+>   - A seleção seguiu a matriz em todas as chamadas.
+>   - O único efeito atribuível a C é −94 tokens na 1ª chamada.
+>   - Recuperação e seleção ficaram na faixa de A, sem evidência de ganho ou perda de qualidade.
+>   - Os problemas de seleção (DAN-197 r2; DAN-125 no refinamento) e de recuperação (DAN-018, DAN-125) continuam.
+> - **Próxima etapa:** configuração D, que mantém a seleção de C e muda só o conteúdo das skills. As oportunidades
+>   estão na seção 12 da comparação; as diferenças conhecidas de C, em
+>   `results/E5_alteracoes_pesquisa.md`.
+> - **Desvios:**
+>   - os modos se chamam `legacy`/`modular_all`/`conditional`, em vez de `legacy`/`skills`;
+>   - a seleção não usa o índice da chamada (a etapa e os candidatos bastaram);
+>   - não foi criado o `agents/shared/README.md`.
+
 - **Objetivo:** procedimentos por etapa entre chamadas, mantendo as duas garantias.
 - **Dependências:** Fases 0A e 1.
 - **Atividades:**
@@ -1407,20 +1430,21 @@ está o que foi conferido no código.
 - [x] Baseline A: 3 execuções das 36 rodadas + 1 execução Pesquisa → Diagnóstico (métricas funcionais). O grafo completo com o Relatório fica para a integração dos demais agentes.
 - [x] `E5_baseline_pesquisa_2026-12-01.md` com faixas descritivas.
 
-**Fase 1 — Infraestrutura**
-- [ ] Decisões: PyYAML explícito, validação estrita, política de links, sem templating.
-- [ ] `skill_loader.py` + testes de formato.
-- [ ] `test_skill_loader_security.py` (`..`, caminho absoluto, níveis, links simbólicos; pular com aviso onde não houver suporte).
-- [ ] `prompt_builder.py` com `base_head`/`base_tail`/`separator` + teste de reprodução byte a byte.
-- [ ] README de `agents/shared/`.
+**Fase 1 — Infraestrutura** (concluída, commit `be41669`)
+- [x] Decisões: PyYAML explícito, validação estrita, política de links (nenhum link), sem templating.
+- [x] `skill_loader.py` + testes de formato.
+- [x] `test_skill_loader_security.py` (`..`, caminho absoluto, links simbólicos; pular com aviso onde não houver suporte). Não há referências (`references/`) nesta versão.
+- [x] `prompt_builder.py` com `base_head`/`base_tail`/`separator` + teste de reprodução byte a byte.
+- [ ] README de `agents/shared/` — não criado; a documentação está nos docstrings.
 
-**Fase 2 — Pesquisa**
-- [ ] `stage` em `run_agent` + `select_skills(stage, has_candidates, call_index)`.
-- [ ] `prompt_mode` em `run_agent` (padrão `legacy`) e `--prompt-mode` no script.
-- [ ] Skills `incident-search` (passo 1), `incident-selection` (2–4) e `research-refinement` (5).
-- [ ] B idêntico ao `SYSTEM_PROMPT` (teste offline) ou diferenças registradas como B′.
-- [ ] Testes de seleção, incluindo refinamento sem candidatos; mutação das garantias.
-- [ ] C e D com 2–4 execuções; foco no DAN-197; registro de alterações.
+**Fase 2 — Pesquisa** (B e C concluídas; D é a próxima etapa)
+- [x] `stage` em `run_agent` + `select_skills(stage, has_candidates)` (sem índice da chamada).
+- [x] `prompt_mode` em `run_agent` (padrão `legacy`; modos `legacy`/`modular_all`/`conditional`) e `--prompt-mode` nos dois scripts.
+- [x] Skills `incident-search` (passo 1), `incident-selection` (2–4) e `research-refinement` (5).
+- [x] B idêntico ao `SYSTEM_PROMPT` (teste offline).
+- [x] Testes de seleção, incluindo refinamento sem candidatos e busca vazia; mutações.
+- [x] C com 3 execuções isoladas + 1 integrada; comparação em `E5_comparacao_pesquisa_A_C_2026-12-01.md`; alterações em `E5_alteracoes_pesquisa.md`.
+- [ ] D (conteúdo das skills revisado, mantendo a seleção de C), com 2–4 execuções; foco no DAN-197 e na seleção no refinamento.
 
 **Fase 0B — por agente, antes de cada fase**
 - [ ] Combinar com a Mari as mudanças nos arquivos dela.
