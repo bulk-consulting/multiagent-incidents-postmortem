@@ -27,8 +27,13 @@ concorda com o campo `found` dos registros em **54 de 54 rodadas**:
 - 29 rodadas com uma busca só, em que não foi apresentado e o registro diz "não found";
 - 3 rodadas em que não foi apresentado na 1ª busca e foi encontrado numa 2ª.
 
-Isso indica que o índice e os embeddings não mudaram desde as execuções. Mesmo assim, as reproduções continuam
-marcadas como [REP].
+Essa concordância é **evidência de consistência** entre o índice atual e o usado naquelas execuções, para esses
+dois casos e para a lista da 1ª busca. **Não comprova** que todo o índice e todos os embeddings ficaram idênticos.
+Ela cobre só os documentos e as consultas envolvidos, e um efeito pequeno em similaridade poderia não mudar a
+lista. Não existe fingerprint histórico do corpus nem dos embeddings para comparar.
+
+O benchmark do RAG (`E5_RAG_Retrieval_Benchmark.md`) passa a registrar fingerprints determinísticos (md5 do
+conteúdo dos chunks e dos embeddings) para as próximas comparações. As reproduções continuam marcadas como [REP].
 
 Nenhuma chamada ao LLM foi feita. As reproduções usam só o modelo de embeddings local e consultas de leitura.
 
@@ -112,9 +117,11 @@ Outros pontos do fluxo [COD]:
   aprofundado: todo incidente apresentado entra em `seen_ids`.
 - **Busca da descrição repetida no refinamento:** a variável `first` (`tools.py:143-144`) é calculada por
   execução do subgrafo. Num refinamento em que o modelo chama `find_similar_incidents`, a busca pela descrição roda
-  de novo, embora a `refinement_search` já tenha buscado com ela. Os vistos são excluídos, então isso não traz
-  duplicatas; só gasta uma busca. Aparece nos registros do DAN-018 e do DAN-004 (A), do DAN-121 (C) e do DAN-197 (D)
-  [LOG].
+  de novo, embora a `refinement_search` já tenha buscado com ela. Como os vistos são excluídos (incluindo os
+  candidatos da `refinement_search`), essa busca **pode trazer candidatos inéditos**: incidentes que estavam abaixo
+  do 10º lugar na `refinement_search` sobem quando os anteriores saem. **Não é possível classificá-la como
+  desperdício** antes de medir o custo (uma busca e mais texto para o modelo) e o benefício (candidatos novos e
+  relevantes). Aparece nos registros do DAN-018 e do DAN-004 (A), do DAN-121 (C) e do DAN-197 (D) [LOG].
 - **Refinamento** (`agent.py:116-127`): o pedido do Diagnóstico e a descrição, top 10 de cada, juntos, e corte em
   10 candidatos (`N_REFINEMENT_CANDIDATES`, `:48`).
 
@@ -212,6 +219,16 @@ O Relatório recebe todos os trechos cortados em 1.200 caracteres, sem limite gl
 | 900 | o Diagnóstico | **66%** | **37%** |
 | 1.200 | o Relatório | 53% | 23% |
 
+**Estes números são estatísticas do corpus inteiro** (os 2.175 chunks `text`). Eles **não são** a proporção de
+chunks efetivamente cortados entre os trechos recuperados e apresentados nos experimentos. Essa proporção depende
+de quais chunks as consultas trazem, que tendem a ser seções longas como *Root cause* e *Timeline*, e **não foi
+medida** [ND]:
+- os registros não guardam os trechos entregues;
+- uma estimativa por reprodução é o nível 4 do benchmark.
+
+Só há um dado pontual: no DAN-164 (seção 4), os 5 trechos reproduzidos têm de 1.194 a 1.927 caracteres, todos
+acima de 900. É um caso escolhido, não uma estimativa.
+
 O chunk é ranqueado pelo embedding dele **inteiro** (até 450 tokens), mas o consumidor só lê o começo. **A parte
 que fez o chunk ser recuperado pode estar depois do corte** (DAN-211, seção 4).
 
@@ -249,8 +266,12 @@ provavelmente agiu nelas (seção 4, DAN-018).
 
 ### DAN-018: recuperação e seleção
 
-- **[LOG]** Recuperado em 6, 5 e 7 de 9; aprofundado em 5 de 9 nas três configurações. Quando recuperado, aparece
-  em 11º a 15º, ou seja, **sempre entre os extras**, nunca entre os 10 da descrição. No integrado: em A, perguntou
+- **[LOG]** Recuperado em 6, 5 e 7 de 9; aprofundado em 5 de 9 nas três configurações. Quando recuperado, o
+  `found_position` registrado vai de 11 a 15.
+  - Atenção: `found_position` é a posição na **lista acumulada** das buscas da rodada (`new_post_mortems`: a 1ª
+    busca, depois a 2ª), **não** o ranking de uma consulta individual.
+  - Uma posição de 11 a 15 numa rodada com uma busca só significa que o DAN-018 entrou como extra da 1ª busca,
+    nunca entre os 10 da descrição. Na reprodução, a descrição o põe em 38º. No integrado: em A, perguntou
   ao analista; em C, relatório incorreto sem citá-lo; em D, relatório com hipótese `high` citando o DAN-018, mas
   com a causa errada.
 - **[BD]** O resumo (216 caracteres) é preciso: *"A React component bug in the dashboard caused excessive API calls to the Tenant Service…"*.
@@ -331,11 +352,11 @@ provavelmente agiu nelas (seção 4, DAN-018).
 | R1 | **Limite de 5 extras na 1ª busca:** incidentes no top 10 de uma consulta do LLM são cortados antes de chegar ao modelo | [COD] `tools.py:33`, `:152`; [REP] validado em 54/54 rodadas | 13 das 32 ausências do DAN-018 e do DAN-125 na 1ª busca |
 | R2 | **3ª consulta descartada em silêncio** | [COD] `tools.py:124`; [LOG] 56/113 chamadas em A, 31/111 em C | [REP] consultas descartadas que punham o esperado em 3º a 5º (DAN-018) |
 | R3 | **Candidatos apresentados só com título e resumo do catálogo:** sem trechos, sem categoria, sem similaridade; resumos curtos e desiguais | [COD] `prompts.py:184-214`; [BD] mediana de 246 caracteres, 25 com menos de 100 | DAN-197 r2: o candidato certo, sem sintomas, compete com resumos da AWS |
-| R4 | **Corte de trechos em 700, 900 e 1.200 caracteres,** com chunks de mediana 1.276 | [COD] `research/prompts.py:181`, `diagnosis/prompts.py:12`, `reporting/prompts.py:133`; [BD] 66% dos chunks cortados para o Diagnóstico | [REP] DAN-211: a explicação do BoltDB recuperada e cortada |
+| R4 | **Corte de trechos em 700, 900 e 1.200 caracteres,** com chunks de mediana 1.276 | [COD] `research/prompts.py:181`, `diagnosis/prompts.py:12`, `reporting/prompts.py:133`; [BD] 66% dos chunks **do corpus** passam do corte do Diagnóstico (a proporção entre os trechos efetivamente entregues não foi medida) | [REP] DAN-211: a explicação do BoltDB recuperada e cortada |
 | R5 | **Corte global de 30.000 caracteres no Diagnóstico,** que remove os últimos achados | [COD] `diagnosis/prompts.py:13`, `:121-123`; [LOG] 3–4 rodadas por configuração acima de 29 mil | provável no DAN-018 (A, rodada 3), com o esperado em 8º (seção 4) |
 | R6 | **Achados não aprofundados chegam ao Diagnóstico só com o resumo** | [COD] `diagnosis/prompts.py:110-119` | os trechos similares desses achados ficam invisíveis ao Diagnóstico |
 | R7 | **O texto devolvido por `search_inside_incidents` não é lido pelo LLM na mesma rodada** | [COD] `agent.py:307-315` | o corte de 700 no Pesquisa não afeta nenhuma decisão; esse texto custa e não é usado |
-| R8 | **Busca pela descrição repetida no refinamento** quando o modelo chama `find_similar_incidents` | [COD] `tools.py:143-146`; [LOG] DAN-018 e DAN-004 (A), DAN-121 (C), DAN-197 (D) | uma busca a mais, sem duplicatas |
+| R8 | **Busca pela descrição repetida no refinamento** quando o modelo chama `find_similar_incidents` (comportamento comprovado; efeito ainda não medido) | [COD] `tools.py:143-146`; [LOG] DAN-018 e DAN-004 (A), DAN-121 (C), DAN-197 (D) | uma busca a mais, que, por excluir os vistos, pode trazer candidatos inéditos; custo e benefício a medir |
 | R9 | **A representação indexada não tem campos estruturados** (sintomas, gatilho, mecanismo) | [COD] `chunk.py`, `schema.sql` | a comparação depende do resumo livre |
 
 E um problema de entrada, não do RAG: **a variação da Triagem pode tirar o sintoma que distingue o caso** (DAN-197
@@ -380,8 +401,17 @@ r2) [LOG].
 - roda sem LLM nos níveis 1–4;
 - usa os textos e consultas já registrados nos 12 JSONs e o mesmo índice;
 - os resultados são separados por fonte da consulta;
-- **nenhum ajuste específico por caso**. Para validar, usar também as perguntas da E4
-  (`agents/research/experiments/questions_*.json`) como conjunto independente.
+- **nenhum ajuste específico por caso**;
+- **as perguntas da E4 não são um conjunto independente** da E5. Verificação feita em
+  `datasets/danluu-ingestion/evaluation/questions.json`, a suíte da E2 de onde vêm os arquivos
+  `agents/research/experiments/questions_*.json`:
+  - os **12** post-mortems da E5 são o esperado de **50 das 295** perguntas;
+  - nas 20 perguntas "difíceis" da E4, 17 apontam para eles;
+  - o corpus é o mesmo.
+
+  Para uma validação mais próxima de independente, usar só as perguntas cujo esperado **não** é um dos 12 da E5. O
+  benchmark separa os dois grupos (`e4|target_in_e5` e `e4|target_not_in_e5`). Mesmo esse subconjunto compartilha
+  o corpus e a suíte de criação.
 
 | Nível | O que isola | Entradas | Métricas |
 |---|---|---|---|
@@ -402,6 +432,17 @@ Latência: medir o tempo de `buscar` e `buscar_no_post_mortem` por chamada. A bu
 3. **No Diagnóstico:** o hash e o tamanho do prompt, quais achados entraram, quais saíram pelo corte global e
    quantos caracteres de cada trecho foram mostrados.
 4. **No experimento integrado:** gravar o detalhe por chamada do Pesquisa (como na Fase 0A) e as skills ativas.
+5. **Modo experimental opcional de captura de conteúdo** (desligado por padrão, ligado só por um parâmetro explícito
+   do runner, nunca em produção): grava o **texto efetivamente entregue** ao modelo em cada chamada (o prompt de
+   sistema, as mensagens, os resultados das ferramentas e o prompt do Diagnóstico), além dos hashes, tamanhos e IDs
+   dos itens 1–3. Isso permite auditar o contexto real em vez de reproduzi-lo. Cuidados de proteção de dados:
+   - **redação antes de gravar:** chaves e tokens (`nvapi-…`, `sk-…`, `Bearer …`), URLs de banco com credencial e
+     variáveis do `.env`, por expressões regulares testadas; o hash é calculado sobre o texto original, para
+     permitir comparação, e o texto gravado é o redigido;
+   - **onde fica:** fora do git (pasta ignorada ou scratchpad), com retenção definida e apagada ao fim da análise;
+   - **o que contém:** o conteúdo dos post-mortems é público, mas as descrições de incidentes reais de usuários (na
+     API) não devem ser capturadas. O modo vale só para os casos experimentais;
+   - **registro do modo:** cada arquivo diz que a captura estava ligada e qual versão da redação foi usada.
 
 ---
 
