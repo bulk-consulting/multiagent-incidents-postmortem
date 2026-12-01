@@ -49,8 +49,8 @@ Note: in your first search, the system also searches automatically with the orig
 the incident; the results of both searches come together."""
 
 
-# ---------------------------------------------------------------- modular prompt (skills; not used by the agent yet)
-# SYSTEM_PROMPT above is the legacy prompt, the one the agent uses. The same text, cut in three parts: BASE_HEAD,
+# ---------------------------------------------------------------- modular prompt (skills)
+# SYSTEM_PROMPT above is the legacy prompt, the one the agent uses by default. The same text, cut in three parts: BASE_HEAD,
 # the bodies of the skills in skills/ (SKILL_ORDER) and BASE_TAIL. Joined with modular_system_prompt(), they must be
 # identical to SYSTEM_PROMPT, byte for byte (configuration B of the skills plan; tests/test_skills.py checks it).
 # A change in SYSTEM_PROMPT must be made here and in the skills too.
@@ -85,9 +85,51 @@ Note: in your first search, the system also searches automatically with the orig
 the incident; the results of both searches come together."""
 
 
+# How the system prompt is built for each LLM call (the agent passes the mode in run_agent; "legacy" by default):
+#   legacy       SYSTEM_PROMPT, as before
+#   modular_all  BASE_HEAD + all the skills + BASE_TAIL: the same text as SYSTEM_PROMPT (configuration B)
+#   conditional  BASE_HEAD + the skills of the current stage (select_skills) + BASE_TAIL (configuration C)
+PROMPT_MODES = ("legacy", "modular_all", "conditional")
+STAGES = ("first_round", "refinement")
+
+
+def select_skills(stage: str, has_candidates: bool) -> tuple[str, ...]:
+    """The skills for the next LLM call, decided by code from the state of the run (never by the LLM):
+
+        first_round, no incidents to evaluate yet   incident-search
+        first_round, incidents to evaluate           incident-search + incident-selection
+        refinement,  no incidents to evaluate        incident-search + research-refinement
+        refinement,  incidents to evaluate           incident-search + incident-selection + research-refinement
+
+    Always in the order of SKILL_ORDER (the order of the steps in the legacy prompt), each one once."""
+    if stage not in STAGES:
+        raise ValueError(f"unknown stage {stage!r}; expected one of {STAGES}")
+    chosen = {"incident-search"}
+    if has_candidates:
+        chosen.add("incident-selection")
+    if stage == "refinement":
+        chosen.add("research-refinement")
+    return tuple(name for name in SKILL_ORDER if name in chosen)
+
+
+def system_prompt(mode: str, stage: str, has_candidates: bool) -> tuple[str, tuple[str, ...]]:
+    """(the system prompt for the next LLM call, the skills in it). Known difference of "conditional": the steps
+    keep their numbers, so a stage without some skill has gaps (for example 1 and 5 in a refinement without
+    incidents to evaluate); the skills are not rewritten in this configuration."""
+    if mode == "legacy":
+        return SYSTEM_PROMPT, ()
+    if mode == "modular_all":
+        names = SKILL_ORDER
+    elif mode == "conditional":
+        names = select_skills(stage, has_candidates)
+    else:
+        raise ValueError(f"unknown prompt mode {mode!r}; expected one of {PROMPT_MODES}")
+    return modular_system_prompt(names).text, names
+
+
 def modular_system_prompt(skill_names: tuple[str, ...] = SKILL_ORDER) -> BuiltPrompt:
     """BASE_HEAD + the bodies of the skills, in the order given + BASE_TAIL, with nothing in between.
-    The skills are read here (not when this module is imported): the agent's normal run does not use them."""
+    The skills are read here (not when this module is imported): the legacy mode does not use them."""
     from agents.shared.prompt_builder import build_system_prompt
     from agents.shared.skill_loader import load_skill
     return build_system_prompt(BASE_HEAD, [load_skill(SKILLS_DIR, name) for name in skill_names], BASE_TAIL)

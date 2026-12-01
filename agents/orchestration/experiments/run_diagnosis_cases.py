@@ -8,6 +8,7 @@ Usage (from the repository root, database up):
         [--hide-right]   # the right post-mortem is hidden from every search: a new problem, outside the corpus
         [--loop]         # refinement loop: while the Diagnosis asks for refine_search, run the Research agent again
                          # with its request (up to MAX_RESEARCH_ROUNDS), like the graph will do
+        [--prompt-mode legacy|modular_all|conditional]   # the Research agent's system prompt (default legacy)
 Output: agents/orchestration/experiments/results/diagnosis_cases_<date>.json
 """
 from __future__ import annotations
@@ -51,10 +52,13 @@ def main() -> None:
     ap.add_argument("--hide-right", action="store_true",
                     help="hide the right post-mortem from every search (a new problem, outside the corpus)")
     ap.add_argument("--loop", action="store_true", help="refinement loop up to MAX_RESEARCH_ROUNDS")
+    ap.add_argument("--prompt-mode", choices=research.prompts.PROMPT_MODES, default="legacy",
+                    help="how the Research agent's system prompt is built (default: legacy, the prompt of the baseline)")
     ap.add_argument("--live-triage", action="store_true",
                     help="run the current Triage agent on the conversation (triggers list) instead of the saved output")
     a = ap.parse_args()
     tag = ("_hidden" if a.hide_right else "") + ("_loop" if a.loop else "") + ("_livetriage" if a.live_triage else "")
+    tag += f"_{a.prompt_mode}" if a.prompt_mode != "legacy" else ""  # the default keeps the old file names
     out = HERE / "results" / f"diagnosis_cases_{datetime.now():%Y-%m-%d_%H%M}{tag}.json"
     results = []
     for case_id in a.cases.split(","):
@@ -66,14 +70,16 @@ def main() -> None:
             triage = {"affected_service": live.affected_service, "triggers": list(live.triggers),
                       "symptoms": list(live.symptoms), "category": live.category}
         tools.HIDDEN_IDS = {case_id} if a.hide_right else set()
-        row = {"case": case_id, "round": a.round, "hidden": sorted(tools.HIDDEN_IDS), "description": description,
+        row = {"case": case_id, "round": a.round, "prompt_mode": a.prompt_mode, "hidden": sorted(tools.HIDDEN_IDS),
+               "description": description,
                "triage": triage,
                "real_root_cause": load_case(case_id, rewrite=True)["discovered_later"]["root_cause"]}
         state, request, rounds = None, "", []
         try:
             max_rounds = MAX_RESEARCH_ROUNDS if a.loop else 1
             for rnd in range(1, max_rounds + 1):
-                state = research.run_agent(description, triage["symptoms"], request=request, previous=state)
+                state = research.run_agent(description, triage["symptoms"], request=request, previous=state,
+                                           prompt_mode=a.prompt_mode)
                 findings = state["findings"]
                 result, messages = diagnosis.run_agent(description, triage, findings, rnd, MAX_RESEARCH_ROUNDS,
                                                        [request] if request else [])

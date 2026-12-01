@@ -26,6 +26,7 @@ refinement loop belongs to the routing of the main graph (agents/orchestration/g
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import operator
 import time
@@ -73,6 +74,8 @@ class ResearchState(TypedDict, total=False):
     previous_findings: list[dict]                     # refinement: the findings of the earlier rounds
     seen_ids: list[str]                               # incidents already seen: left out of every search
     refinement_candidates: list[dict]                 # refinement: incidents found by refinement_search
+    prompt_mode: str                                  # how the system prompt is built (prompts.PROMPT_MODES)
+    stage: str                                        # "first_round" or "refinement", set by run_agent
     # produced by the agent
     messages: Annotated[list[AnyMessage], add_messages]
     findings: list[dict]                              # the output for the Diagnosis agent
@@ -150,8 +153,15 @@ def agent(state: ResearchState) -> dict:
     searches, deepened = _tool_calls_so_far(state.get("messages", []))
     if searches >= MAX_FIND_SIMILAR and not deepened:  # first guard: tell the LLM to deepen now
         new.append(HumanMessage(prompts.DEEPEN_NOW.format(n=searches)))
-    history = [SystemMessage(prompts.SYSTEM_PROMPT)] + list(state.get("messages", [])) + new
+    # The system prompt is chosen again before every call: in the conditional mode the skills follow the state
+    # (prompts.system_prompt). The default mode, legacy, always gives prompts.SYSTEM_PROMPT.
+    mode = state.get("prompt_mode", "legacy")
+    system_text, skills = prompts.system_prompt(mode, state.get("stage", "first_round"), _has_candidates(state))
+    history = [SystemMessage(system_text)] + list(state.get("messages", [])) + new
     msg, infos, notices = _call_with_retry(history)
+    for info in infos:  # added to the log of each call (the second try uses the same system prompt)
+        info.update({"prompt_mode": mode, "skills": list(skills),
+                     "system_prompt_sha256": hashlib.sha256(system_text.encode("utf-8")).hexdigest()})
     return {"messages": new + notices + [msg], "llm_calls": infos,
             "timings": {f"agent_{len(state.get('llm_calls', [])) + 1}": round(sum(i["seconds"] for i in infos), 1)}}
 
@@ -163,6 +173,15 @@ def _first_message(state: ResearchState) -> HumanMessage:
     # first round: no incidents yet; the LLM searches
     return HumanMessage(prompts.first_message(state["description"], state.get("symptoms", []),
                                               state.get("search_request", "")))
+
+
+def _has_candidates(state: ResearchState) -> bool:
+    """True if this run already has incidents for the LLM to evaluate: the candidates of refinement_search, or at
+    least one incident returned by find_similar_incidents. An empty or failed search does not count."""
+    if state.get("refinement_candidates"):
+        return True
+    return any(isinstance(msg, ToolMessage) and msg.name == "find_similar_incidents" and msg.status != "error"
+               and (msg.artifact or {}).get("post_mortems") for msg in state.get("messages", []))
 
 
 def _tool_calls_so_far(messages: list) -> tuple[int, int]:
@@ -426,10 +445,18 @@ def build_graph(first_retry_wait: float = 15.0):
 
 
 def run_agent(description: str, symptoms: list[str] | None = None, request: str = "",
-              previous: dict | None = None) -> dict:
+              previous: dict | None = None, prompt_mode: str = "legacy") -> dict:
     """Runs the agent once and returns its final state (the output is in state["findings"]).
-    previous: the final state of the earlier round (refinement), with its findings and seen_ids."""
-    entry: dict = {"description": description, "symptoms": symptoms or [], "search_request": request}
+    previous: the final state of the earlier round (refinement), with its findings and seen_ids.
+    prompt_mode: how the system prompt is built (prompts.PROMPT_MODES). It goes in the state of this run only, so
+    runs with different modes can go in parallel."""
+    if prompt_mode not in prompts.PROMPT_MODES:
+        raise ValueError(f"unknown prompt mode {prompt_mode!r}; expected one of {prompts.PROMPT_MODES}")
+    entry: dict = {"description": description, "symptoms": symptoms or [], "search_request": request,
+                   "prompt_mode": prompt_mode,
+                   # the real stage of the investigation: a run with the earlier round's state is a refinement
+                   # (even when that round found nothing, or refinement_search finds no new incident)
+                   "stage": "refinement" if previous is not None else "first_round"}
     if previous:
         seen = set(previous.get("seen_ids", [])) | {finding["post_mortem_id"] for finding in previous["findings"]}
         entry.update({"previous_findings": previous["findings"], "seen_ids": sorted(seen)})

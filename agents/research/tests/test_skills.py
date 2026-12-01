@@ -35,9 +35,9 @@ print("\nThe legacy prompt is unchanged")
 legacy = prompts.SYSTEM_PROMPT
 checker.check(f"SYSTEM_PROMPT: {LEGACY_CHARS} characters and the hash of the baseline",
               len(legacy) == LEGACY_CHARS and hashlib.sha256(legacy.encode("utf-8")).hexdigest() == LEGACY_SHA256)
-checker.check("the agent still sends SYSTEM_PROMPT (not the modular prompt)",
-              "SystemMessage(prompts.SYSTEM_PROMPT)" in inspect.getsource(agent.agent)
-              and "modular_system_prompt" not in inspect.getsource(agent))
+checker.check("the agent's default prompt mode is legacy (SYSTEM_PROMPT)",
+              inspect.signature(agent.run_agent).parameters["prompt_mode"].default == "legacy"
+              and prompts.system_prompt("legacy", "first_round", False) == (legacy, ()))
 
 print("\nConfiguration B: modular prompt identical to the legacy one")
 built = prompts.modular_system_prompt()

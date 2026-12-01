@@ -11,6 +11,7 @@ Each input is run once per Triage round (3 rounds), with that round's Triage sym
 
 Usage (from the repository root, database up):
     multiagent_env/bin/python -I agents/orchestration/experiments/run_research_scenarios.py [--parallel 3]
+        [--prompt-mode legacy|modular_all|conditional]   # default legacy (the skills plan, phase 2)
 Output: agents/orchestration/experiments/results/research_scenarios_<date>.json
 (per round: the old fields, plus llm_call_details, one item per LLM call, and usage_total; None = not sent by the
 provider)
@@ -51,18 +52,19 @@ def jobs_from_triage():
     return sorted(jobs, key=lambda j: (j["round"], j["case"], j["input"]))
 
 
-def run_one(job):
+def run_one(job, prompt_mode="legacy"):
     start = time.time()
     try:
-        state = agent.run_agent(job["text"], job["symptoms"])
+        state = agent.run_agent(job["text"], job["symptoms"], prompt_mode=prompt_mode)
     except Exception as e:  # record it and go on
-        return {**job, "error": f"{type(e).__name__}: {str(e)[:300]}", "seconds": round(time.time() - start)}
+        return {**job, "prompt_mode": prompt_mode, "error": f"{type(e).__name__}: {str(e)[:300]}",
+                "seconds": round(time.time() - start)}
     case = job["case"]
     findings = [r["post_mortem_id"] for r in state["findings"]]
     deepened = [d["id"] for d in state["plan"]["deepen"]]
     found = [r["post_mortem_id"] for r in state.get("new_post_mortems", [])]
     exp = next((r for r in state["findings"] if r["post_mortem_id"] == case), None)
-    return {**job,
+    return {**job, "prompt_mode": prompt_mode,
             "found": case in found, "found_position": found.index(case) + 1 if case in found else 0,
             "deepened": case in deepened, "findings_position": findings.index(case) + 1 if case in findings else 0,
             "deepened_ids": deepened, "queries": state["plan"]["new_queries"],
@@ -78,7 +80,9 @@ def run_one(job):
 
 # The fields of agent._call_llm saved for each call. A field missing from the agent's log is saved as None (unknown).
 CALL_FIELDS = ("seconds", "model_seconds", "usage", "finish_reason", "system_prompt_chars", "messages_chars",
-               "tool_calls", "invalid", "fields_filled")
+               "tool_calls", "invalid", "fields_filled",
+               # 2026-12-01 (phase 2): how the system prompt of the call was built
+               "prompt_mode", "skills", "system_prompt_sha256")
 
 
 def call_details(state: dict) -> list[dict]:
@@ -102,16 +106,20 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--parallel", type=int, default=3)
     ap.add_argument("--inputs", default="concat,search,complete", help="e.g. concat")
+    ap.add_argument("--prompt-mode", choices=agent.prompts.PROMPT_MODES, default="legacy",
+                    help="how the Research agent's system prompt is built (default: legacy, the prompt of the baseline)")
     a = ap.parse_args()
     tools.busca.vetorizar("warm-up")
     agent.llm_with_tools()
     jobs = [j for j in jobs_from_triage() if j["input"] in a.inputs.split(",")]
     suffix = "_hybrid_rewrite"  # "hybrid": the name of the agent's mode in the older result files
+    if a.prompt_mode != "legacy":  # the default keeps the old file names
+        suffix += f"_{a.prompt_mode}"
     out = HERE / "results" / f"research_scenarios_{datetime.now():%Y-%m-%d_%H%M}{suffix}.json"
     done, lock, start = [], threading.Lock(), time.time()
 
     def one(job):
-        r = run_one(job)
+        r = run_one(job, a.prompt_mode)
         with lock:
             done.append(r)
             out.write_text(json.dumps(done, ensure_ascii=False, indent=1))
