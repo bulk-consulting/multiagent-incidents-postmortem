@@ -4,6 +4,7 @@ SYSTEM_PROMPT   who the agent is, how to write, and the exact shape of the answe
 build_user_message(state)   turns the shared state (description, triage, findings, diagnosis) into text
 """
 import json
+from pathlib import Path
 
 from agents.reporting.related import analyst_language
 from agents.reporting.validation import _as_dict
@@ -128,6 +129,44 @@ Answer with ONLY a JSON object, with no text before or after it. Fields:
 This is only an example of the shape. The incident, the id and the link in it are invented. Do not
 copy them. Use only the incidents and links you receive.
 """ + EXAMPLE_ANSWER
+
+# ---------------------------------------------------------------- modular prompt (skills)
+# SYSTEM_PROMPT above is the legacy prompt. The same text, cut in four parts: BASE_HEAD, the bodies of the two skills in skills/
+# (step 1 "diagnostic-report" and step 2 "inconclusive-report" of "How to write") and BASE_TAIL (steps 3-6, the fields and the
+# example). The head and the tail are cut from SYSTEM_PROMPT itself, so they cannot differ from it; tests/test_skills.py checks
+# that the skill files are equal to the cuts of SYSTEM_PROMPT. The two skills are always loaded, in this order: the prompt
+# has the rules of both kinds even though code decides the kind of each report (validation.expected_kind), so a prompt with only
+# one of them would not be the original text. The checks of the report (validation.py) stay in code.
+
+SKILLS_DIR = Path(__file__).resolve().parent / "skills"
+SKILL_ORDER = ("diagnostic-report", "inconclusive-report")  # steps 1 | 2 of "How to write"
+PROMPT_MODES = ("legacy", "modular_all")
+# The mode of production (the agent and the main graph): modular_all, the same text as the legacy prompt, byte for byte.
+# The experiment runners that need the historical baseline pass "legacy" explicitly.
+DEFAULT_PROMPT_MODE = "modular_all"
+
+BASE_HEAD = SYSTEM_PROMPT[:SYSTEM_PROMPT.index('1. KIND "diagnosis"')]
+BASE_TAIL = SYSTEM_PROMPT[SYSTEM_PROMPT.index("3. Be honest"):]
+
+
+def modular_system_prompt():
+    """BASE_HEAD + the bodies of the skills, in SKILL_ORDER + BASE_TAIL, with nothing in between: identical to SYSTEM_PROMPT.
+    The skills are read here (not when this module is imported): the legacy mode does not use them."""
+    from agents.shared.prompt_builder import build_system_prompt
+    from agents.shared.skill_loader import load_skill
+    return build_system_prompt(BASE_HEAD, [load_skill(SKILLS_DIR, name) for name in SKILL_ORDER], BASE_TAIL)
+
+
+def system_prompt(mode=DEFAULT_PROMPT_MODE):
+    """(the system prompt, the names of the skills in it) for a prompt mode: "legacy" (SYSTEM_PROMPT, no skill) or "modular_all"
+    (the modular prompt with both skills, the same text)."""
+    if mode == "legacy":
+        return SYSTEM_PROMPT, ()
+    if mode == "modular_all":
+        built = modular_system_prompt()
+        return built.text, tuple(name for name, _ in built.skills)
+    raise ValueError(f"unknown prompt mode {mode!r}; expected one of {PROMPT_MODES}")
+
 
 # How much of each passage the model reads. The passages in the findings can be long.
 MAX_PASSAGE_CHARS = 1200

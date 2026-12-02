@@ -4,8 +4,8 @@
 **Data:** 01/12/2026 (revisão 2, depois da revisão arquitetural externa) · **Base analisada:** branch `skills`, igual à
 `main` no commit `1dfe488`
 **Status:** planejamento aprovado como direção de trabalho. **A investigação do RAG está encerrada (02/12/2026) e
-D é o baseline de desenvolvimento. A implementação das Agent Skills do Pesquisa e do Diagnóstico está ENCERRADA (02/12/2026; ver a
-seção 23):** a avaliação experimental não encontrou ganho de qualidade (Pesquisa: `conditional` e `conditional_procedural` sem
+D é o baseline de desenvolvimento. A implementação das Agent Skills dos quatro agentes está CONCLUÍDA E VALIDADA (02/12/2026; ver as
+seções 23 e 23.5; 7 skills de produção: Pesquisa 3, Diagnóstico 1, Triagem 1, Relatório 2).** Até o Diagnóstico: a avaliação experimental não encontrou ganho de qualidade (Pesquisa: `conditional` e `conditional_procedural` sem
 adoção; Diagnóstico: `procedural` sem evidência do ganho necessário, 0 de 10 rodadas), e, por uma decisão **arquitetural**
 separada, os modos modulares equivalentes ao legado passaram a ser o padrão de produção (Pesquisa `modular_all`, Diagnóstico
 `skill`); `legacy` e os modos procedurais ficam para reproduzir os experimentos. As integrações da DeepInfra (etapas 1 e 2) estão
@@ -1790,3 +1790,76 @@ intermediários, o `.env` e o banco.
   de resposta; só hashes e contagens), `results/diagnosis_skills_blind_summary.json` (SHA-256 `c040960c…`).
 - Documentação: `E5_Diagnosis_Skills_Evaluation_Protocol.md` (novo), `E5_Research_Skills_Evaluation_Results.md`, este plano,
   `agents/{diagnosis,research,orchestration}/README.md`.
+
+### 23.4 Triagem e Relatório (02/12/2026): implementação concluída e validada [D]
+
+Modularização equivalente dos dois agentes da Mari, sem mudança de comportamento, com a mesma arquitetura do Pesquisa e do Diagnóstico.
+Validada em 02/12/2026 (seção 23.5).
+
+| | Triagem | Relatório |
+|---|---|---|
+| Skills | `incident-triage` (passos 1–3: decidir se há informação, chamar `list_investigations`, comparar) | `diagnostic-report` (passo 1) e `inconclusive-report` (passo 2), sempre as duas, na ordem original |
+| Fica no prompt base | o passo 4 (formato e exemplo) e as regras dos campos (com `CATEGORIES`) | o papel, os passos 3–6 (honestidade, idioma, estrutura do `message`, dados da web), o contrato JSON e o exemplo |
+| Fica no Python | `schema.py`, `validation.py` (`check_tool_was_used`, `check_related_incident`), `tools.py`, `MAX_TURNS` | `validate_report`, `expected_kind`, `analyst_language`, `FIXED_WORDS`, `fallback_report`, `schema.py`, `MAX_ATTEMPTS` |
+| Modo padrão | `skill` | `modular_all` |
+| Prompt original (referência anterior à alteração) | 3.448 caracteres, SHA-256 `ff1994b06006fd029d7fa4bef4750e44dbe1531b68a5d32de9c7a2433bb3163b` | 6.865 caracteres, SHA-256 `4ed84ac7f7c723f6b2b5264c0c740d51fb98a2cae7f44648f2ca35c620de1e99` |
+
+- **Sem carregamento condicional:** o Relatório decide o tipo em código, mas o prompt original leva as regras dos dois tipos e o exemplo
+  é só de diagnóstico; para ser idêntico, as duas skills vão sempre juntas. Selecionar por tipo geraria outro prompt (um experimento, fora
+  do escopo).
+- **Compatibilidade com os runners de experimento:** `run_triage_scenarios.py` e `run_triage_v2.py` (e, ao importarem, `run_diagnosis_cases.py`
+  e `run_triage_trigger_check.py`) **substituem** `triage_agent.SYSTEM_PROMPT`. O modo `legacy` do agente lê esse nome do módulo
+  `agent.py`, de modo que a substituição continua valendo; todos esses runners passam `prompt_mode="legacy"`, assim como `run_triage.py` e a
+  Triagem ao vivo do `run_diagnosis_cases`. `capture_walkthrough.py` e `run_trigger_policy.py` rodam o fluxo de produção e usam os padrões.
+- **Sem telemetria nova:** o uso efetivo dos modos é provado por teste offline (`system_prompt` espionado), como no Pesquisa e no
+  Diagnóstico.
+- **Testes novos/estendidos:** `agents/triage/tests/test_skills.py`, `agents/reporting/tests/test_skills.py` e
+  `agents/orchestration/tests/test_production_prompt_modes.py` (agora cobre os quatro agentes, os fluxos de perguntas, de ferramenta,
+  diagnóstico e inconclusivo, e o monkeypatch do runner histórico).
+- **Não mudaram:** `graph.py`, regras, schemas, ferramentas, validações, parâmetros de inferência e `skill_loader.py`/`prompt_builder.py`.
+- **Antes de versionar:** avisar a Mari, porque `agent.py` e `prompts.py` do Triage e do Reporting são dela.
+
+### 23.5 Conclusão e validação das skills dos quatro agentes (02/12/2026) [V]
+
+**Encerrada** a implementação das Agent Skills. Skills de produção: **7** (Pesquisa: `incident-search`, `incident-selection`,
+`research-refinement`; Diagnóstico: `causal-diagnosis`; Triagem: `incident-triage`; Relatório: `diagnostic-report`,
+`inconclusive-report`). Modos de produção: Pesquisa `modular_all`, Diagnóstico `skill`, Triagem `skill`, Relatório `modular_all`.
+
+**Dois tipos de validação, com papéis diferentes:**
+
+| | Comprova | Não comprova |
+|---|---|---|
+| **Offline** (sem LLM, com modelos falsos e `system_prompt` espionado) | que cada agente **usa de fato** o modo modular (os nós do grafo constroem o prompt em `modular_all`/`skill`); que o prompt modular é **idêntico, byte a byte,** ao original (hash de referência); que `legacy` e os modos modulares mandam as mesmas mensagens e dão os mesmos resultados; que o monkeypatch dos runners históricos continua valendo | o comportamento do modelo real |
+| **Real, NVIDIA NIM** (`VAL-SKILLS-1` e `VAL-SKILLS-2`, grafo completo) | que o **pipeline funciona** de ponta a ponta com os prompts montados pelas skills | o uso das skills (o trace do grafo não registra o modo, e o texto é idêntico) nem a qualidade (um caso, sem repetição, sem comparação com `legacy`) |
+
+- **Offline:** `test_skills` do Triage 25/25, do Reporting 23/23, `test_production_prompt_modes` 17/17 (cobre os quatro agentes) e a regressão
+  completa em **52/52 suítes**. (Antes: Pesquisa e Diagnóstico 50/50 e 7/7.)
+- **Real (`VAL-SKILLS-2`):** Triagem 26,5 s (informação suficiente); Pesquisa 19,0 s (8 incidentes; DAN-104 e DAN-219 aprofundados); Diagnóstico
+  8,7 s (`report`, `evidence_sufficient=True`, DAN-104 como hipótese principal, confiança alta); Relatório 10,6 s (diagnóstico, duas causas,
+  1ª tentativa); **64,8 s** no total, sem erros visíveis. Segunda execução real depois da `VAL-SKILLS-1` (54,1 s; seção 23.1), que
+  validou só os dois primeiros agentes com skills.
+
+**O que se preserva:**
+- **Prompts:** os quatro prompts de produção são **equivalentes aos originais, byte a byte** (referências: Pesquisa `2f098a6b…`, 1.968
+  caracteres; Diagnóstico `430f7e35…`, 5.005; Triagem `ff1994b0…`, 3.448; Relatório `4ed84ac7…`, 6.865). `legacy` segue disponível em todos.
+- **Regras e ferramentas:** `rules.py`, `validation.py`, schemas, `tools.py` (`list_investigations`), `graph.py`, parâmetros de inferência,
+  laços de tentativa, `fallback_report` e a decisão do tipo de relatório em código **não foram alterados**.
+- **Sem otimização experimental do Triage e do Reporting:** as duas skills são só modularização equivalente. Nenhuma variante procedural,
+  nenhum carregamento condicional e nenhum experimento foram feitos para esses agentes. A avaliação experimental existe só para o Pesquisa
+  (`conditional`, `conditional_procedural`) e o Diagnóstico (`procedural`), e nenhuma variante foi adotada (seções anteriores).
+
+**Estado:** a implementação das Agent Skills está encerrada. **Próximas prioridades:** alinhamento com a Mari (os arquivos do Triage e do
+Reporting são dela), avaliação LLM-as-a-Judge e estudo do código central.
+
+### 23.6 Arquivos a versionar da etapa Triagem e Relatório
+
+As etapas anteriores (Pesquisa, Diagnóstico e a avaliação) estão no commit `200c89b`. Falta versionar (18 itens); **não entram** os 4
+`results/research_scenarios_*_hybrid_rewrite.json` intermediários, `context_traces/` nem material cego bruto:
+
+- Código de produção: `agents/triage/{prompts,agent}.py`, `agents/reporting/{prompts,agent}.py`.
+- Skills (novas): `agents/triage/skills/incident-triage/SKILL.md`, `agents/reporting/skills/diagnostic-report/SKILL.md`,
+  `agents/reporting/skills/inconclusive-report/SKILL.md`.
+- Runners históricos (`prompt_mode="legacy"` explícito): `agents/orchestration/experiments/{run_triage_scenarios,run_triage_v2,run_triage,run_triage_trigger_check,run_diagnosis_cases}.py`.
+- Testes: `agents/triage/tests/test_skills.py` e `agents/reporting/tests/test_skills.py` (novos); `agents/orchestration/tests/test_production_prompt_modes.py` (estendido).
+- Documentação: `agents/{triage,reporting,orchestration}/README.md` e este plano.
+- Memória do projeto (`~/.claude/...`) fica fora do repositório. Avisar a Mari antes de versionar `agent.py` e `prompts.py` dela.

@@ -13,7 +13,7 @@ Run (from the repository root):
     .venv/Scripts/python.exe -m agents.reporting.tests.test_agent_loop
 """
 from agents.reporting.llm import chat
-from agents.reporting.prompts import SYSTEM_PROMPT, build_user_message
+from agents.reporting.prompts import DEFAULT_PROMPT_MODE, SYSTEM_PROMPT, build_user_message, system_prompt
 from agents.reporting.schema import Report, parse_report_answer
 from agents.reporting.validation import _as_dict, validate_report
 
@@ -51,13 +51,16 @@ def fallback_report(state, problems):
     )
 
 
-def run_reporting_agent(state):
+def run_reporting_agent(state, prompt_mode=DEFAULT_PROMPT_MODE):
     """Write the report for one investigation.
 
     `state` is the shared state: incident_id, description, triage_result, findings, diagnosis.
     Returns (report, messages_history, attempts, problems). `problems` is empty when the model's report was valid,
     and lists what was still wrong when the code had to build the fallback report.
+    prompt_mode: "modular_all" (default, production: the prompt built with the two report skills, identical to the legacy one) or
+    "legacy" (the SYSTEM_PROMPT, the historical baseline; the experiment runners that need it pass it explicitly).
     """
+    system_text = SYSTEM_PROMPT if prompt_mode == "legacy" else system_prompt(prompt_mode)[0]
     findings = state.get("findings") or []
     diagnosis = state.get("diagnosis")
     if diagnosis is None:  # an agent before failed: nothing to present, no model call
@@ -66,7 +69,7 @@ def run_reporting_agent(state):
 
     # The messages history: this is the agent's memory during one run.
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_text},
         {"role": "user", "content": build_user_message(state)},
     ]
 

@@ -72,7 +72,7 @@ def main() -> None:
                "expected": sorted(set(q.get("esperado", [])) | set(q.get("aceitos", []))),
                "initial_search_position": q.get("posicao_busca_inicial")}
         try:
-            result = triage_agent.run_agent(q["pergunta"])
+            result = triage_agent.run_agent(q["pergunta"], prompt_mode="legacy")  # the baselines stay legacy
             row.update({"next_step": next_step(result), "triage_result": result.model_dump()})
         except Exception as e:  # record it and go on
             row["error"] = f"{type(e).__name__}: {str(e)[:300]}"
