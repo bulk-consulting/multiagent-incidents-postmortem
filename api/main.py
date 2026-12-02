@@ -23,7 +23,7 @@ for noisy in ("httpx", "httpx2", "huggingface_hub", "sentence_transformers"):
 
 app = FastAPI(
     title="Incident Copilot API",
-    description="Recebe a descrição de um incidente e devolve o relatório dos agentes.",
+    description="Receives the description of an incident and returns the report of the agents.",
     version="0.1.0",
 )
 
@@ -32,13 +32,13 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_methods=["GET", "POST", "DELETE"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["*"],
 )
 
 app.include_router(incidents.router, prefix="/api/v1")
 
 
-@app.get("/api/v1/health", tags=["health"], summary="Verifica se a API está no ar")
+@app.get("/api/v1/health", tags=["health"], summary="Checks that the API is running")
 def health() -> dict:
     return {"status": "ok"}

@@ -1,29 +1,15 @@
 """Input and output of the /incidents endpoints, checked with Pydantic (invalid input → 422)."""
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from agents.reporting.schema import Report
 
 
-class ChatMessage(BaseModel):
-    """One earlier message of the conversation, as the frontend shows it."""
+class MessageRequest(BaseModel):
+    """One message of the user. Which incident it belongs to is in the address (URL), not here."""
 
-    role: Literal["user", "assistant"]
-    content: str = Field(min_length=1, max_length=20_000)
-
-
-class IncidentRequest(BaseModel):
-    """What the analyst sends: the new message and which conversation it belongs to.
-
-    First message of a conversation: send only "message". The API creates the incident and returns its incident_id.
-    Next messages: send "message" and that "incident_id". The API already has the conversation saved.
-    (A frontend that keeps the conversation itself can send "history" instead.)
-    """
-
-    message: str = Field(min_length=1, max_length=5_000, examples=["O banco de dados parou de replicar e perdemos dados."])
-    incident_id: Optional[str] = Field(default=None, max_length=50, examples=["INC-1a2b3c4d"])
-    history: list[ChatMessage] = Field(default_factory=list, max_length=50)
+    message: str = Field(min_length=1, max_length=5_000, examples=["The database stopped replicating and we lost data."])
 
 
 class IncidentResponse(BaseModel):
@@ -32,6 +18,14 @@ class IncidentResponse(BaseModel):
     incident_id: str
     seconds: float
     report: Report
+
+
+class RenameRequest(BaseModel):
+    """The new title of an incident. Spaces at the start and the end are removed; it cannot be empty."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    title: str = Field(min_length=1, max_length=100, examples=["Database replication is lagging"])
 
 
 class StoredMessage(BaseModel):
@@ -48,15 +42,13 @@ class IncidentSummary(BaseModel):
 
     incident_id: str
     title: str
-    updated_at: str
-    kind: Optional[str] = None  # the kind of the last report: diagnosis, inconclusive, questions...
-
-
-class IncidentDetail(BaseModel):
-    """A saved incident with its whole conversation."""
-
-    incident_id: str
-    title: str
+    status: str  # the kind of the last answer: diagnosis, inconclusive, questions or related_incident
+    affected_service: Optional[str] = None  # found by the Triage agent, when it could tell
     created_at: str
     updated_at: str
+
+
+class IncidentDetail(IncidentSummary):
+    """A saved incident with its whole conversation."""
+
     messages: list[StoredMessage]
