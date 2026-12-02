@@ -5,8 +5,12 @@
 `main` no commit `1dfe488`
 **Status:** planejamento aprovado como direção de trabalho. Concluídas em 01/12/2026: Fase 0A, Fase 1 e Fase 2 do
 Pesquisa (configurações B, C e D, com os experimentos A × C × D; seção 12). A etapa experimental de prompts do
-Pesquisa foi encerrada sem adotar D como padrão. Próxima etapa: o benchmark isolado do RAG proposto em
-`E5_RAG_Diagnostic_Audit.md`, antes de novas variações de prompt. As demais fases ainda não começaram.
+Pesquisa foi encerrada sem adotar D como padrão. O benchmark isolado do RAG (níveis 1 e 2) foi executado em
+01/12 (`E5_RAG_Retrieval_Benchmark_Results_2026-12-01.md`): a consolidação atual perde 13 de 305 recuperados, e
+`10 + 10` é a candidata prioritária para um experimento futuro (não aprovada para produção). Próxima etapa: a
+instrumentação do contexto entregue aos agentes (`E5_RAG_Context_Instrumentation_Plan.md`), implementada e testada
+offline; o smoke test real aguarda a revisão externa.
+As demais fases ainda não começaram.
 
 ### Como ler este documento
 
@@ -21,8 +25,11 @@ Cada afirmação importante vem marcada com o tipo de evidência:
 | **[D]** | Decisão que precisa da aprovação da equipe (André, Mari e, quando couber, o supervisor). |
 
 Tamanhos em caracteres foram medidos importando os módulos, sem chamar o LLM. Tokens aparecem só como
-**estimativa** (cerca de 4 caracteres por token em inglês). O tokenizer do Nemotron não foi medido, e nenhum
-resultado salvo registra tokens (seção 11).
+**estimativa** (cerca de 4 caracteres por token em inglês). O tokenizer do Nemotron não foi medido. Quando este
+plano foi escrito, nenhum resultado salvo registrava tokens (seção 11). **Atualização:** desde a Fase 0A
+(01/12/2026), os resultados do **Pesquisa** registram os tokens devolvidos pelo provedor por chamada
+(`llm_call_details`, `usage_total`). Os agentes que usam o cliente HTTP (Triagem, Diagnóstico, Relatório)
+continuam sem tokens, até o callback de métricas da Fase 0B.
 
 ### O que mudou na revisão 2
 
@@ -300,8 +307,10 @@ Inconsistências encontradas **[F]**:
 
 Os scripts de experimento salvam acertos, posições, lembretes, aprofundamentos automáticos, número de chamadas e
 segundos. Por exemplo, `run_research_scenarios.py` guarda `llm_calls` como **contagem**, não o detalhe.
-**Nenhum JSON em `agents/orchestration/experiments/results/` contém tokens** **[F]**, conferido procurando
-`usage`, `prompt_tokens`, `input_tokens` e `total_tokens`.
+**Nenhum JSON em `agents/orchestration/experiments/results/` continha tokens** quando este plano foi escrito **[F]**,
+conferido procurando `usage`, `prompt_tokens`, `input_tokens` e `total_tokens`. **Atualização:** os resultados do
+Pesquisa gerados a partir da Fase 0A registram tokens (`research_scenarios_2026-12-01_*`). Os do Diagnóstico ainda
+não, porque o `call_llm_model` descarta o `usage` da resposta HTTP.
 
 O `run_research_scenarios.py` roda os casos em paralelo com `ThreadPoolExecutor` **[F]**. Isso importa para o
 mecanismo de captura de métricas (seção 11.2).
@@ -1455,7 +1464,7 @@ está o que foi conferido no código.
 - [x] `prompt_builder.py` com `base_head`/`base_tail`/`separator` + teste de reprodução byte a byte.
 - [ ] README de `agents/shared/` — não criado; a documentação está nos docstrings.
 
-**Fase 2 — Pesquisa** (B e C concluídas; D é a próxima etapa)
+**Fase 2 — Pesquisa** (B, C e D concluídas; experimentos A × C × D encerrados)
 - [x] `stage` em `run_agent` + `select_skills(stage, has_candidates)` (sem índice da chamada).
 - [x] `prompt_mode` em `run_agent` (padrão `legacy`; modos `legacy`/`modular_all`/`conditional`) e `--prompt-mode` nos dois scripts.
 - [x] Skills `incident-search` (passo 1), `incident-selection` (2–4) e `research-refinement` (5).
@@ -1463,7 +1472,11 @@ está o que foi conferido no código.
 - [x] Testes de seleção, incluindo refinamento sem candidatos e busca vazia; mutações.
 - [x] C com 3 execuções isoladas + 1 integrada; comparação em `E5_comparacao_pesquisa_A_C_2026-12-01.md`; alterações em `E5_alteracoes_pesquisa.md`.
 - [x] D (conteúdo das skills revisado, mantendo a seleção de C): 3 execuções isoladas + 1 integrada; comparação em `E5_comparacao_pesquisa_A_C_D_2026-12-01.md`. Não adotada como padrão.
-- [ ] Benchmark isolado do RAG e instrumentação mínima do contexto (`E5_RAG_Diagnostic_Audit.md`, seções 8 e 9) antes de novas variações de prompt.
+- [x] Benchmark isolado do RAG, níveis 1 e 2 (`E5_RAG_Retrieval_Benchmark.md`; resultados em `E5_RAG_Retrieval_Benchmark_Results_2026-12-01.md`).
+- [x] Instrumentação do contexto entregue aos agentes (`E5_RAG_Context_Instrumentation_Plan.md`): implementada e testada offline em 01/12 (sem commit).
+- [ ] Smoke test real da instrumentação (depois da revisão externa).
+- [ ] Experimento com o agente completo para a consolidação `10 + 10` (candidata; não aprovada para produção).
+- [ ] Níveis 3, 4 e 5 do benchmark (representação, trechos, seleção do LLM).
 
 **Fase 0B — por agente, antes de cada fase**
 - [ ] Combinar com a Mari as mudanças nos arquivos dela.

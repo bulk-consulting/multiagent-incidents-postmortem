@@ -103,27 +103,76 @@ def _cut(text, n):
 def findings_text(findings):
     """The past incidents as the LLM reads them: deepened ones with their passages, the others only with title and
     summary. Stops before MAX_TOTAL_CHARS."""
+    blocks = _findings_blocks(findings)
+    return "\n\n".join(blocks) if blocks else "(the research agent found no past incident)"
+
+
+def findings_text_trace(findings, mode="metadata"):
+    """Experimental context capture (agents/shared/context_trace.py): what findings_text kept, cut and left out, for
+    the same findings. It runs the same code as findings_text, so the text sent to the model does not change."""
+    trace = []
+    blocks = _findings_blocks(findings, trace=trace, mode=mode)
+    text = "\n\n".join(blocks) if blocks else "(the research agent found no past incident)"
+    return {"findings": trace, "included": [r["post_mortem_id"] for r in trace if r["included"]],
+            "excluded_by_global_limit": [r["post_mortem_id"] for r in trace if not r["included"]],
+            "limits": {"summary": 600, "why": 300, "passage": MAX_PASSAGE_CHARS, "total": MAX_TOTAL_CHARS},
+            "rendered": _context_trace().text_field(text, mode)}  # the findings text: hash/size (text only in text mode)
+
+
+def _context_trace():
+    from agents.shared import context_trace  # imported only when the capture is used
+    return context_trace
+
+
+def _findings_blocks(findings, trace=None, mode="metadata"):
+    """The text block of each finding, until MAX_TOTAL_CHARS (then a note says how many were left out).
+    trace (context capture only): per finding, whether it was included and the original/shown size of each cut part."""
     blocks, total = [], 0
     for k, r in enumerate(findings, 1):
         head = f"### {k}. [{r['post_mortem_id']}] {r.get('company', '')} — {r.get('title', '')}"
         lines = [head, f"Summary: {_cut(r.get('summary'), 600) or '(no summary)'}"]
+        parts = [] if trace is not None else None
+        if trace is not None:
+            parts.append(_cut_record("summary", r.get("summary"), 600, mode))
         if r.get("deepened"):
             if r.get("why"):
                 lines.append(f"Why the research agent chose it: {_cut(r['why'], 300)}")
+                if trace is not None:
+                    parts.append(_cut_record("why", r["why"], 300, mode))
             for d in r.get("passages", []):
                 label = {"cause": "about the cause", "fix": "about the fix", "llm": "found by a query"}.get(
                     d.get("query_source"), "similar to the incident")
                 lines.append(f"- Passage ({label}; section: {d.get('section') or 'none'}): "
                              f"{_cut(d.get('content'), MAX_PASSAGE_CHARS)}")
+                if trace is not None:
+                    record = _cut_record("passage", d.get("content"), MAX_PASSAGE_CHARS, mode)
+                    record["key"] = _context_trace().passage_key(r["post_mortem_id"], d)
+                    parts.append(record)
         else:
             lines.append("(not deepened: no passages)")
         block = "\n".join(lines)
         if total + len(block) > MAX_TOTAL_CHARS:
             blocks.append(f"({len(findings) - k + 1} more past incidents left out for length)")
+            if trace is not None:
+                trace += [{"post_mortem_id": f["post_mortem_id"], "position": n, "included": False,
+                           "excluded_reason": "max_total_chars"} for n, f in enumerate(findings[k - 1:], k)]
             break
         blocks.append(block)
         total += len(block)
-    return "\n\n".join(blocks) if blocks else "(the research agent found no past incident)"
+        if trace is not None:
+            trace.append({"post_mortem_id": r["post_mortem_id"], "position": k, "included": True,
+                          "deepened": bool(r.get("deepened")), "block_chars": len(block), "parts": parts})
+    return blocks
+
+
+def _cut_record(kind, original, limit, mode):
+    """Original vs shown size of one cut part (after the whitespace normalization of _cut)."""
+    ct = _context_trace()
+    shown = _cut(original, limit)
+    normalized = " ".join((original or "").split())
+    out = {"kind": kind, "original": ct.text_field(original, mode), "normalized_chars": len(normalized),
+           "shown": ct.text_field(shown, mode), "truncated": len(normalized) > limit, "limit": limit}
+    return out
 
 
 def _triggers_line(triage):

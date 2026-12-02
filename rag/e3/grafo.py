@@ -40,6 +40,9 @@ import llm  # noqa: E402
 import prompts  # noqa: E402
 
 MAX_TENTATIVAS_CITACAO = 2  # geração original + 1 correção
+# Chaves que rag/busca.py passou a devolver em 01/12/2026 (instrumentação da E5). Ficam fora do --json, que mantém o
+# formato histórico da E3; o estado do grafo e os resultados da busca continuam com elas.
+CHAVES_NOVAS_BUSCA = ("chunk_id", "conteudo_original")
 ID_RE = re.compile(r"\bDAN-\d{3}\b")
 
 _busca = None
@@ -184,6 +187,22 @@ def criar_grafo(espera_inicial: float = 15.0):
     g.add_conditional_edges("verificar_citacoes", depois_de_verificar, {"gerar": "gerar", END: END})
     return g.compile()
 
+def _sem_chaves_novas(trecho):
+    return {k: v for k, v in trecho.items() if k not in CHAVES_NOVAS_BUSCA} if isinstance(trecho, dict) else trecho
+
+
+def saida_json(estado: dict) -> dict:
+    """O que o --json grava, no formato histórico: uma CÓPIA de recuperados sem as chaves novas da busca
+    (CHAVES_NOVAS_BUSCA) em melhor_chunk e detalhes. O estado não é alterado."""
+    saida = {k: estado[k] for k in ("pergunta", "recuperados", "resposta", "citados", "invalidos", "tentativas", "uso", "tempos")}
+    saida["recuperados"] = [{**r, "melhor_chunk": _sem_chaves_novas(r.get("melhor_chunk")),
+                             "detalhes": [_sem_chaves_novas(d) for d in r.get("detalhes", [])]}
+                            for r in estado["recuperados"]]
+    saida["prompt_versao"] = estado.get("prompt_versao", prompts.VERSAO)
+    saida["modelo"] = llm.MODELO
+    return saida
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("pergunta", nargs="*")
@@ -223,10 +242,7 @@ def main() -> None:
         if prompts._id_curto(r["post_mortem_id"]) in estado["citados"]:
             print(f"   [{prompts._id_curto(r['post_mortem_id'])}] {r['url']}")
     if a.json:
-        saida = {k: estado[k] for k in ("pergunta", "recuperados", "resposta", "citados", "invalidos", "tentativas", "uso", "tempos")}
-        saida["prompt_versao"] = estado.get("prompt_versao", prompts.VERSAO)
-        saida["modelo"] = llm.MODELO
-        a.json.write_text(json.dumps(saida, ensure_ascii=False, indent=1))
+        a.json.write_text(json.dumps(saida_json(estado), ensure_ascii=False, indent=1))
         print(f"\nestado salvo em {a.json}")
 
 
