@@ -111,8 +111,12 @@ checker.check("the system prompt goes first", first[0].content == prompts.SYSTEM
 checker.check("the first message starts the search", "Start searching with find_similar_incidents" in first[1].content
               and "reads fail" in first[1].content)
 checker.check("the first search also uses the description (in code)", SEARCHES[0][0] == DESCRIPTION)
-checker.check("10 from the description + up to 5 new from the LLM queries",
-              len(state["new_post_mortems"]) == 15 and ids(state["new_post_mortems"])[10] == "DAN-011")
+# The baseline since 2026-12-02 is 10 + 10 (tools.EXTRA_FROM_LLM = 10, configuration D of the integrated evaluation). In this fixture
+# the description finds DAN-001..010 and each LLM query finds DAN-011..020, so the 10 extras are exactly DAN-011..020.
+checker.check("10 from the description + up to 10 new from the LLM queries (the baseline: EXTRA_FROM_LLM = 10)",
+              tools.EXTRA_FROM_LLM == 10 and len(state["new_post_mortems"]) == 20
+              and ids(state["new_post_mortems"])[:10] == [f"DAN-{n:03d}" for n in range(1, 11)]
+              and ids(state["new_post_mortems"])[10:] == [f"DAN-{n:03d}" for n in range(11, 21)])
 checker.check("the deepened ones come first, in the LLM's order", ids(state["findings"])[:2] == ["DAN-012", "DAN-003"])
 checker.check("at most 8 findings", len(state["findings"]) == agent.MAX_FINDINGS)
 top = state["findings"][0]

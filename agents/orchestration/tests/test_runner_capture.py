@@ -182,13 +182,25 @@ try:
     run_main(rdc, ["--cases", " DAN-211 , DAN-211"])
     off_files = results_of(".json")
     off_rows = json.loads(off_files[0].read_text())
-    checker.check("capture off: historical name (minute precision), one row (duplicate case dropped), no capture fields",
-                  len(off_files) == 1 and re.fullmatch(r"diagnosis_cases_\d{4}-\d\d-\d\d_\d{4}\.json", off_files[0].name)
+    # Since 2026-12-02 the defaults are the RAG baseline D (10 + 10, dynamic findings text), and a run that is not the historical
+    # configuration A carries its configuration in the name (run_diagnosis_cases.config_tag): _extras10_dynamic.
+    checker.check("capture off: minute-precision name with the configuration suffix, one row (duplicate case dropped), no capture fields",
+                  len(off_files) == 1 and re.fullmatch(r"diagnosis_cases_\d{4}-\d\d-\d\d_\d{4}_extras10_dynamic\.json", off_files[0].name)
                   and len(off_rows) == 1 and "context_trace" not in json.dumps(off_rows)
                   and not list((TMP / "context_traces").glob("diagnosis_cases_*")))
     checker.check("capture off: the new per-call telemetry has the model's arguments as hash and size only",
                   SECRET_QUERY not in off_files[0].read_text())
     off_files[0].unlink()
+    try:  # the historical configuration A, selected explicitly, keeps the historical name (no suffix)
+        run_main(rdc, ["--cases", "DAN-211", "--extras", "5", "--findings-budget", "legacy"])
+        a_files = results_of(".json")
+    finally:
+        rdc.apply_rag_config(10, "dynamic")  # the CLI sets the two parameters for its process: back to the baseline defaults
+    checker.check("capture off, historical configuration A (--extras 5 --findings-budget legacy): the historical name, minute precision, no suffix",
+                  len(a_files) == 1 and re.fullmatch(r"diagnosis_cases_\d{4}-\d\d-\d\d_\d{4}\.json", a_files[0].name)
+                  and not list((TMP / "context_traces").glob("diagnosis_cases_*")))
+    for extra_file in a_files:
+        extra_file.unlink()
 
     def failing_diagnosis_write(self, record):  # a real write failure of the diagnosis record (as an OSError would)
         if record.get("agent") == "diagnosis":
@@ -206,7 +218,7 @@ try:
     ref = rows[0]["context_trace"]
     trace_dir = TMP / "context_traces" / on_files[0].stem
     checker.check("capture on: name with seconds, traces in their own new directory",
-                  re.fullmatch(r"diagnosis_cases_\d{4}-\d\d-\d\d_\d{6}\.json", on_files[0].name)
+                  re.fullmatch(r"diagnosis_cases_\d{4}-\d\d-\d\d_\d{6}_extras10_dynamic\.json", on_files[0].name)
                   and (trace_dir / f"{on_files[0].stem}.jsonl").is_file())
     checker.check("research written: complete; diagnosis write failed: incomplete, persisted false, record complete",
                   ref["research"]["status"] == "complete" and ref["diagnosis"]["status"] == "incomplete"

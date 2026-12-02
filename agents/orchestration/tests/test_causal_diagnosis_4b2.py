@@ -17,6 +17,12 @@ from agents.orchestration.experiments import causal_coverage_4a as cc
 from agents.orchestration.experiments import causal_format_4b1 as fb
 from agents.orchestration.experiments import run_causal_diagnosis_4b2 as rx
 from agents.triage.tests.checks import Checker
+from rag import limite_llm
+
+# The fake client replaces diagnosis.chat, but the real agent still sends every call through rag/limite_llm.chamar (10 calls per
+# minute by default), so a suite with dozens of simulated calls would sit waiting for the production rate limiter. Same convention as
+# the other offline suites that run the real Diagnosis or Research agent with a fake client; the limiter itself is untouched.
+limite_llm.LLM_RPM = 10_000
 
 checker = Checker()
 ORIGINAL_UM, ORIGINAL_CHAT, ORIGINAL_RUN = diagnosis.user_message, diagnosis.chat, diagnosis.run_agent
