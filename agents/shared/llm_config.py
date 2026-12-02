@@ -1,7 +1,8 @@
 """Which LLM provider, endpoint, model and key the agents use. One place, no network, no model call.
 
-Providers (E5, DeepInfra integration, stage 1: only the Research agent uses this module; the HTTP client of the Triage,
-Diagnosis and Reporting agents, agents/triage/llm.py, still reads the NIM settings by itself):
+Providers (E5, DeepInfra integration). Stage 1: the Research agent uses this module. Stage 2: the HTTP client of the Triage,
+Diagnosis and Reporting agents, agents/triage/llm.py, uses it too (same provider, endpoint, model and key; it resolves them
+when it is imported, the Research agent on its first call):
 
     nim        NVIDIA NIM, the default. Read from the .env at the repository root exactly as before:
                    NVIDIA_API_KEY, NVIDIA_BASE_URL (default https://integrate.api.nvidia.com/v1),
@@ -51,9 +52,9 @@ ENV_FILE = ROOT / ".env"                      # tests point this to a temporary 
 
 NIM, DEEPINFRA = "nim", "deepinfra"
 PROVIDERS = (NIM, DEEPINFRA)
-# The providers the shared HTTP client (agents/triage/llm.py: Triage, Diagnosis, Reporting) can use. Only NIM for now: a run that
-# would put the Research agent on another provider and the Diagnosis agent on NIM is a mixed run (ensure_whole_pipeline_supported).
-HTTP_CLIENT_PROVIDERS = (NIM,)
+# The providers the shared HTTP client (agents/triage/llm.py: Triage, Diagnosis, Reporting) can use. A run where the Research agent
+# and that client are on different providers is a mixed run (ensure_whole_pipeline_supported).
+HTTP_CLIENT_PROVIDERS = (NIM, DEEPINFRA)
 
 NIM_BASE_URL = "https://integrate.api.nvidia.com/v1"
 NIM_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
@@ -201,15 +202,19 @@ def manifest_fields(env: Mapping | None = None, environ: Mapping | None = None) 
 
 
 def ensure_whole_pipeline_supported(env: Mapping | None = None, environ: Mapping | None = None) -> None:
-    """Raises when the chosen provider is one the shared HTTP client (Triage, Diagnosis, Reporting) does not support yet, so a
-    run of the whole pipeline would mix providers (Research on the chosen one, Diagnosis on NIM). Used by the runs that
-    execute the agents; reading results and dry runs do not call it. The message never repeats a configuration value."""
+    """Raises when the provider chosen for the Research agent is not the one the shared HTTP client (Triage, Diagnosis,
+    Reporting) is configured for, so a run of the whole pipeline would mix providers. Nothing is raised when both are on the
+    same provider (NIM or DeepInfra). Used by the runs that execute the agents; reading results and dry runs do not call it.
+    The message never repeats a configuration value (only the two provider names, which are validated labels)."""
     provider = provider_name(env, environ)
-    if provider not in HTTP_CLIENT_PROVIDERS:
+    from agents.triage import llm as http_client  # here, not at the top: that module imports this one
+    client = http_client.PROVIDER
+    if client not in HTTP_CLIENT_PROVIDERS or client != provider:
         raise RuntimeError(
-            f"LLM_PROVIDER={provider}: the Research agent would use {provider} but the Diagnosis agent (agents/triage/llm.py) "
-            f"still uses {NIM}, a mixed run. Real runs and resumes of the integrated evaluation are blocked until the shared "
-            f"HTTP client supports {provider}. A dry run, --metrics and --build-blind still work; or unset LLM_PROVIDER.")
+            f"LLM_PROVIDER={provider}: the Research agent would use {provider} but the Diagnosis agent (shared HTTP client, "
+            f"agents/triage/llm.py) is configured for {client or 'no readable provider'}, a mixed run. Real runs and resumes of the "
+            "integrated evaluation need both on the same provider (set LLM_PROVIDER before the process starts). A dry run, "
+            "--metrics and --build-blind still work.")
 
 
 def chat_url(config: LLMConfig) -> str:

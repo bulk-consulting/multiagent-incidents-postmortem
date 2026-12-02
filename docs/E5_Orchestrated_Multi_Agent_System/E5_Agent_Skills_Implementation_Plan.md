@@ -5,9 +5,9 @@
 `main` no commit `1dfe488`
 **Status:** planejamento aprovado como direção de trabalho. **A investigação do RAG está encerrada (02/12/2026) e
 D é o baseline de desenvolvimento. A avaliação das skills do Pesquisa também está encerrada (02/12/2026): `legacy`
-continua o padrão e as skills ficam como modos experimentais. A etapa 1 da integração opcional da DeepInfra (Pesquisa) está
-concluída, com versionamento pendente. Próximas etapas: integração do cliente HTTP compartilhado à DeepInfra,
-instrumentação do Diagnóstico e skills do Diagnóstico** (ver os blocos abaixo). Concluídas em 01/12/2026: Fase 0A, Fase 1 e Fase 2 do
+continua o padrão e as skills ficam como modos experimentais. As etapas 1 (Pesquisa, commit 3c1da57) e 2 (cliente HTTP
+compartilhado e instrumentação do Diagnóstico; versionamento pendente) da integração opcional da DeepInfra estão concluídas e
+validadas; o NIM segue o padrão. Próxima etapa: baseline e skills do Diagnóstico** (ver os blocos abaixo). Concluídas em 01/12/2026: Fase 0A, Fase 1 e Fase 2 do
 Pesquisa (configurações B, C e D, com os experimentos A × C × D; seção 12). A etapa experimental de prompts do
 Pesquisa foi encerrada sem adotar D como padrão. O benchmark isolado do RAG (níveis 1 e 2) foi executado em
 01/12 (`E5_RAG_Retrieval_Benchmark_Results_2026-12-01.md`): a consolidação atual perde 13 de 305 recuperados, e
@@ -139,25 +139,33 @@ protocolo em `E5_Research_Skills_Evaluation_Protocol.md`). **A avaliação das s
 - **Limitações:** controle histórico não intercalado; cegamento parcial; um juiz de IA; referência preliminar; 8
   incidentes já usados; sem tokens do Diagnóstico; HTTP 429 confunde o tempo; traces brutos não reauditados.
 - **Próximas etapas:**
-  1. **integração opcional da DeepInfra**: etapa 1 (Pesquisa) concluída em 02/12; falta integrar o cliente HTTP compartilhado
-     (com a Mari), e a avaliação com dados reais do corpus só **mediante autorização**;
-  2. **instrumentação do Diagnóstico** (Fase 0B do Diagnóstico: tokens, `finish_reason`, tentativas, laço escondido);
+  1. **integração opcional da DeepInfra**: etapas 1 e 2 concluídas em 02/12 (cliente compartilhado e instrumentação do
+     Diagnóstico: `E5_DeepInfra_Integration.md`, seção 11); a avaliação com dados reais do corpus só **mediante autorização**;
+  2. **baseline do Diagnóstico** com a instrumentação nova (tokens, `finish_reason`, custo por rodada e execução);
   3. **implementação das skills do Diagnóstico** (Fase 4), com `legacy` como padrão, B idêntico ao legado, RAG D como
      baseline e a medida de **retenção no contexto final**.
 
-**Integração opcional da DeepInfra, etapa 1 concluída em 02/12/2026 (implementada e validada; versionamento pendente)** (`E5_DeepInfra_Integration.md`): `agents/shared/llm_config.py`
+**Integração opcional da DeepInfra, etapa 1 concluída em 02/12/2026 (implementada, validada e commitada: 3c1da57)** (`E5_DeepInfra_Integration.md`): `agents/shared/llm_config.py`
 (NIM padrão e inalterado; `LLM_PROVIDER=deepinfra` explícito, sem fallback), `llm_with_tools()` do Pesquisa usando a
 configuração, contorno do endereço só para a DeepInfra, `estimated_cost`, provedor/modelo/host na telemetria e nos manifestos
 (sem alterar os do NIM) e `DEEPINFRA_API_KEY` na proteção de segredos. Triagem, Diagnóstico e Relatório (`agents/triage/llm.py`)
-e a E3 seguem no NIM. A compatibilidade do ChatNVIDIA foi validada offline (42/42) e com um ciclo real de tool calling com dados
+seguiam no NIM nesta etapa (a etapa 2, abaixo, os integra); a E3 segue no NIM. A compatibilidade do ChatNVIDIA foi validada offline (42/42) e com um ciclo real de tool calling com dados
 sintéticos. As correções da revisão final (metadados seguros nos manifestos, identificação e bloqueio de execuções com
 provedores misturados, `REDACTION_VERSION = "2"`) foram implementadas e **validadas**: `test_llm_config` 77/77,
 `test_deepinfra_provider` 42/42, `test_chatnvidia_compat_fake_deepinfra` 42/42, `test_metadata_no_text` 24/24 e a regressão
 offline completa 46/46 suítes (cinco suítes de LLM real excluídas). Limitações mantidas: contorno com o atributo privado
 `_client.infer_path` (versão fixada 1.5.0, só `invoke()`), cache de segredos lido uma vez por processo e avaliação integrada
-bloqueada em configuração mista até o cliente HTTP suportar a DeepInfra.
-**Próximas etapas:** (1) integrar o cliente HTTP compartilhado (`agents/triage/llm.py`, com a Mari); (2) instrumentar o
-Diagnóstico (tokens e metadados); (3) skills do Diagnóstico. Staging e commit da etapa 1 ainda pendentes.
+bloqueada em configuração mista até o cliente HTTP suportar a DeepInfra (resolvido na etapa 2).
+
+**Etapa 2 concluída e validada em 02/12/2026 (versionamento pendente)** (`E5_DeepInfra_Integration.md`, seção 11): o cliente HTTP
+compartilhado usa o `llm_config` (NIM padrão, requisição idêntica byte a byte; DeepInfra alternativa temporária para
+experimentos, `enable_thinking=False` → `reasoning_effort="none"`, sem fallback) e devolve `Reply(dict)` com metadados em `.meta`
+(tokens, reasoning, `estimated_cost`, `finish_reason`, tempos, provedor; `null` quando indisponível). O Diagnóstico registra os
+metadados por chamada, rodada e execução (`telemetry_out`, context_trace, `run_diagnosis_cases.py`) sem mudança funcional, e os
+manifestos identificam o provedor de cada agente. Validação: `test_llm_client_providers` 67/67, `test_llm_config` 77/77, regressão
+47/47 suítes, e uma chamada real sintética à DeepInfra (53 tokens, US$ 0,00001425, `stop`, 0,637 s). Não é benchmark nem execução
+completa dos agentes; o grafo principal ainda descarta a telemetria.
+**Próxima etapa:** baseline e implementação das skills do Diagnóstico (Fase 4).
 
 **Reprodução em clone limpo:** `E5_Reproduction_Clean_Clone.md` lista o que vem no clone, o que fica só local (traces,
 pacotes e chaves cegas, `research_scenarios` intermediários, `.env`, banco) e as suítes que pulam sem os traces.

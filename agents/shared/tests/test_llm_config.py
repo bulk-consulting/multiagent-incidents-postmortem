@@ -237,12 +237,12 @@ finally:
 
 print("\nThe redaction rules version, and the mixed-provider guard")
 checker.check('REDACTION_VERSION is "2" (DeepInfra key and exported keys); older traces keep "1"', ct.REDACTION_VERSION == "2")
-checker.check("the shared HTTP client supports only NIM for now", lc.HTTP_CLIENT_PROVIDERS == ("nim",))
+checker.check("the shared HTTP client supports NIM and DeepInfra (stage 2)", lc.HTTP_CLIENT_PROVIDERS == ("nim", "deepinfra"))
 checker.check("pure NIM: the whole pipeline is supported (nothing raised)",
               lc.ensure_whole_pipeline_supported(env=NIM_ENV, environ={}) is None)
 ok, message = raises(RuntimeError, lambda: lc.ensure_whole_pipeline_supported(env={}, environ={"LLM_PROVIDER": "deepinfra",
                                                                                           "DEEPINFRA_API_KEY": FAKE_DI}))
-checker.check("Research on DeepInfra with the Diagnosis on NIM: blocked, with a clear message that repeats no value",
+checker.check("Research on DeepInfra with the Diagnosis client on NIM: blocked, with a clear message that repeats no value",
               ok and "mixed run" in message and "Diagnosis" in message and "--metrics" in message and FAKE_DI not in message
               and "https://" not in message, message)
 ok, _ = raises(ValueError, lambda: lc.ensure_whole_pipeline_supported(env={}, environ={"LLM_PROVIDER": "somewhere"}))

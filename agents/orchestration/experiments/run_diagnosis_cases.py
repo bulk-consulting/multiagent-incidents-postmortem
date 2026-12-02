@@ -41,6 +41,7 @@ from agents.orchestration.state import MAX_RESEARCH_ROUNDS  # noqa: E402
 from agents.orchestration.experiments.run_research_scenarios import (  # noqa: E402
     _list_arg, call_details, reserve, results_file, usage_total)
 from agents.shared import context_trace  # noqa: E402
+from agents.triage import llm as http_llm  # noqa: E402
 
 TRIAGE_RUN = HERE / "results" / "triage_scenarios_2026-11-23_2116_ask-trigger_rewrite.json"
 CASES = ["DAN-104", "DAN-145", "DAN-211", "DAN-125", "DAN-018", "DAN-017", "DAN-116", "DAN-164",
@@ -97,11 +98,14 @@ def run_case(case_id: str, a, writer=None, run_id: str = "", variation: str | No
     tools.HIDDEN_IDS = {case_id} if a.hide_right else set()
     row = {"case": case_id, "round": a.round, "prompt_mode": a.prompt_mode, "hidden": sorted(tools.HIDDEN_IDS),
            "rag_config": rag_config(),
+           # provider, model and endpoint host of the Diagnosis client (through safe_label; never the key)
+           "diagnosis_llm": http_llm.public(),
            "description": description,
            "triage": triage,
            "real_root_cause": load_case(case_id, rewrite=True)["discovered_later"]["root_cause"]}
     state, request, rounds = None, "", []
     trace_ref = {}
+    diagnosis_metas = []  # the metadata of every Diagnosis model call of the execution, the failed round included
     try:
         max_rounds = MAX_RESEARCH_ROUNDS if a.loop else 1
         for rnd in range(1, max_rounds + 1):
@@ -109,6 +113,7 @@ def run_case(case_id: str, a, writer=None, run_id: str = "", variation: str | No
                    "research_round": rnd, "prompt_mode": a.prompt_mode, **rag_config()}
             r_cfg = d_cfg = None
             d_out = {}
+            d_tel = {}
             if writer:  # only this runner turns the capture on (text allowed here, explicitly)
                 r_cfg = context_trace.experiment_config(a.context_trace, allow_text=True, agent="research", **ids)
                 d_cfg = context_trace.experiment_config(a.context_trace, allow_text=True, agent="diagnosis", **ids)
@@ -131,11 +136,13 @@ def run_case(case_id: str, a, writer=None, run_id: str = "", variation: str | No
             try:
                 result, messages = diagnosis.run_agent(description, triage, findings, rnd, MAX_RESEARCH_ROUNDS,
                                                        [request] if request else [],
-                                                       **({"trace_config": d_cfg, "trace_out": d_out} if d_cfg else {}))
+                                                       **({"trace_config": d_cfg, "trace_out": d_out} if d_cfg else {}),
+                                                       telemetry_out=d_tel)
             except Exception as error:
                 d_error = error
                 raise
             finally:
+                diagnosis_metas.extend(d_tel.get("llm_calls", []))
                 if writer:
                     trace_ref["diagnosis"] = context_trace.persist(writer, {**ids, "agent": "diagnosis"}, d_out, d_error)
             diagnosis_seconds = round(time.time() - t_diagnosis, 1)
@@ -156,7 +163,11 @@ def run_case(case_id: str, a, writer=None, run_id: str = "", variation: str | No
                 "diagnosis_turns": sum(m["role"] == "assistant" for m in messages),
                 "prompt_chars": len(messages[1]["content"]),
                 # 2026-12-01: the Research agent's per-call telemetry (tokens, skills, prompt hash), as in
-                # run_research_scenarios.py; the Diagnosis agent's tokens are not returned by its client
+                # run_research_scenarios.py; the Diagnosis agent's calls are in diagnosis_llm_call_details
+                # 2026-12-02: the Diagnosis calls of this round (agents/triage/llm.py Reply.meta, None for a client without
+                # metadata) and their totals: a total is null when any call lacks the value (see llm.summarize_calls)
+                "diagnosis_llm_call_details": d_tel.get("llm_calls", []),
+                "diagnosis_usage_total": d_tel.get("usage"),
                 "research_llm_call_details": call_details(state, details_mode),
                 "research_usage_total": usage_total(state),
                 "research_seconds": research_seconds, "diagnosis_seconds": diagnosis_seconds,
@@ -183,6 +194,7 @@ def run_case(case_id: str, a, writer=None, run_id: str = "", variation: str | No
         if getattr(e, "messages", None):  # the Diagnosis agent's answers that were rejected
             row["error_answers"] = [{"role": m["role"], "content": m["content"][:1500]}
                                     for m in e.messages[2:]]
+    row["diagnosis_usage_total"] = http_llm.summarize_calls(diagnosis_metas)  # the whole execution, all rounds
     row["seconds"] = round(time.time() - t0)
     return row
 

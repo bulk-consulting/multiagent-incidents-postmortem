@@ -216,7 +216,7 @@ repetições: às vezes o modelo não reconhece "login page" como o serviço e p
 | `prompts.py` | instruções do agente |
 | `agent.py` | `run_agent`: o laço do agente (chamar o modelo, rodar a ferramenta, conferir a resposta) |
 | `validation.py` | as 2 regras que o código confere na resposta final |
-| `llm.py` | cliente do NVIDIA NIM com novas tentativas em erro temporário |
+| `llm.py` | cliente HTTP compartilhado (NIM, ou DeepInfra com `LLM_PROVIDER=deepinfra`; sem fallback) com novas tentativas em erro temporário; devolve `Reply(dict)` com metadados em `.meta` |
 | `data/investigations.json` | investigações de teste |
 | `node.py` | o nó do Triagem no grafo principal (`triage_node`) |
 | `tests/` | testes sem modelo e cenários reais |

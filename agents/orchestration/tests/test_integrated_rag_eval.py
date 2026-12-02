@@ -105,6 +105,12 @@ try:
                   d_rec["findings_text"]["limits"]["budget"] == "dynamic"
                   and max(p["limit"] for f in d_rec["findings_text"]["findings"] for p in f["parts"] if p["kind"] == "passage") > 900)
     checker.check("per-agent times recorded in each round", "research_seconds" in row and "diagnosis_seconds" in row)
+    d_total = row.get("diagnosis_usage_total") or {}
+    checker.check("the row names the Diagnosis client (provider, model, host) and totals its calls; a fake client without metadata "
+                  "gives unknown totals (null), never zero",
+                  set(row.get("diagnosis_llm") or {}) == {"provider", "model", "endpoint_host"} and d_total.get("calls", 0) >= 1
+                  and d_total["calls_without_metadata"] == d_total["calls"]
+                  and all(d_total[f]["total"] is None and d_total[f]["known"] is None for f in ("input_tokens", "total_tokens", "estimated_cost")))
     tools.EXTRA_FROM_LLM, dp.FINDINGS_BUDGET = 10, "dynamic"  # the CLI sets them for its process; reset to the defaults for what follows
     SEEN.clear()
 

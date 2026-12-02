@@ -64,8 +64,9 @@ def sha(text: str) -> str:
 
 
 def settings() -> dict:
+    # llm.manifest_fields(): empty for NIM (the historical settings and hashes stay), provider and host for another provider
     return {"model": llm_config.safe_label("model", llm.MODEL), "max_tokens": diagnosis.MAX_TOKENS, "temperature": diagnosis.TEMPERATURE,
-            "options": diagnosis.LLM_OPTIONS, "max_turns": diagnosis.MAX_TURNS}
+            "options": diagnosis.LLM_OPTIONS, "max_turns": diagnosis.MAX_TURNS, **llm.manifest_fields()}
 
 
 # ---------------------------------------------------------------- frozen rounds and contexts
@@ -158,7 +159,7 @@ def run_job(rnd: dict, job: dict, client=None) -> tuple[dict, dict]:
     protected record with the answers). client replaces the real LLM client (tests); None = the real one."""
     ctx = rnd["contexts"][job["variant"]]
     frozen = rnd["args"]
-    sent = []
+    sent, metas = [], []
     original_um, original_chat = diagnosis.user_message, diagnosis.chat
     target = client or original_chat
 
@@ -171,7 +172,9 @@ def run_job(rnd: dict, job: dict, client=None) -> tuple[dict, dict]:
     def recording_chat(messages, **kwargs):
         sent.append({"n_messages": len(messages), "system_sha256": sha(messages[0]["content"]),
                      "user_sha256": sha(messages[1]["content"]), "kwargs": kwargs})
-        return target(messages, **kwargs)
+        reply = target(messages, **kwargs)
+        metas.append(llm.call_meta(reply))  # None for a fake client that returns a plain dict
+        return reply
 
     status, result, messages, error_type, error_text = None, None, [], None, None
     start = time.time()
@@ -196,6 +199,7 @@ def run_job(rnd: dict, job: dict, client=None) -> tuple[dict, dict]:
                                  and s["kwargs"] == expected_kwargs for s in sent)
     if sent and not sent_ok:
         raise AssertionError(f"{job['job_id']}: the messages or settings passed to the client are not the expected ones")
+    tokens = llm.summarize_calls(metas)["total_tokens"]["total"]  # null when any call has no count
     replies = [m["content"] for m in messages if m["role"] == "assistant"]
     corrections = [m["content"] for m in messages[2:] if m["role"] == "user"]
     structured = {"job_id": job["job_id"], "order": job["order"], "case": job["case"], "research_round": job["research_round"],
@@ -203,7 +207,8 @@ def run_job(rnd: dict, job: dict, client=None) -> tuple[dict, dict]:
                   "client_calls": len(sent), "messages_verified": sent_ok, "validation_errors": len(corrections),
                   "findings_text_sha256": ctx["findings_text_sha256"], "user_sha256": ctx["user_sha256"],
                   "user_chars": ctx["user_chars"], "findings_text_chars": ctx["findings_text_chars"],
-                  "settings": settings(), "tokens": None, "tokens_note": TOKENS_NOTE,
+                  "settings": settings(), "tokens": tokens, "tokens_note": TOKENS_NOTE if tokens is None else None,
+                  "diagnosis_usage_total": llm.summarize_calls(metas),
                   "finding_ids": rnd["finding_ids"], "deepened_ids": rnd["deepened_ids"], "presented_ids": rnd["presented_ids"],
                   "replies_sha256": [sha(r) for r in replies], "error_type": error_type, "finished_at": datetime.now().isoformat(timespec="seconds")}
     if result is not None:

@@ -78,7 +78,9 @@ E, para a investigação: `gaps`, `search_request` (sempre escrito, em palavras-
 
 ## Configuração do modelo
 
-Mesmo modelo do sistema (`LLM_MODEL` no `.env`), chamado por `agents/triage/llm.py`, com **raciocínio desligado e
+Mesmo modelo do sistema (`LLM_MODEL` no `.env`), chamado por `agents/triage/llm.py` (NIM, o padrão; DeepInfra como alternativa
+temporária para experimentos, com `LLM_PROVIDER=deepinfra`, onde o raciocínio desligado vai como `reasoning_effort="none"`;
+sem fallback), com **raciocínio desligado e
 temperatura 0**. Foi a configuração escolhida num teste de 7 configurações × 6 casos × 3 repetições sobre os mesmos
 achados (`experiments/results/diagnosis_config_2026-11-24_1824.json`): a mais rápida (29 s por chamada), sem
 resposta inválida, e a única que não aceitou a causa errada no DAN-018. Com o raciocínio ligado, os 4.096 tokens às
@@ -125,3 +127,11 @@ multiagent_env/bin/python -I agents/orchestration/experiments/run_diagnosis_case
 - **Custo da regra do gatilho desconhecido:** quando o gatilho não é conhecido, o agente sempre gasta uma rodada a
   mais antes de aceitar. Em 3 casos (DAN-004, 121, 154), a resposta final foi a mesma da 1ª rodada.
 - **Depende dos trechos do Pesquisa:** sem um incidente aprofundado, a evidência nunca basta.
+
+## Telemetria
+
+`run_agent(..., telemetry_out=dict)` registra os metadados de cada chamada ao modelo (tokens de entrada/saída/total, reasoning,
+custo, `finish_reason`, tempos, provedor), as extras por resposta inválida incluídas, e os totais da rodada (`null` quando algum
+valor é indisponível; `known` é a soma do que se conhece). Não altera o resultado, e clientes falsos que devolvem dict simples
+funcionam (metadados `null`). O grafo principal ainda não guarda esses dados; o `run_diagnosis_cases.py` grava os totais por
+rodada e por execução. Detalhes: `docs/E5_Orchestrated_Multi_Agent_System/E5_DeepInfra_Integration.md`, seção 11.

@@ -18,7 +18,7 @@ on HTTP 429).
 from agents.diagnosis.prompts import SYSTEM_PROMPT, user_message
 from agents.diagnosis.rules import check_based_on, decide, repeats
 from agents.diagnosis.schema import parse_diagnosis_answer
-from agents.triage.llm import chat
+from agents.triage.llm import call_meta, chat, summarize_calls
 from rag import limite_llm
 
 MAX_TURNS = 3
@@ -38,10 +38,14 @@ def _chat(messages):
 
 
 def run_agent(description, triage, findings, research_round=1, max_rounds=3, previous_requests=None,
-              trace_config=None, trace_out=None):
+              trace_config=None, trace_out=None, telemetry_out=None):
     """previous_requests: the search requests already made in this investigation (a new one must not repeat them).
     trace_config / trace_out: experimental context capture (agents/shared/context_trace.py). When trace_config is on
-    and trace_out is a dict, it is filled with what the model received; nothing else changes."""
+    and trace_out is a dict, it is filled with what the model received; nothing else changes.
+    telemetry_out: a dict filled (also when the agent fails, and whatever trace_config is) with the metadata of every model
+    call of this round, the extra calls for invalid answers included: "llm_calls" (one entry per call: the metadata of
+    agents/triage/llm.py Reply.meta, or None for a client that returns a plain dict) and "usage" (llm.summarize_calls: totals
+    that are None when any call lacks the value, and the sum of what is known). It never changes the result."""
     capture = trace_out if (trace_config is not None and trace_config.on and isinstance(trace_out, dict)) else None
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -50,15 +54,18 @@ def run_agent(description, triage, findings, research_round=1, max_rounds=3, pre
     ]
     finding_ids = [r["post_mortem_id"] for r in findings]
     deepened_ids = [r["post_mortem_id"] for r in findings if r.get("deepened")]
+    metas = []
     if capture is not None:
         _start_trace(capture, trace_config, findings, research_round, max_rounds, messages)
     for turn in range(MAX_TURNS):
         passed = list(messages) if capture is not None else None
         reply = _chat(messages)
+        metas.append(call_meta(reply))  # None for a fake client that returns a plain dict
+        _record_usage(telemetry_out, capture, metas)
         text = reply.get("content") or ""
         messages.append({"role": "assistant", "content": text})
         if capture is not None:
-            _trace_turn(capture, trace_config, turn, passed, reply)
+            _trace_turn(capture, trace_config, turn, passed, reply, metas[-1])
         try:
             draft = parse_diagnosis_answer(text)
             check_based_on(draft, finding_ids)
@@ -85,6 +92,7 @@ def run_agent(description, triage, findings, research_round=1, max_rounds=3, pre
 
 # ---------------------------------------------------------------- experimental context capture (off by default)
 
+# the note of a turn whose reply carries no metadata (a fake client, or a client that returns only the message)
 TOKENS_NOTE = ("not available: agents/triage/llm.py call_llm_model returns only the model's message (the usage of the "
                "HTTP response is dropped); recorded as null until the metrics callback of phase 0B")
 
@@ -118,15 +126,36 @@ def _start_trace(capture, cfg, findings, research_round, max_rounds, messages):
     _capture_step(capture, "start", step)
 
 
-def _trace_turn(capture, cfg, turn, passed, reply):
+def _record_usage(telemetry_out, capture, metas):
+    """The call metadata so far, in telemetry_out and (when the capture is on) in the trace. Never raises."""
+    try:
+        summary = summarize_calls(metas)
+        if isinstance(telemetry_out, dict):
+            telemetry_out["llm_calls"], telemetry_out["usage"] = list(metas), summary
+        if capture is not None:
+            capture["usage_total"] = summary
+    except Exception:  # noqa: BLE001 - telemetry is never allowed to change the agent
+        pass
+
+
+def _trace_turn(capture, cfg, turn, passed, reply, meta=None):
     def step():
         from agents.shared import context_trace
-        capture.setdefault("turns", []).append({
+        record = {
             "turn": turn + 1, "captured_at": "messages passed to call_llm_model, before the HTTP request",
             "messages": [context_trace.message_record(m, cfg.mode) for m in passed],
             "response": context_trace.message_record({"role": "assistant", "content": reply.get("content")}, cfg.mode),
             "usage": None, "finish_reason": None, "usage_note": TOKENS_NOTE,
-            "retries_note": "HTTP retries inside call_llm_model and waits of rag/limite_llm are not visible here"})
+            "retries_note": "HTTP retries inside call_llm_model and waits of rag/limite_llm are not visible here"}
+        if meta is not None:  # the metadata of the call (llm.Reply.meta); a value the provider did not send stays None
+            record.update({"usage": meta.get("usage"), "finish_reason": meta.get("finish_reason"),
+                           "reasoning_tokens": meta.get("reasoning_tokens"), "estimated_cost": meta.get("estimated_cost"),
+                           "seconds": meta.get("seconds"), "attempts": meta.get("attempts"),
+                           "provider": meta.get("provider"), "model": meta.get("model"),
+                           "endpoint_host": meta.get("endpoint_host")})
+            record["usage_note"] = ("null fields: the provider did not send the value (never a presumed zero)"
+                                    if meta.get("usage") is None or None in meta["usage"].values() else None)
+        capture.setdefault("turns", []).append(record)
     _capture_step(capture, "turn", step)
 
 

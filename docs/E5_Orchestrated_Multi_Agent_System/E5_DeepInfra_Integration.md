@@ -1,7 +1,7 @@
-# E5 — Integração opcional da DeepInfra (etapa 1: Agente Pesquisa)
+# E5 — Integração opcional da DeepInfra (etapa 1: Agente Pesquisa; etapa 2: cliente HTTP compartilhado e Diagnóstico)
 
-**Data:** 02/12/2026 · **Status:** **etapa 1 implementada e validada (concluída)**, incluindo as correções da revisão final.
-**Versionamento pendente:** os arquivos ainda não foram para staging nem commit.
+**Data:** 02/12/2026 · **Status:** **etapas 1 e 2 implementadas e validadas (concluídas)**; a etapa 2 está descrita na seção 11.
+**Versionamento pendente:** a etapa 2 ainda não foi para staging nem commit (a etapa 1 está no commit 3c1da57).
 **Marcação:** **[V]** verificado · **[D]** decisão.
 
 ## 1. Validações já feitas [V]
@@ -28,9 +28,10 @@
 
 - **NIM continua o padrão** e seu comportamento não muda. A DeepInfra só entra com `LLM_PROVIDER=deepinfra`.
 - **Sem fallback automático:** provedor desconhecido ou chave ausente é erro, nunca troca de provedor.
-- **Só o Agente Pesquisa** nesta etapa. `agents/triage/llm.py` (Triagem, Diagnóstico, Relatório) e a E3 não foram alterados e
-  continuam no NIM. Uma execução do pipeline completo com `LLM_PROVIDER=deepinfra` seria **mista** (Pesquisa na DeepInfra,
-  Diagnóstico no NIM): a avaliação integrada a **recusa** (seção 5).
+- **Só o Agente Pesquisa** na etapa 1. `agents/triage/llm.py` (Triagem, Diagnóstico, Relatório) e a E3 não foram alterados e
+  continuavam no NIM; uma execução com `LLM_PROVIDER=deepinfra` era **mista** e a avaliação integrada a **recusava** (seção 5).
+  **Superado pela etapa 2** (seção 11): o cliente compartilhado também usa o `llm_config`, e o bloqueio só vale quando os
+  dois clientes estão em provedores diferentes. A E3 segue no NIM.
 - Sem mudança em prompts, skills, RAG, `LLM_RPM`, retries nem parâmetros de inferência (temperatura 1,0, 4096 tokens,
   raciocínio no padrão do modelo).
 
@@ -110,10 +111,8 @@ correspondentes (seção 9) passaram com os resultados da seção 1.
 
 ## 8. Limitações conhecidas (mantidas)
 
-- O Diagnóstico, a Triagem e o Relatório ainda não usam a DeepInfra; para isso é preciso alterar `agents/triage/llm.py` (combinar
-  com a Mari) e traduzir `chat_template_kwargs.enable_thinking=False` para `reasoning_effort="none"`. Os tokens do Diagnóstico
-  seguem indisponíveis até a etapa de instrumentação.
-- O `run_diagnosis_cases.py` isolado (fora da avaliação integrada) não tem o bloqueio de provedores mistos.
+- *(Etapa 1; resolvido na etapa 2)* o Diagnóstico, a Triagem e o Relatório não usavam a DeepInfra, os tokens do Diagnóstico eram
+  indisponíveis e o `run_diagnosis_cases.py` isolado não identificava o provedor. Ver a seção 11.
 - A biblioteca devolve ao provedor o `reasoning_content` recebido; o ciclo real validado mostrou que a DeepInfra aceita.
 - O limite `LLM_RPM` (padrão 10) e as esperas de 429 continuam os do NIM.
 - Os baselines do RAG e das skills são específicos do NIM: resultados com a DeepInfra não se misturam com eles.
@@ -146,11 +145,47 @@ multiagent_env/bin/python agents/run_offline_tests.py
 
 ## 10. Próximas etapas
 
-1. **Integração do cliente HTTP compartilhado** (`agents/triage/llm.py`: Triagem, Diagnóstico e Relatório) com o `llm_config`,
-   combinando antes com a Mari: traduzir `chat_template_kwargs.enable_thinking=False` para `reasoning_effort="none"` e
-   ampliar `HTTP_CLIENT_PROVIDERS`, o que libera a avaliação integrada com a DeepInfra.
-2. **Instrumentação do Diagnóstico** (Fase 0B): tokens, `finish_reason`, tentativas e `estimated_cost`, sem quebrar o
-   contrato do cliente (proposta: a resposta como `dict` com atributos).
-3. Depois, as **skills do Diagnóstico** (Fase 4). A avaliação da DeepInfra com dados reais do corpus exige autorização.
+1. *(Concluídas na etapa 2, seção 11)* integração do cliente HTTP compartilhado e instrumentação do Diagnóstico.
+2. **Baseline e implementação da skill do Diagnóstico** (Fase 4), com `legacy` como padrão, RAG D como baseline e a medida de
+   retenção no contexto final. A avaliação da DeepInfra com dados reais do corpus exige autorização.
 
-**Versionamento pendente:** staging e commit da etapa 1 ainda não foram feitos.
+## 11. Etapa 2: cliente HTTP compartilhado e instrumentação do Diagnóstico (02/12/2026) [V]
+
+A DeepInfra é uma **alternativa temporária para acelerar testes e experimentos**; o **NIM continua o provedor padrão**.
+
+- **Cliente** (`agents/triage/llm.py`, usado por Triagem, Diagnóstico e Relatório): usa `llm_config` (NIM padrão; DeepInfra só com
+  `LLM_PROVIDER=deepinfra`; sem fallback). O provedor é fixado na importação do módulo. Em NIM, a requisição é idêntica à
+  anterior byte a byte (testado contra uma cópia do código antigo); constantes, interface, timeouts e retries são os mesmos. Na
+  DeepInfra, `chat_template_kwargs.enable_thinking=False` vira `reasoning_effort="none"` (um `reasoning_effort` explícito vence;
+  qualquer outra chave de `chat_template_kwargs` é erro). `HTTP_CLIENT_PROVIDERS = ("nim", "deepinfra")`. Erros HTTP e de rede
+  passam pela redação.
+- **`Reply(dict)`:** a resposta continua sendo o dict da mensagem; os metadados ficam no atributo `.meta` (nunca em chaves, então
+  o histórico e o JSON não mudam): tokens de entrada, saída e total, `reasoning_tokens`, `estimated_cost`, `finish_reason`,
+  `seconds` (requisição), `total_seconds`, `attempts`, provider/model/endpoint_host (por `safe_label`). Valor não informado é
+  `null`, nunca zero. `summarize_calls` dá, por campo, `total` (só se todas as chamadas têm o valor), `known` (soma do conhecido)
+  e `calls_unknown`.
+- **Diagnóstico:** `run_agent(..., telemetry_out=dict)` registra os metadados de cada chamada (incluindo as extras por resposta
+  inválida e a rodada que falha); o context_trace reaproveita `usage`/`finish_reason` por turno e ganha `usage_total`. Clientes
+  falsos que devolvem dict simples continuam funcionando (metadados `null`). Sem mudança funcional.
+- **Runners e manifestos:** `run_diagnosis_cases.py` grava `diagnosis_llm` (provedor), `diagnosis_llm_call_details` e
+  `diagnosis_usage_total` por rodada e o total da execução em `diagnosis_usage_total`. Os manifestos identificam o provedor de cada
+  agente (`providers`, com `mixed`); em NIM puro nada é acrescentado, e os hashes e a leitura dos artefatos históricos não mudam.
+  O bloqueio de execução mista só vale quando a Pesquisa e o cliente compartilhado estão em provedores diferentes.
+- **Validação offline:** `test_llm_client_providers` 67/67 (novo), `test_llm_config` 77/77, regressão completa 47/47 suítes.
+- **Chamada real sintética** (cliente compartilhado, parâmetros do Diagnóstico, sem dados do projeto): provider `deepinfra`, model
+  `nvidia/NVIDIA-Nemotron-3.5-Super-VL`, host `api.deepinfra.com`, 35 tokens de entrada, 18 de saída, 53 no total, 0 de
+  reasoning, `estimated_cost` US$ 0,00001425, `finish_reason` `stop`, 0,637 s, 1 tentativa, `max_tokens` 4096, temperatura 0,
+  `reasoning_effort` `none`, `Reply` verdadeiro.
+- **Limitações:** a chamada sintética valida o contrato do cliente; **não é um benchmark de desempenho nem uma execução completa
+  dos agentes**, e não se compara com os baselines do NIM. O grafo principal descarta a telemetria (`_run_diagnosis` devolve só o
+  resultado): os totais existem nos runners experimentais. Triagem e Relatório recebem `Reply`, mas não foram instrumentados. Só
+  chamadas bem-sucedidas têm metadados. `LLM_RPM` e as esperas de 429 seguem os do NIM. Mudar o provedor exige reiniciar o
+  processo. A medição do Diagnóstico com DeepInfra com dados reais do corpus exige autorização.
+- **Testes novos/ajustados:** `agents/triage/tests/test_llm_client_providers.py`, `test_llm_config.py`, `test_integrated_rag_eval.py`.
+
+```bash
+multiagent_env/bin/python -m agents.shared.offline_guard agents.triage.tests.test_llm_client_providers
+multiagent_env/bin/python agents/run_offline_tests.py
+```
+
+**Versionamento pendente:** staging e commit da etapa 2 ainda não foram feitos.

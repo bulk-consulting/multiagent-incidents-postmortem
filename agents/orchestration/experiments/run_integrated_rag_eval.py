@@ -134,7 +134,7 @@ def settings(modes=None) -> dict:
     # hashes) of the historical runs do not change; a run with another provider can never resume or match a NIM one.
     body["research"].update(llm_config.manifest_fields())
     mixed = provider_split()
-    if mixed:  # Research on another provider and Diagnosis on NIM: said explicitly (nothing is added for a pure NIM run)
+    if mixed:  # a provider other than NIM anywhere: said explicitly (nothing is added for a pure NIM run)
         body["diagnosis"].update({k: v for k, v in mixed["diagnosis"].items() if k != "model"})
         body["providers"] = mixed
     if modes:
@@ -146,14 +146,21 @@ def settings(modes=None) -> dict:
 
 
 def provider_split() -> dict | None:
-    """None for a pure NIM run. When the Research agent is on another provider (LLM_PROVIDER) the Diagnosis agent is still on NIM
-    (agents/triage/llm.py): the providers, models and hosts of both, each through llm_config.safe_label, and mixed = True."""
-    research = llm_config.manifest_fields()
-    if not research:
+    """None for a pure NIM run (the historical settings and hashes). Otherwise the provider, model and host of each agent (the
+    Research agent: llm_config; the Diagnosis agent: the shared HTTP client, agents/triage/llm.py), each through
+    llm_config.safe_label, and mixed = True when they are not on the same provider (a real run is then refused)."""
+    research, diagnosis = llm_config.public_settings(), llm.public()
+    if llm_config.manifest_fields() == {} and not llm.manifest_fields():
         return None
-    return {"mixed": True, "research": research,
-            "diagnosis": {"provider": "nim", "model": llm_config.safe_label("model", llm.MODEL),
-                          "endpoint_host": llm_config.safe_label("endpoint_host", llm_config.endpoint_host_of(llm.BASE_URL))}}
+    return {"mixed": research["provider"] != diagnosis["provider"], "research": research, "diagnosis": diagnosis}
+
+
+def providers_note(man: dict) -> dict:
+    """What a dry run reports about the providers: the block when there is one, and that a real run is blocked only when mixed."""
+    split = man["settings"].get("providers")
+    if not split:
+        return {}
+    return {"providers": split, **({"real_run": "blocked (mixed providers)"} if split.get("mixed") else {})}
 
 
 # ---------------------------------------------------------------- plan
@@ -419,6 +426,10 @@ def job_metrics(job_record: dict, records: list[dict], reference: dict) -> dict:
         }
     d = row.get("diagnosis") or {}
     hyps = d.get("hypotheses") or []
+    # total tokens of the Diagnosis calls: the sum of the rounds, null when any round lacks the count (a result saved before
+    # the client returned the usage has none: null, never a zero)
+    round_tokens = [((r.get("diagnosis_usage_total") or {}).get("total_tokens") or {}).get("total") for r in rounds]
+    diagnosis_tokens = sum(round_tokens) if round_tokens and None not in round_tokens else None
     out["diagnosis"] = {
         "hypotheses": len(hyps),
         "confidence_final": [h.get("confidence") for h in hyps],
@@ -429,7 +440,7 @@ def job_metrics(job_record: dict, records: list[dict], reference: dict) -> dict:
         "next_step": d.get("next_step"),
         "research_rounds": len(rounds),
         "seconds": round(sum(r.get("diagnosis_seconds") or 0 for r in rounds), 1),
-        "tokens": None, "tokens_note": DIAGNOSIS_TOKENS_NOTE,
+        "tokens": diagnosis_tokens, "tokens_note": DIAGNOSIS_TOKENS_NOTE if diagnosis_tokens is None else None,
     }
     return out
 
@@ -617,8 +628,7 @@ def dry_run(results_dir: Path = RESULTS) -> dict:
             positions[j["config"]][k] += 1
     return {"jobs": len(jobs), "configs_applied": applied, "restored": rdc.rag_config() == before, "default": before,
             "positions_per_config": positions, "jobs_sha256": man["jobs_sha256"], "settings_sha256": man["settings_sha256"],
-            "manifest": str(out), **({"providers": man["settings"]["providers"], "real_run": "blocked (mixed providers)"}
-                                     if "providers" in man["settings"] else {})}
+            "manifest": str(out), **providers_note(man)}
 
 
 def dry_run_skills(modes=SKILL_MODES, results_dir: Path = RESULTS) -> dict:
@@ -640,8 +650,7 @@ def dry_run_skills(modes=SKILL_MODES, results_dir: Path = RESULTS) -> dict:
             "skills_files_hashed": {m: len(v) for m, v in man["settings"]["skills_sha256"].items()},
             "first_position_per_mode": {m: sum(j["prompt_mode"] == m for j in jobs[::len(modes)]) for m in modes},
             "jobs_sha256": man["jobs_sha256"], "settings_sha256": man["settings_sha256"], "manifest": str(out),
-            **({"providers": man["settings"]["providers"], "real_run": "blocked (mixed providers)"}
-               if "providers" in man["settings"] else {})}
+            **providers_note(man)}
 
 
 def main() -> int:
