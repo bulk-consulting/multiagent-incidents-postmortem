@@ -143,6 +143,9 @@ protocolo em `E5_Research_Skills_Evaluation_Protocol.md`). **A avaliação das s
   3. **implementação das skills do Diagnóstico** (Fase 4), com `legacy` como padrão, B idêntico ao legado, RAG D como
      baseline e a medida de **retenção no contexto final**.
 
+**Reprodução em clone limpo:** `E5_Reproduction_Clean_Clone.md` lista o que vem no clone, o que fica só local (traces,
+pacotes e chaves cegas, `research_scenarios` intermediários, `.env`, banco) e as suítes que pulam sem os traces.
+
 As demais fases ainda não começaram.
 
 ### Como ler este documento

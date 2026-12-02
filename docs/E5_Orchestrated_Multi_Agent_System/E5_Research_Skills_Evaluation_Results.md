@@ -2,8 +2,10 @@
 
 **Data:** 02/12/2026 · **Status:** concluída; **nenhum modo de skills adotado; `legacy` continua o padrão**.
 **Protocolo:** `E5_Research_Skills_Evaluation_Protocol.md` · **Baseline do RAG:** `E5_RAG_Integrated_Evaluation_Results.md`
-**Fonte dos números:** `research_skills_eval_final_summary.json` (revisão externa do ChatGPT sobre o run
-`integrated_rag_eval_skills_2026-12-02`, o controle `legacy` e as notas cegas congeladas).
+**Fonte dos números:** `agents/orchestration/experiments/results/research_skills_eval_final_summary.json` (revisão externa do ChatGPT sobre o run
+`integrated_rag_eval_skills_2026-12-02`, o controle `legacy` e as notas cegas congeladas). **Notas cegas congeladas:**
+`agents/orchestration/experiments/results/research_skills_blind_scores_frozen.json` (SHA-256 `290f9d8d…`, o mesmo do resumo). Os arquivos foram movidos da
+raiz para `results/` em 02/12/2026, sem alteração do conteúdo. Reprodução em clone limpo: `E5_Reproduction_Clean_Clone.md`.
 
 **Marcação:** **[V]** verificado · **[A]** avaliação · **[D]** decisão.
 

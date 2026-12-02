@@ -180,10 +180,11 @@ O material cego foi gerado (`--build-blind`).
 ## 6.2 Avaliação cega e reprodução independente
 
 **Fontes:**
-- **Notas:** `blind_scores_4b2_frozen.json`, congeladas antes de revelar as variantes e **não alteradas**:
+- **Notas:** `agents/orchestration/experiments/results/blind_scores_4b2_frozen.json`, congeladas antes de revelar as variantes e **não alteradas**:
   - avaliação semântica assistida por IA (ChatGPT), com um único revisor e cegueira parcial;
   - escala de 0 a 2 por dimensão, escolhida antes de abrir a chave.
-- **Comparação da revisão externa:** `causal_diagnosis_4b2_comparison.json`.
+- **Comparação da revisão externa:** `agents/orchestration/experiments/results/causal_diagnosis_4b2_comparison.json`.
+- Os dois arquivos ficavam na raiz do repositório e foram movidos para `results/` em 02/12/2026, **sem alterar o conteúdo** (SHA-256 conferido antes e depois).
 
 **Reprodução local (independente):**
 - as notas congeladas foram ligadas à chave cega local e aos resultados estruturados;

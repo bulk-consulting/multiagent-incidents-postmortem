@@ -1,0 +1,504 @@
+[
+ {
+  "case": "DAN-211",
+  "round": 1,
+  "prompt_mode": "legacy",
+  "hidden": [],
+  "description": "Updates are taking much longer than usual.\n\nAnalyst answer: The shared cluster that lets our applications locate one another is in poor health. Credential delivery is sluggish too, and numerous backend applications rely on that infrastructure. During the preceding afternoon we switched a request-routing application to continuous updates from the coordination system and grew its fleet by roughly half. Operations seemed fine for close to a day, so the connection remains uncertain. Internal trouble surfaced in the early afternoon without affecting players initially. Several hours later we had roughly half our usual concurrent players, and conditions are still worsening.",
+  "triage": {
+   "affected_service": "service-discovery",
+   "trigger": "we switched a request-routing application to continuous updates from the coordination system and grew its fleet by roughly half",
+   "symptoms": [
+    "updates are taking much longer than usual",
+    "credential delivery is sluggish",
+    "shared service-discovery cluster is in poor health"
+   ],
+   "category": null
+  },
+  "real_root_cause": "The outage resulted from two primarily independent performance problems within Consul. First, the recently enabled streaming implementation suffered excessive contention under the combination of very high read and write loads. The streaming implementation used fewer Go channels for concurrency control than the previous long-polling approach. At this workload scale, contention on a shared channel blocked writes, increased CPU usage, and severely degraded Consul performance. The 128-core replacement servers, which used a dual-socket NUMA architecture, aggravated contention on shared resources. Second, the workload exposed a pathological BoltDB performance problem affecting Consul's Raft log persistence. BoltDB retained free pages from deleted log entries in an increasingly large freelist. The database contained approximately 3.8 GB of unused space and a 7.8 MB freelist, which was rewritten during small log appends, causing excessive write latency. Backpressure and full TCP buffers contributed to write times of 2 to 3 seconds on unhealthy leaders. Both problems affected a single shared Consul cluster that supported numerous critical services, amplifying the outage. Monitoring systems also depended on Consul, reducing visibility during diagnosis.",
+  "findings": [
+   {
+    "id": "DAN-211",
+    "deepened": true,
+    "title": "Roblox Return to Service  | Roblox"
+   },
+   {
+    "id": "DAN-020",
+    "deepened": true,
+    "title": "2020-09-25 Incident: Infrastructure connectivity issue impacting multiple systems | Datadog"
+   },
+   {
+    "id": "DAN-148",
+    "deepened": true,
+    "title": "Postmortem of Service Outage at 3.4M CCU"
+   },
+   {
+    "id": "DAN-205",
+    "deepened": false,
+    "title": "Outage Post-Mortem – April 13, 2013 | PagerDuty"
+   },
+   {
+    "id": "DAN-145",
+    "deepened": false,
+    "title": "Discord Status - Unavailable Guilds & Connection Issues"
+   },
+   {
+    "id": "DAN-144",
+    "deepened": false,
+    "title": "Discord Status - Connectivity Issues"
+   },
+   {
+    "id": "DAN-066",
+    "deepened": false,
+    "title": "A Byzantine failure in the real world"
+   },
+   {
+    "id": "DAN-106",
+    "deepened": false,
+    "title": "Summary of the Amazon EC2 and Amazon RDS Service Disruption in the US East Region"
+   }
+  ],
+  "right_incident_in_findings": true,
+  "right_incident_deepened": true,
+  "diagnosis": {
+   "hypotheses": [
+    {
+     "cause": "Enabling continuous Consul streaming on the request-routing application and increasing its fleet by 50% created excessive read/write load and contention on the shared Consul service-discovery cluster, slowing leader election and credential delivery and degrading dependent backend applications.",
+     "based_on": [
+      "DAN-211"
+     ],
+     "matches": "Same component kind (shared Consul service-discovery/coordination cluster), same trigger kind (enabling continuous streaming updates on a traffic-routing service and growing its fleet by about 50%), same delayed symptom pattern (system seemed fine for about a day before health deteriorated), and same downstream impact (services relying on the discovery cluster became slow or unhealthy).",
+     "differs": "The current analyst did not explicitly name Consul or BoltDB, and the current incident’s player impact appeared several hours after the change rather than after roughly one day; the exact mechanism (streaming contention vs. BoltDB pathology) is not confirmed for the current system.",
+     "same_trigger": "yes",
+     "same_component": "yes",
+     "same_mechanism": "yes",
+     "confidence": "high"
+    },
+    {
+     "cause": "The fleet expansion and continuous-update switch caused a thundering herd of registration, deregistration, and discovery queries that overwhelmed the shared service-discovery cluster, making it lose quorum and slowing updates and credential delivery for all dependent services.",
+     "based_on": [
+      "DAN-020"
+     ],
+     "matches": "Same component kind (shared service-discovery/dynamic-configuration cluster), same trigger kind (change to a routing/scaling component that increased discovery traffic), same symptom (discovery cluster unhealthy and dependent services unable to find dependencies or load configuration), and same cascading impact across multiple backend applications.",
+     "differs": "The past incident was triggered by recycling a smaller latency-measuring cluster, not by enabling continuous updates on a routing application; the current incident does not report DNS-cache expiration or a sudden 10x query spike, and no quorum loss is explicitly mentioned.",
+     "same_trigger": "yes",
+     "same_component": "yes",
+     "same_mechanism": "no",
+     "confidence": "medium"
+    },
+    {
+     "cause": "A gradual increase in player load or connection churn saturated the service-discovery infrastructure and its dependent backends, causing slow updates and sluggish credential delivery as the system hit a capacity tipping point.",
+     "based_on": [
+      "DAN-148"
+     ],
+     "matches": "Same symptom direction (performance degrading under load, concurrent-player impact), same component kind (shared platform infrastructure relied on by many services), and same gradual worsening pattern.",
+     "differs": "The past incident was driven by extreme concurrent-user load and specific database/thread-pool saturation, not by a change to service discovery or continuous updates; the current analyst reports a clear infrastructure change before the symptoms, which DAN-148 does not describe.",
+     "same_trigger": "no",
+     "same_component": "no",
+     "same_mechanism": "no",
+     "confidence": "low"
+    }
+   ],
+   "evidence_sufficient": true,
+   "gaps": [
+    "The analyst did not name the coordination technology (e.g., Consul, etcd, ZooKeeper) or confirm whether continuous updates were actually enabled on the routing application.",
+    "No metrics are provided for discovery-cluster latency, leader election, credential delivery times, or fleet size before and after the change.",
+    "It is unclear whether the player-count drop is caused by the discovery-cluster problem or is a separate symptom of broader load.",
+    "No error messages or logs from the discovery cluster or dependent applications are included."
+   ],
+   "next_step": "report",
+   "search_request": "",
+   "questions_for_analyst": []
+  },
+  "model_confidence": [
+   "high",
+   "medium",
+   "low"
+  ],
+  "diagnosis_turns": 1,
+  "prompt_chars": 18995,
+  "research_llm_call_details": [
+   {
+    "call": 1,
+    "seconds": 3.5,
+    "model_seconds": 3.5,
+    "usage": {
+     "input_tokens": 1202,
+     "output_tokens": 293,
+     "total_tokens": 1495
+    },
+    "finish_reason": "tool_calls",
+    "system_prompt_chars": 1968,
+    "messages_chars": 936,
+    "tool_calls": [
+     {
+      "name": "find_similar_incidents",
+      "args": {
+       "sha256": "ab65c28236d8520457ad9db2969497b089c1f6304839aa55faf2de1c906fe624",
+       "chars": 234
+      }
+     }
+    ],
+    "invalid": [],
+    "fields_filled": 0,
+    "prompt_mode": "legacy",
+    "skills": [],
+    "system_prompt_sha256": "2f098a6b7400e86af5cff44a2ff0daf9339636e66a7cd5fb1520b2b2fe2e0b87"
+   },
+   {
+    "call": 2,
+    "seconds": 7.1,
+    "model_seconds": 7.1,
+    "usage": {
+     "input_tokens": 2714,
+     "output_tokens": 889,
+     "total_tokens": 3603
+    },
+    "finish_reason": "tool_calls",
+    "system_prompt_chars": 1968,
+    "messages_chars": 6312,
+    "tool_calls": [
+     {
+      "name": "search_inside_incidents",
+      "args": {
+       "sha256": "ca5c45cd949f54f30571beb57b8ae3d089a12c4d69cd6d44f3339e4b2036b970",
+       "chars": 789
+      }
+     }
+    ],
+    "invalid": [],
+    "fields_filled": 0,
+    "prompt_mode": "legacy",
+    "skills": [],
+    "system_prompt_sha256": "2f098a6b7400e86af5cff44a2ff0daf9339636e66a7cd5fb1520b2b2fe2e0b87"
+   }
+  ],
+  "research_usage_total": {
+   "input_tokens": 3916,
+   "output_tokens": 1182,
+   "total_tokens": 5098,
+   "calls_without_usage": 0
+  },
+  "context_trace": {
+   "mode": "text",
+   "file": "/home/andre/bulk_projetos/treinamento_dell/agents/orchestration/experiments/context_traces/diagnosis_cases_2026-12-01_225008_loop/diagnosis_cases_2026-12-01_225008_loop.jsonl",
+   "research": {
+    "line": 1,
+    "persisted": true,
+    "agent_status": "ok",
+    "record_status": "complete",
+    "status": "complete"
+   },
+   "diagnosis": {
+    "line": 2,
+    "persisted": true,
+    "agent_status": "ok",
+    "record_status": "complete",
+    "status": "complete"
+   }
+  },
+  "rounds": [
+   {
+    "research_round": 1,
+    "request": "",
+    "research_warnings": [],
+    "research_llm_calls": 2,
+    "searches": [
+     {
+      "step": "find_similar_incidents (description)",
+      "query": "Updates are taking much longer than usual.\n\nAnalyst answer: The shared cluster that lets our applications locate one another is in poor health. Creden",
+      "ids": [
+       "DAN-205",
+       "DAN-145",
+       "DAN-148",
+       "DAN-144",
+       "DAN-066",
+       "DAN-106",
+       "DAN-211",
+       "DAN-096",
+       "DAN-029",
+       "DAN-129"
+      ]
+     },
+     {
+      "step": "find_similar_incidents",
+      "query": "service discovery cluster poor health slow updates credential delivery",
+      "ids": [
+       "DAN-020",
+       "DAN-219",
+       "DAN-145",
+       "DAN-109",
+       "DAN-066",
+       "DAN-029",
+       "DAN-210",
+       "DAN-211",
+       "DAN-222",
+       "DAN-220"
+      ]
+     },
+     {
+      "step": "find_similar_incidents",
+      "query": "coordination system continuous updates routing application fleet scaling",
+      "ids": [
+       "DAN-178",
+       "DAN-184",
+       "DAN-208",
+       "DAN-218",
+       "DAN-219",
+       "DAN-143",
+       "DAN-018",
+       "DAN-151",
+       "DAN-106",
+       "DAN-001"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "Consul streaming BoltDB service discovery root cause fix",
+      "ids": [
+       "DAN-211"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "what was the root cause of the failure",
+      "ids": [
+       "DAN-211"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "how the problem was corrected, remediation, action items, prevention, next steps",
+      "ids": [
+       "DAN-211"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "service discovery config failure root cause fix",
+      "ids": [
+       "DAN-020"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "what was the root cause of the failure",
+      "ids": [
+       "DAN-020"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "how the problem was corrected, remediation, action items, prevention, next steps",
+      "ids": [
+       "DAN-020"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "concurrent users load service disruption root cause fix",
+      "ids": [
+       "DAN-148"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "what was the root cause of the failure",
+      "ids": [
+       "DAN-148"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "how the problem was corrected, remediation, action items, prevention, next steps",
+      "ids": [
+       "DAN-148"
+      ]
+     }
+    ],
+    "findings": [
+     {
+      "id": "DAN-211",
+      "deepened": true,
+      "title": "Roblox Return to Service  | Roblox"
+     },
+     {
+      "id": "DAN-020",
+      "deepened": true,
+      "title": "2020-09-25 Incident: Infrastructure connectivity issue impacting multiple systems | Datadog"
+     },
+     {
+      "id": "DAN-148",
+      "deepened": true,
+      "title": "Postmortem of Service Outage at 3.4M CCU"
+     },
+     {
+      "id": "DAN-205",
+      "deepened": false,
+      "title": "Outage Post-Mortem – April 13, 2013 | PagerDuty"
+     },
+     {
+      "id": "DAN-145",
+      "deepened": false,
+      "title": "Discord Status - Unavailable Guilds & Connection Issues"
+     },
+     {
+      "id": "DAN-144",
+      "deepened": false,
+      "title": "Discord Status - Connectivity Issues"
+     },
+     {
+      "id": "DAN-066",
+      "deepened": false,
+      "title": "A Byzantine failure in the real world"
+     },
+     {
+      "id": "DAN-106",
+      "deepened": false,
+      "title": "Summary of the Amazon EC2 and Amazon RDS Service Disruption in the US East Region"
+     }
+    ],
+    "right_incident_in_findings": true,
+    "right_incident_deepened": true,
+    "diagnosis": {
+     "hypotheses": [
+      {
+       "cause": "Enabling continuous Consul streaming on the request-routing application and increasing its fleet by 50% created excessive read/write load and contention on the shared Consul service-discovery cluster, slowing leader election and credential delivery and degrading dependent backend applications.",
+       "based_on": [
+        "DAN-211"
+       ],
+       "matches": "Same component kind (shared Consul service-discovery/coordination cluster), same trigger kind (enabling continuous streaming updates on a traffic-routing service and growing its fleet by about 50%), same delayed symptom pattern (system seemed fine for about a day before health deteriorated), and same downstream impact (services relying on the discovery cluster became slow or unhealthy).",
+       "differs": "The current analyst did not explicitly name Consul or BoltDB, and the current incident’s player impact appeared several hours after the change rather than after roughly one day; the exact mechanism (streaming contention vs. BoltDB pathology) is not confirmed for the current system.",
+       "same_trigger": "yes",
+       "same_component": "yes",
+       "same_mechanism": "yes",
+       "confidence": "high"
+      },
+      {
+       "cause": "The fleet expansion and continuous-update switch caused a thundering herd of registration, deregistration, and discovery queries that overwhelmed the shared service-discovery cluster, making it lose quorum and slowing updates and credential delivery for all dependent services.",
+       "based_on": [
+        "DAN-020"
+       ],
+       "matches": "Same component kind (shared service-discovery/dynamic-configuration cluster), same trigger kind (change to a routing/scaling component that increased discovery traffic), same symptom (discovery cluster unhealthy and dependent services unable to find dependencies or load configuration), and same cascading impact across multiple backend applications.",
+       "differs": "The past incident was triggered by recycling a smaller latency-measuring cluster, not by enabling continuous updates on a routing application; the current incident does not report DNS-cache expiration or a sudden 10x query spike, and no quorum loss is explicitly mentioned.",
+       "same_trigger": "yes",
+       "same_component": "yes",
+       "same_mechanism": "no",
+       "confidence": "medium"
+      },
+      {
+       "cause": "A gradual increase in player load or connection churn saturated the service-discovery infrastructure and its dependent backends, causing slow updates and sluggish credential delivery as the system hit a capacity tipping point.",
+       "based_on": [
+        "DAN-148"
+       ],
+       "matches": "Same symptom direction (performance degrading under load, concurrent-player impact), same component kind (shared platform infrastructure relied on by many services), and same gradual worsening pattern.",
+       "differs": "The past incident was driven by extreme concurrent-user load and specific database/thread-pool saturation, not by a change to service discovery or continuous updates; the current analyst reports a clear infrastructure change before the symptoms, which DAN-148 does not describe.",
+       "same_trigger": "no",
+       "same_component": "no",
+       "same_mechanism": "no",
+       "confidence": "low"
+      }
+     ],
+     "evidence_sufficient": true,
+     "gaps": [
+      "The analyst did not name the coordination technology (e.g., Consul, etcd, ZooKeeper) or confirm whether continuous updates were actually enabled on the routing application.",
+      "No metrics are provided for discovery-cluster latency, leader election, credential delivery times, or fleet size before and after the change.",
+      "It is unclear whether the player-count drop is caused by the discovery-cluster problem or is a separate symptom of broader load.",
+      "No error messages or logs from the discovery cluster or dependent applications are included."
+     ],
+     "next_step": "report",
+     "search_request": "",
+     "questions_for_analyst": []
+    },
+    "model_confidence": [
+     "high",
+     "medium",
+     "low"
+    ],
+    "diagnosis_turns": 1,
+    "prompt_chars": 18995,
+    "research_llm_call_details": [
+     {
+      "call": 1,
+      "seconds": 3.5,
+      "model_seconds": 3.5,
+      "usage": {
+       "input_tokens": 1202,
+       "output_tokens": 293,
+       "total_tokens": 1495
+      },
+      "finish_reason": "tool_calls",
+      "system_prompt_chars": 1968,
+      "messages_chars": 936,
+      "tool_calls": [
+       {
+        "name": "find_similar_incidents",
+        "args": {
+         "sha256": "ab65c28236d8520457ad9db2969497b089c1f6304839aa55faf2de1c906fe624",
+         "chars": 234
+        }
+       }
+      ],
+      "invalid": [],
+      "fields_filled": 0,
+      "prompt_mode": "legacy",
+      "skills": [],
+      "system_prompt_sha256": "2f098a6b7400e86af5cff44a2ff0daf9339636e66a7cd5fb1520b2b2fe2e0b87"
+     },
+     {
+      "call": 2,
+      "seconds": 7.1,
+      "model_seconds": 7.1,
+      "usage": {
+       "input_tokens": 2714,
+       "output_tokens": 889,
+       "total_tokens": 3603
+      },
+      "finish_reason": "tool_calls",
+      "system_prompt_chars": 1968,
+      "messages_chars": 6312,
+      "tool_calls": [
+       {
+        "name": "search_inside_incidents",
+        "args": {
+         "sha256": "ca5c45cd949f54f30571beb57b8ae3d089a12c4d69cd6d44f3339e4b2036b970",
+         "chars": 789
+        }
+       }
+      ],
+      "invalid": [],
+      "fields_filled": 0,
+      "prompt_mode": "legacy",
+      "skills": [],
+      "system_prompt_sha256": "2f098a6b7400e86af5cff44a2ff0daf9339636e66a7cd5fb1520b2b2fe2e0b87"
+     }
+    ],
+    "research_usage_total": {
+     "input_tokens": 3916,
+     "output_tokens": 1182,
+     "total_tokens": 5098,
+     "calls_without_usage": 0
+    },
+    "context_trace": {
+     "mode": "text",
+     "file": "/home/andre/bulk_projetos/treinamento_dell/agents/orchestration/experiments/context_traces/diagnosis_cases_2026-12-01_225008_loop/diagnosis_cases_2026-12-01_225008_loop.jsonl",
+     "research": {
+      "line": 1,
+      "persisted": true,
+      "agent_status": "ok",
+      "record_status": "complete",
+      "status": "complete"
+     },
+     "diagnosis": {
+      "line": 2,
+      "persisted": true,
+      "agent_status": "ok",
+      "record_status": "complete",
+      "status": "complete"
+     }
+    }
+   }
+  ],
+  "seconds": 31
+ }
+]

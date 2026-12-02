@@ -2,8 +2,10 @@
 
 **Data:** 02/12/2026 · **Status:** concluída; **decisão: adotar D como baseline de desenvolvimento**.
 **Protocolo:** `E5_RAG_Integrated_Evaluation_Protocol.md` · **Encerramento da investigação:** `E5_RAG_Investigation_Closure.md`
-**Fonte dos números:** `integrated_rag_eval_final_summary.json` (revisão externa do ChatGPT sobre os arquivos do run
-`integrated_rag_eval_2026-12-02`).
+**Fonte dos números:** `agents/orchestration/experiments/results/integrated_rag_eval_final_summary.json` (revisão externa do ChatGPT sobre os arquivos do run
+`integrated_rag_eval_2026-12-02`). **Notas cegas congeladas:** `agents/orchestration/experiments/results/integrated_blind_scores_frozen.json`
+(SHA-256 `2e75b379…`, o mesmo do resumo). Os dois arquivos foram movidos da raiz para `results/` em 02/12/2026, sem
+alteração do conteúdo. Reprodução em clone limpo: `E5_Reproduction_Clean_Clone.md`.
 
 **Marcação:**
 - **[V]** verificado automaticamente;
