@@ -22,11 +22,20 @@ Outputs (run id = integrated_rag_eval_<date>; never starts with diagnosis_cases_
     context_traces/<run id>/blind/   material for the blind review (configuration hidden; the key is a separate file)
     results/<run id>.metrics.json    automatic metrics per job, per case x configuration and the comparisons (no text)
 
+SKILLS EVALUATION (--skills; E5_Research_Skills_Evaluation_Protocol.md): the same driver with the RAG fixed at D
+(extras=10, dynamic) and the Research prompt mode as the only varying factor: conditional and conditional_procedural,
+8 incidents x 2 modes x 2 repetitions = 32 jobs in ONE run id (integrated_rag_eval_skills_<date>), the two modes
+alternating in order. The control (prompt_mode legacy, RAG D) is NOT rerun: it is the 16 D jobs of the finished run
+integrated_rag_eval_2026-12-02, read from its local files by --metrics and --build-blind (not interleaved with the new
+jobs; see the protocol). modular_all is validated only offline (its text equals the legacy prompt; checked by --dry-run).
+
 Usage (from the repository root; database up; the LLM is called only with --run):
     multiagent_env/bin/python -I agents/orchestration/experiments/run_integrated_rag_eval.py --dry-run
     multiagent_env/bin/python -I agents/orchestration/experiments/run_integrated_rag_eval.py --run [--run-id ID] [--limit N]
     multiagent_env/bin/python -I agents/orchestration/experiments/run_integrated_rag_eval.py --metrics --run-id ID
     multiagent_env/bin/python -I agents/orchestration/experiments/run_integrated_rag_eval.py --build-blind --run-id ID
+    ... --dry-run --skills [--prompt-modes conditional,conditional_procedural]
+    ... --run --skills [--run-id integrated_rag_eval_skills_<date>] [--limit N]    # --metrics/--build-blind: just the run id
 """
 from __future__ import annotations
 
@@ -70,6 +79,15 @@ RUN_ARGS = {"round": TRIAGE_ROUND, "hide_right": False, "loop": True, "prompt_mo
             "live_triage": False}  # = run_diagnosis_cases.py --loop --context-trace text (the 4A captures)
 COMPARISONS = (("A", "B", "consolidation"), ("A", "C", "formatting"), ("B", "D", "formatting with 10 + 10"),
                ("C", "D", "consolidation with the dynamic budget"), ("A", "D", "both"))
+# skills evaluation: the RAG fixed at D, the prompt mode is the factor; the control is the D jobs of the finished run
+SKILL_MODES = ("conditional", "conditional_procedural")
+SKILL_RAG = CONFIGS["D"]
+SKILLS_PREFIX = f"{PREFIX}_skills"
+CONTROL_RUN = "integrated_rag_eval_2026-12-02"   # its D jobs (prompt_mode legacy) are the control
+CONTROL_CONFIG, CONTROL_LABEL = "D", "legacy"
+SKILL_COMPARISONS = (("legacy", "conditional", "conditional skills x the legacy prompt (RAG D)"),
+                     ("legacy", "conditional_procedural", "procedural skills x the legacy prompt (RAG D)"),
+                     ("conditional", "conditional_procedural", "procedural x extracted skills (descriptive)"))
 # the 4B.2 blind rubric (run_causal_diagnosis_4b2.build_blind), unchanged
 BLIND_DIMS = ["historical_cause_compatibility", "grounding_in_delivered_evidence", "current_incident_compatibility",
               "uncertainty_acknowledged", "unsupported_claims"]
@@ -84,10 +102,20 @@ def file_sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def settings() -> dict:
+def skills_hashes(modes) -> dict:
+    """SHA-256 of every file of the skills folders used by the modes: the skill texts must stay as they are for the whole
+    evaluation (checked on every resume, because it is part of the settings)."""
+    from agents.research import prompts as rp
+    dirs = {"conditional": rp.SKILLS_DIR, "conditional_procedural": rp.PROCEDURAL_SKILLS_DIR}
+    return {m: {str(f.relative_to(dirs[m])): file_sha(f) for f in sorted(dirs[m].rglob("*"))
+                if f.is_file() and "__pycache__" not in f.parts} for m in modes}
+
+
+def settings(modes=None) -> dict:
     """Everything that must stay the same across the 64 jobs (and across resumes). The two RAG parameters are not here:
-    they are per job. Nothing secret (no key, no URL)."""
-    return {
+    they are per job. Nothing secret (no key, no URL). modes (skills evaluation): the prompt modes of the run; the prompt
+    mode is then per job and the skill files are hashed."""
+    body = {
         "research": {"model": dotenv_values(ROOT / ".env").get("LLM_MODEL"), "temperature": research.TEMPERATURE,
                      "max_tokens": research.MAX_TOKENS, "timeout": research.TIMEOUT, "max_llm_calls": research.MAX_LLM_CALLS,
                      "max_find_similar": research.MAX_FIND_SIMILAR, "prompt_mode": RUN_ARGS["prompt_mode"],
@@ -101,6 +129,12 @@ def settings() -> dict:
         "triage_run": {"path": str(rdc.TRIAGE_RUN.relative_to(ROOT)), "sha256": file_sha(rdc.TRIAGE_RUN)},
         "causal_reference": {"path": str(cc.REFERENCE.relative_to(ROOT)), "sha256": file_sha(cc.REFERENCE)},
     }
+    if modes:
+        body["research"]["prompt_mode"] = list(modes)
+        body["run_args"] = {**RUN_ARGS, "prompt_mode": "per job"}
+        body["skills_sha256"] = skills_hashes(modes)
+        body["rag"] = SKILL_RAG
+    return body
 
 
 # ---------------------------------------------------------------- plan
@@ -127,6 +161,64 @@ def plan_jobs(cases=CASES, repetitions: int = REPETITIONS) -> list[dict]:
     return jobs
 
 
+def plan_skills_jobs(modes=SKILL_MODES, cases=CASES, repetitions: int = REPETITIONS) -> list[dict]:
+    """The skills evaluation: repetition by repetition, case by case; the modes of a case run next to each other, the one
+    that goes first alternating with the case and the repetition (each mode first as often as the other). The RAG is D in
+    every job. Fixed before any call."""
+    modes = tuple(modes)
+    jobs = []
+    for rep in range(1, repetitions + 1):
+        for index, case in enumerate(cases):
+            shift = (index + rep - 1) % len(modes)
+            for mode in modes[shift:] + modes[:shift]:
+                jobs.append({"job_id": f"{case}|{mode}|rep{rep}", "order": len(jobs) + 1, "case": case, "config": mode,
+                             "prompt_mode": mode, "repetition": rep, **SKILL_RAG})
+    return jobs
+
+
+def prompt_table() -> dict:
+    """Per mode, stage and has_candidates: the skills and the SHA-256 of the system prompt (no model call). modular_all is
+    checked against the legacy prompt: it is validated only by this offline equivalence."""
+    from agents.research import prompts as rp
+    table = {"modular_all_equals_legacy": rp.modular_system_prompt().text == rp.SYSTEM_PROMPT, "modes": {}}
+    for mode in ("legacy", "modular_all", "conditional", "conditional_procedural"):
+        table["modes"][mode] = {}
+        for stage in rp.STAGES:
+            for has in (False, True):
+                text, skills = rp.system_prompt(mode, stage, has)
+                table["modes"][mode][f"{stage}|candidates={has}"] = {"skills": list(skills), "chars": len(text), "sha256": sha(text)}
+    return table
+
+
+def control_status(results_dir: Path = RESULTS, modes=SKILL_MODES) -> dict:
+    """The control run: its files are local (not versioned); when present, its settings must equal the new ones except for
+    the prompt mode, the skill hashes and the RAG note."""
+    path = results_dir / f"{CONTROL_RUN}.manifest.json"
+    out = {"run_id": CONTROL_RUN, "config": CONTROL_CONFIG, "label": CONTROL_LABEL, "available": path.exists(),
+           "interleaved_with_the_new_jobs": False}
+    if path.exists():
+        old_man = json.loads(path.read_text())
+        old, new = old_man["settings"], settings(modes)
+        for d in (old, new):
+            d["research"].pop("prompt_mode", None)
+            d["run_args"].pop("prompt_mode", None)
+        new.pop("skills_sha256", None)
+        new.pop("rag", None)
+        out["settings_equal_but_prompt_mode"] = sha(json.dumps(old, sort_keys=True, default=str)) == sha(json.dumps(new, sort_keys=True, default=str))
+        out["jobs"] = sum(j["config"] == CONTROL_CONFIG for j in old_man["jobs"])
+    return out
+
+
+def skills_manifest(jobs: list[dict], modes=SKILL_MODES, results_dir: Path = RESULTS) -> dict:
+    body = {"evaluation": "E5 Research skills under the RAG baseline D (conditional, conditional_procedural)", "kind": "skills",
+            "rag": SKILL_RAG, "modes": list(modes), "repetitions": REPETITIONS, "cases": CASES,
+            "control": control_status(results_dir, modes), "prompts": prompt_table(),
+            "settings": settings(modes), "jobs_planned": len(jobs), "jobs": jobs}
+    body["jobs_sha256"] = sha(json.dumps(jobs, sort_keys=True))
+    body["settings_sha256"] = sha(json.dumps(body["settings"], sort_keys=True, default=str))
+    return body
+
+
 def manifest(jobs: list[dict]) -> dict:
     body = {"evaluation": "E5 integrated evaluation of the RAG candidates (A/B/C/D)", "configs": CONFIGS,
             "repetitions": REPETITIONS, "cases": CASES, "settings": settings(), "jobs_planned": len(jobs), "jobs": jobs}
@@ -147,13 +239,14 @@ def run_job(job: dict, run_id: str, writer, attempt: int = 1) -> dict:
     t0 = time.time()
     try:
         effective = rdc.apply_rag_config(job["extras"], job["findings_budget"])
-        row = rdc.run_case(job["case"], SimpleNamespace(**RUN_ARGS), writer, run_id, variation(job, attempt))
+        args = {**RUN_ARGS, "prompt_mode": job.get("prompt_mode", "legacy")}
+        row = rdc.run_case(job["case"], SimpleNamespace(**args), writer, run_id, variation(job, attempt))
     finally:
         rdc.apply_rag_config(before["extras"], before["findings_budget"])
     planned = {"extras": job["extras"], "findings_budget": job["findings_budget"]}
     return {"job_id": job["job_id"], "order": job["order"], "case": job["case"], "config": job["config"],
             "repetition": job["repetition"], "attempt": attempt, "variation": variation(job, attempt),
-            "rag_config_planned": planned, "rag_config_effective": effective,
+            "prompt_mode": args["prompt_mode"], "rag_config_planned": planned, "rag_config_effective": effective,
             "config_ok": effective == planned == row.get("rag_config"),
             "status": "execution_error" if "error" in row else "completed", "seconds": round(time.time() - t0, 1),
             "row": row}
@@ -167,13 +260,16 @@ def read_results(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
-def run(jobs: list[dict], run_id: str, results_dir: Path = RESULTS, traces_dir: Path = TRACES, limit: int | None = None) -> dict:
+def run(jobs: list[dict], run_id: str, results_dir: Path = RESULTS, traces_dir: Path = TRACES, limit: int | None = None,
+        man: dict | None = None) -> dict:
     """Runs the jobs not completed yet, one at a time, in the planned order. Resumable with the same run id: the plan
     and the settings must be the same. A job that ended with an execution error runs again (new attempt number, so its
     trace records stay apart)."""
     if not run_id.startswith(PREFIX):
         raise ValueError(f"the run id must start with {PREFIX!r}")
-    man = manifest(jobs)
+    if run_id == CONTROL_RUN:
+        raise ValueError("this is the control run: its results are never written to again")
+    man = man or manifest(jobs)
     man_path, results_path = results_dir / f"{run_id}.manifest.json", results_dir / f"{run_id}.jsonl"
     if man_path.exists():
         old = json.loads(man_path.read_text())
@@ -253,8 +349,15 @@ def job_metrics(job_record: dict, records: list[dict], reference: dict) -> dict:
                      for p in e.get("presented") or []}
     usage = [r.get("research_usage_total") or {} for r in rounds]
     tokens = [u.get("total_tokens") for u in usage]
+    mode = job_record.get("prompt_mode", "legacy")
+    envelopes = [e for per_agent in by_round.values() for e in per_agent.values()]
+    calls = [c for rec in research_recs for c in rec.get("llm_calls", [])]
     out = {"job_id": job_record["job_id"], "case": case, "config": job_record["config"],
-           "repetition": job_record["repetition"], "config_ok": job_record["config_ok"]}
+           "repetition": job_record["repetition"], "config_ok": job_record["config_ok"], "prompt_mode": mode,
+           # the mode in every trace envelope and in every captured Research call is the job's (a mismatch is flagged)
+           "prompt_mode_ok": all(e.get("prompt_mode", mode) == mode for e in envelopes)
+           and all(c.get("prompt_mode", mode) == mode for c in calls),
+           "skills_used": sorted({k for c in calls for k in c.get("skills", [])})}
     out["research"] = {
         "expected_presented": case in presented_any,
         "expected_position_first_call": presented_first.index(case) + 1 if case in presented_first else None,
@@ -364,11 +467,11 @@ def aggregate(per_job: list[dict]) -> dict:
     return out
 
 
-def compare(cells: dict, cases=CASES) -> list[dict]:
+def compare(cells: dict, cases=CASES, comparisons=COMPARISONS) -> list[dict]:
     """For each pair (X, Y) and metric: per case, the difference of the means Y - X; how many cases improve, tie and
     regress (by the metric's direction), and the mean difference over the cases where both exist."""
     out = []
-    for x, y, label in COMPARISONS:
+    for x, y, label in comparisons:
         metrics = {}
         for name, (_, direction) in METRICS.items():
             diffs = {}
@@ -385,20 +488,52 @@ def compare(cells: dict, cases=CASES) -> list[dict]:
     return out
 
 
+def read_manifest(run_id: str, results_dir: Path = RESULTS) -> dict:
+    path = results_dir / f"{run_id}.manifest.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def control_jobs(results_dir: Path = RESULTS, traces_dir: Path = TRACES) -> list[tuple[dict, list[dict]]]:
+    """The control of the skills evaluation: the completed D jobs of the finished run, relabelled "legacy" (job ids, config
+    and prompt mode), each with the trace records of its own run. Read only: nothing is written to that run."""
+    done = latest_completed(read_results(results_dir / f"{CONTROL_RUN}.jsonl"))
+    records = load_traces(CONTROL_RUN, traces_dir)
+    if not done:
+        raise ValueError(f"the control run {CONTROL_RUN} is not in {results_dir} / {traces_dir} (local files, not versioned)")
+    out = []
+    for r in sorted(done.values(), key=lambda r: r["order"]):
+        if r["config"] == CONTROL_CONFIG:
+            out.append(({**r, "job_id": f"{r['case']}|{CONTROL_LABEL}|rep{r['repetition']}", "config": CONTROL_LABEL,
+                         "prompt_mode": "legacy", "control": True}, records))
+    return out
+
+
+def expected_budget(config: str) -> str:
+    return CONFIGS.get(config, SKILL_RAG)["findings_budget"]  # the skills runs and their control are all RAG D
+
+
 def metrics(run_id: str, results_dir: Path = RESULTS, traces_dir: Path = TRACES) -> dict:
+    """Automatic metrics of a run. A skills run (manifest kind "skills") is measured together with its control: the D jobs of
+    the finished run, relabelled "legacy"; the comparisons are then legacy x each mode."""
+    skills = read_manifest(run_id, results_dir).get("kind") == "skills"
     results = read_results(results_dir / f"{run_id}.jsonl")
     done = latest_completed(results)
     records = load_traces(run_id, traces_dir)
     reference = json.loads(cc.REFERENCE.read_text())
     per_job = [job_metrics(r, records, reference) for r in sorted(done.values(), key=lambda r: r["order"])]
+    if skills:
+        per_job += [job_metrics(r, recs, reference) for r, recs in control_jobs(results_dir, traces_dir)]
     cells = aggregate(per_job)
-    body = {"run_id": run_id, "jobs_completed": len(done), "attempts": len(results),
+    body = {"run_id": run_id, "kind": "skills" if skills else "rag", "jobs_completed": len(done), "attempts": len(results),
             "execution_errors": sum(r["status"] == "execution_error" for r in results),
-            "config_problems": [m["job_id"] for m in per_job if not m["config_ok"]
-                                or any(c and c["budget_in_trace"] != CONFIGS[m["config"]]["findings_budget"]
-                                       for c in m["context"].values())],
-            "unit_note": "cases are the unit: the repetitions are averaged per case x configuration; 64 jobs are not 64 observations",
-            "per_job": per_job, "per_case_config": cells, "comparisons": compare(cells)}
+            "config_problems": [m["job_id"] for m in per_job if not m["config_ok"] or not m["prompt_mode_ok"]
+                                or any(c and c["budget_in_trace"] != expected_budget(m["config"]) for c in m["context"].values())],
+            "unit_note": "cases are the unit: the repetitions are averaged per case x configuration; jobs are not independent observations",
+            "per_job": per_job, "per_case_config": cells,
+            "comparisons": compare(cells, comparisons=SKILL_COMPARISONS if skills else COMPARISONS)}
+    if skills:
+        body["control"] = {"run_id": CONTROL_RUN, "jobs": sum(m["config"] == CONTROL_LABEL for m in per_job),
+                           "interleaved_with_the_new_jobs": False}
     (results_dir / f"{run_id}.metrics.json").write_text(json.dumps(body, indent=1))
     return body
 
@@ -411,18 +546,21 @@ def build_blind(run_id: str, results_dir: Path = RESULTS, traces_dir: Path = TRA
     the findings text delivered in the last Diagnosis round and the final answer, plus the empty 4B.2 rubric."""
     done = latest_completed(read_results(results_dir / f"{run_id}.jsonl"))
     records = load_traces(run_id, traces_dir)
-    items = sorted(done.values(), key=lambda r: r["order"])
+    items = [(r, records) for r in sorted(done.values(), key=lambda r: r["order"])]
+    if read_manifest(run_id, results_dir).get("kind") == "skills":  # the control goes into the same blind pass (one judge session)
+        items += control_jobs(results_dir, traces_dir)
     random.Random(sha(run_id)).shuffle(items)
     blind_dir = traces_dir / run_id / "blind"
     blind_dir.mkdir(exist_ok=True)
     packet, key = [], {}
-    for n, r in enumerate(items, 1):
+    for n, (r, records) in enumerate(items, 1):
         bid = f"I{n:02d}"
         row = r["row"]
         by_round = _round_records(records, r)
         last = max(by_round)
         rendered = ((by_round[last].get("diagnosis") or {}).get("record", {}).get("findings_text") or {}).get("rendered") or {}
-        key[bid] = {"job_id": r["job_id"], "config": r["config"], "repetition": r["repetition"], "attempt": r["attempt"]}
+        key[bid] = {"job_id": r["job_id"], "config": r["config"], "repetition": r["repetition"], "attempt": r["attempt"],
+                    **({"prompt_mode": r["prompt_mode"]} if "prompt_mode" in r else {})}
         packet.append({"blind_id": bid, "case": r["case"], "research_round": last,
                        "current_incident": {"description": row["description"], "triage": row["triage"],
                                             "previous_requests": [x["request"] for x in row.get("rounds", [])[1:]]},
@@ -462,6 +600,27 @@ def dry_run(results_dir: Path = RESULTS) -> dict:
             "manifest": str(out)}
 
 
+def dry_run_skills(modes=SKILL_MODES, results_dir: Path = RESULTS) -> dict:
+    """No model call, no search: the cases and saved Triage outputs, the RAG D in effect, the prompt table (modular_all =
+    legacy), the control files, and the plan of 16 jobs per mode; writes the dry-run manifest."""
+    check_cases()
+    before = rdc.rag_config()
+    try:
+        applied = rdc.apply_rag_config(SKILL_RAG["extras"], SKILL_RAG["findings_budget"])
+    finally:
+        rdc.apply_rag_config(before["extras"], before["findings_budget"])
+    jobs = plan_skills_jobs(modes)
+    man = skills_manifest(jobs, modes, results_dir)
+    out = results_dir / f"{SKILLS_PREFIX}_dryrun_manifest_{datetime.now():%Y-%m-%d}.json"
+    out.write_text(json.dumps(man, indent=1, default=str))
+    return {"jobs": len(jobs), "jobs_per_mode": {m: sum(j["prompt_mode"] == m for j in jobs) for m in modes},
+            "rag_applied": applied, "defaults_are_D": before == SKILL_RAG, "restored": rdc.rag_config() == before,
+            "modular_all_equals_legacy": man["prompts"]["modular_all_equals_legacy"], "control": man["control"],
+            "skills_files_hashed": {m: len(v) for m, v in man["settings"]["skills_sha256"].items()},
+            "first_position_per_mode": {m: sum(j["prompt_mode"] == m for j in jobs[::len(modes)]) for m in modes},
+            "jobs_sha256": man["jobs_sha256"], "settings_sha256": man["settings_sha256"], "manifest": str(out)}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = ap.add_mutually_exclusive_group(required=True)
@@ -471,13 +630,31 @@ def main() -> int:
     mode.add_argument("--build-blind", action="store_true", help="blind review material of a run (no model call)")
     ap.add_argument("--run-id", default="")
     ap.add_argument("--limit", type=int, default=None, help="--run: at most N jobs in this session")
+    ap.add_argument("--skills", action="store_true", help="--dry-run/--run: the Research skills evaluation (RAG fixed at D)")
+    ap.add_argument("--prompt-modes", default=",".join(SKILL_MODES), help="--skills: the modes to run (default both)")
     a = ap.parse_args()
+    modes = tuple(m for m in a.prompt_modes.split(",") if m)
+    if a.skills and (not modes or any(m not in SKILL_MODES for m in modes)):
+        print(f"error: --prompt-modes must be some of {SKILL_MODES}", file=sys.stderr)
+        return 2
     if a.dry_run:
-        print(json.dumps(dry_run(), indent=1))
+        print(json.dumps(dry_run_skills(modes) if a.skills else dry_run(), indent=1))
+        return 0
+    if a.run and a.skills:
+        check_cases()
+        run_id = a.run_id or f"{SKILLS_PREFIX}_{datetime.now():%Y-%m-%d}"
+        if not run_id.startswith(SKILLS_PREFIX):
+            print(f"error: a skills run id must start with {SKILLS_PREFIX!r}", file=sys.stderr)
+            return 2
+        jobs = plan_skills_jobs(modes)
+        print(json.dumps(run(jobs, run_id, limit=a.limit, man=skills_manifest(jobs, modes)), indent=1))
         return 0
     if a.run:
         check_cases()
         run_id = a.run_id or f"{PREFIX}_{datetime.now():%Y-%m-%d}"
+        if run_id.startswith(SKILLS_PREFIX):
+            print("error: this id is for the skills evaluation; use --skills", file=sys.stderr)
+            return 2
         print(json.dumps(run(plan_jobs(), run_id, limit=a.limit), indent=1))
         return 0
     if not a.run_id:
