@@ -7,9 +7,23 @@
 Pesquisa (configurações B, C e D, com os experimentos A × C × D; seção 12). A etapa experimental de prompts do
 Pesquisa foi encerrada sem adotar D como padrão. O benchmark isolado do RAG (níveis 1 e 2) foi executado em
 01/12 (`E5_RAG_Retrieval_Benchmark_Results_2026-12-01.md`): a consolidação atual perde 13 de 305 recuperados, e
-`10 + 10` é a candidata prioritária para um experimento futuro (não aprovada para produção). Próxima etapa: a
-instrumentação do contexto entregue aos agentes (`E5_RAG_Context_Instrumentation_Plan.md`), implementada e testada
-offline; o smoke test real aguarda a revisão externa.
+`10 + 10` é a candidata prioritária para um experimento futuro (não aprovada para produção). A instrumentação do
+contexto entregue aos agentes (`E5_RAG_Context_Instrumentation_Plan.md`) foi implementada, revisada e **encerrada**
+depois de três smoke tests reais aprovados (`E5_RAG_Context_Smoke_Test_Results_2026-12-01.md`).
+**Benchmark nível 4A encerrado** (`E5_RAG_Causal_Evidence_Benchmark_4A.md`): cobertura das evidências causais
+em 8 incidentes e 10 rodadas, com uma referência **preliminar** (esquema 2, aprovada preliminarmente e à espera de
+validação humana).
+- **Elementos** (última rodada): 20 `complete`, 16 `partial`, 2 `summary_only`, 31 `absent` e 2 `unknown`.
+  - Dos 25 essenciais, 8 completos.
+  - Dos 22 `required`, 6 completos.
+- **Citações:** das 146, 89 chegaram à mensagem do Diagnóstico; dessas, 33 foram cortadas inteiras pelo limite de 900
+  caracteres. Outras 31 foram descartadas na seleção e 20 não foram recuperadas (DAN-125).
+- **Refinamento** (DAN-121 e DAN-018): custou 21.924 tokens a mais da Pesquisa, sem aumentar a cobertura do
+  post-mortem esperado.
+
+**Próximo: nível 4B.1** (formatação A/B/C sem rodar o Diagnóstico).
+- O replay dos findings congelados reproduz os três hashes capturados nas 10 rodadas (verificado offline).
+- A implementação mínima está proposta, mas não implementada.
 As demais fases ainda não começaram.
 
 ### Como ler este documento

@@ -1,7 +1,8 @@
 # E5 — Plano de instrumentação do contexto entregue aos agentes
 
-**Data:** 01/12/2026 · **Status:** **implementado e testado offline**, com as correções da revisão externa
-(seção 11), ainda sem commit. O smoke test real ainda não foi executado. · **Base:** commit `abb7221`
+**Data:** 01/12/2026 · **Status:** **encerrado**: implementado, revisado (seção 11) e validado por três smoke tests
+reais aprovados (`E5_RAG_Context_Smoke_Test_Results_2026-12-01.md`); ainda sem commit. Uso seguinte: benchmark 4A
+(`E5_RAG_Causal_Evidence_Benchmark_4A.md`). · **Base:** commit `abb7221`
 
 **Objetivo:** registrar **exatamente** o que o Pesquisa e o Diagnóstico recebem, para investigar as perdas de
 informação apontadas na auditoria (`E5_RAG_Diagnostic_Audit.md`, R1–R9), em vez de reconstruí-las por reprodução.
