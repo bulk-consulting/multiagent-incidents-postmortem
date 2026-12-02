@@ -444,7 +444,7 @@ Ficam em claro só identificadores, enums, números, hashes e as notas fixas do 
 
 ### 11.6 Esquema dos registros
 
-`SCHEMA_VERSION` passou de `"1"` para `"2"`; `REDACTION_VERSION` continua `"1"`. As mudanças do v2:
+`SCHEMA_VERSION` passou de `"1"` para `"2"`; `REDACTION_VERSION` continuava `"1"` (**atualização de 02/12/2026: passou a `"2"`**, quando a proteção incluiu `DEEPINFRA_API_KEY` e as chaves exportadas no ambiente; os traces anteriores mantêm `"1"`). As mudanças do v2:
 - **passagens dos achados:** `provenance_status`, mais os campos de ambiguidade (`candidate_chunk_ids`,
   `content_matches`, `resolution`, `ambiguity_reason`);
 - **entradas de `provenance`:** `content_sha256`, ou `{ambiguous, candidates[]}`;

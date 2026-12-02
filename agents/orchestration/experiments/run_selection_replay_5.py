@@ -187,11 +187,15 @@ def validate_selection(calls: list[dict], known: list[str] | set[str]) -> dict:
 
 def settings() -> dict:
     from dotenv import dotenv_values
-    return {"model": dotenv_values(ROOT / ".env").get("LLM_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
+
+    from agents.shared import llm_config
+    body = {"model": llm_config.safe_label("model", dotenv_values(ROOT / ".env").get("LLM_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b")),
             "temperature": agent.TEMPERATURE, "max_completion_tokens": agent.MAX_TOKENS, "timeout": agent.TIMEOUT,
             "tool_choice": "auto", "tools": {t.name: t.tool_call_schema.model_json_schema() for t in tools.TOOLS},
             "client": "agent.llm_with_tools (production)", "retry": "agent._call_with_retry (production)",
             "max_ids_per_call": tools.MAX_POST_MORTEMS_PER_CALL}
+    body.update(llm_config.manifest_fields())  # empty for NIM: the historical settings (and their hash) do not change
+    return body
 
 
 def frozen_digest(contexts) -> str:

@@ -25,7 +25,7 @@ from pathlib import Path
 
 MODES = ("off", "metadata", "text")
 SCHEMA_VERSION = "2"  # 2: provenance statuses, section as a text field, free ids/names from the model as text fields
-REDACTION_VERSION = "1"
+REDACTION_VERSION = "2"  # "2" (2026-12-02): DEEPINFRA_API_KEY in the list and the keys exported in the process environment; "1" in older traces
 
 # Known secret shapes (redaction rule set version REDACTION_VERSION)
 _PATTERNS = [
@@ -36,9 +36,10 @@ _PATTERNS = [
     re.compile(r"(?i)\bAuthorization\s*:\s*\S+"),
     re.compile(r"(?i)\b([a-z][a-z0-9+.\-]*://[^\s:/@]+:)[^\s@/]+@"),  # user:password@ in URLs (keeps the user)
 ]
-# Only these .env keys are loaded, and only to be removed from the texts (never stored, never written)
-_SECRET_ENV_KEYS = ("NVIDIA_API_KEY", "POSTGRES_PASSWORD", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "OPENAI_API_KEY",
-                    "ANTHROPIC_API_KEY", "LANGSMITH_API_KEY", "LANGCHAIN_API_KEY")
+# Only these keys are loaded (from the .env and from the process environment), and only to be removed from the texts (never
+# stored, never written). They are read ONCE per process, on the first redaction: a key configured or changed afterwards needs a restart.
+_SECRET_ENV_KEYS = ("NVIDIA_API_KEY", "DEEPINFRA_API_KEY", "POSTGRES_PASSWORD", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN",
+                    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "LANGSMITH_API_KEY", "LANGCHAIN_API_KEY")
 _secret_values: list[str] | None = None
 _secret_lock = threading.Lock()
 
@@ -56,8 +57,10 @@ def _secrets() -> list[str]:
                 match = re.match(r"^[a-z][a-z0-9+.\-]*://[^:/@]+:([^@]+)@", url)
                 if match and len(match.group(1)) >= 4:
                     values.append(match.group(1))
-            except Exception:  # noqa: BLE001 - no .env: only the patterns apply
+            except Exception:  # noqa: BLE001 - no .env: only the patterns and the exported variables apply
                 values = []
+            # keys exported in the process environment (DeepInfra's is normally set there) are secrets too
+            values += [os.environ[k] for k in _SECRET_ENV_KEYS if len(os.environ.get(k) or "") >= 6]
             _secret_values = sorted(set(values), key=len, reverse=True)
         return _secret_values
 

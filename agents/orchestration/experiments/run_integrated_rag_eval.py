@@ -64,6 +64,7 @@ from agents.orchestration.state import MAX_RESEARCH_ROUNDS  # noqa: E402
 from agents.research import agent as research  # noqa: E402
 from agents.research import tools  # noqa: E402
 from agents.shared import context_trace as ct  # noqa: E402
+from agents.shared import llm_config  # noqa: E402
 from agents.triage import llm  # noqa: E402
 
 RESULTS = HERE / "results"
@@ -116,25 +117,43 @@ def settings(modes=None) -> dict:
     they are per job. Nothing secret (no key, no URL). modes (skills evaluation): the prompt modes of the run; the prompt
     mode is then per job and the skill files are hashed."""
     body = {
-        "research": {"model": dotenv_values(ROOT / ".env").get("LLM_MODEL"), "temperature": research.TEMPERATURE,
+        "research": {"model": llm_config.safe_label("model", dotenv_values(ROOT / ".env").get("LLM_MODEL")), "temperature": research.TEMPERATURE,
                      "max_tokens": research.MAX_TOKENS, "timeout": research.TIMEOUT, "max_llm_calls": research.MAX_LLM_CALLS,
                      "max_find_similar": research.MAX_FIND_SIMILAR, "prompt_mode": RUN_ARGS["prompt_mode"],
                      "n_refinement_candidates": research.N_REFINEMENT_CANDIDATES, "max_findings": research.MAX_FINDINGS,
                      "max_queries_per_call": tools.MAX_QUERIES_PER_CALL, "n_docs_per_query": tools.N_DOCS_PER_QUERY,
                      "max_post_mortems_per_call": tools.MAX_POST_MORTEMS_PER_CALL},
-        "diagnosis": {"model": llm.MODEL, "temperature": diagnosis.TEMPERATURE, "max_tokens": diagnosis.MAX_TOKENS,
+        "diagnosis": {"model": llm_config.safe_label("model", llm.MODEL), "temperature": diagnosis.TEMPERATURE, "max_tokens": diagnosis.MAX_TOKENS,
                       "options": diagnosis.LLM_OPTIONS, "max_turns": diagnosis.MAX_TURNS, "llm_attempts": llm.ATTEMPTS,
                       "max_passage_chars": dp.MAX_PASSAGE_CHARS, "max_total_chars": dp.MAX_TOTAL_CHARS},
         "max_research_rounds": MAX_RESEARCH_ROUNDS, "run_args": RUN_ARGS,
         "triage_run": {"path": str(rdc.TRIAGE_RUN.relative_to(ROOT)), "sha256": file_sha(rdc.TRIAGE_RUN)},
         "causal_reference": {"path": str(cc.REFERENCE.relative_to(ROOT)), "sha256": file_sha(cc.REFERENCE)},
     }
+    # DeepInfra integration: provider, model and endpoint host of the Research client. Empty for NIM, so the settings (and the
+    # hashes) of the historical runs do not change; a run with another provider can never resume or match a NIM one.
+    body["research"].update(llm_config.manifest_fields())
+    mixed = provider_split()
+    if mixed:  # Research on another provider and Diagnosis on NIM: said explicitly (nothing is added for a pure NIM run)
+        body["diagnosis"].update({k: v for k, v in mixed["diagnosis"].items() if k != "model"})
+        body["providers"] = mixed
     if modes:
         body["research"]["prompt_mode"] = list(modes)
         body["run_args"] = {**RUN_ARGS, "prompt_mode": "per job"}
         body["skills_sha256"] = skills_hashes(modes)
         body["rag"] = SKILL_RAG
     return body
+
+
+def provider_split() -> dict | None:
+    """None for a pure NIM run. When the Research agent is on another provider (LLM_PROVIDER) the Diagnosis agent is still on NIM
+    (agents/triage/llm.py): the providers, models and hosts of both, each through llm_config.safe_label, and mixed = True."""
+    research = llm_config.manifest_fields()
+    if not research:
+        return None
+    return {"mixed": True, "research": research,
+            "diagnosis": {"provider": "nim", "model": llm_config.safe_label("model", llm.MODEL),
+                          "endpoint_host": llm_config.safe_label("endpoint_host", llm_config.endpoint_host_of(llm.BASE_URL))}}
 
 
 # ---------------------------------------------------------------- plan
@@ -269,6 +288,7 @@ def run(jobs: list[dict], run_id: str, results_dir: Path = RESULTS, traces_dir: 
         raise ValueError(f"the run id must start with {PREFIX!r}")
     if run_id == CONTROL_RUN:
         raise ValueError("this is the control run: its results are never written to again")
+    llm_config.ensure_whole_pipeline_supported()  # a mixed provider run (Research DeepInfra, Diagnosis NIM): no real run, no resume
     man = man or manifest(jobs)
     man_path, results_path = results_dir / f"{run_id}.manifest.json", results_dir / f"{run_id}.jsonl"
     if man_path.exists():
@@ -597,7 +617,8 @@ def dry_run(results_dir: Path = RESULTS) -> dict:
             positions[j["config"]][k] += 1
     return {"jobs": len(jobs), "configs_applied": applied, "restored": rdc.rag_config() == before, "default": before,
             "positions_per_config": positions, "jobs_sha256": man["jobs_sha256"], "settings_sha256": man["settings_sha256"],
-            "manifest": str(out)}
+            "manifest": str(out), **({"providers": man["settings"]["providers"], "real_run": "blocked (mixed providers)"}
+                                     if "providers" in man["settings"] else {})}
 
 
 def dry_run_skills(modes=SKILL_MODES, results_dir: Path = RESULTS) -> dict:
@@ -618,7 +639,9 @@ def dry_run_skills(modes=SKILL_MODES, results_dir: Path = RESULTS) -> dict:
             "modular_all_equals_legacy": man["prompts"]["modular_all_equals_legacy"], "control": man["control"],
             "skills_files_hashed": {m: len(v) for m, v in man["settings"]["skills_sha256"].items()},
             "first_position_per_mode": {m: sum(j["prompt_mode"] == m for j in jobs[::len(modes)]) for m in modes},
-            "jobs_sha256": man["jobs_sha256"], "settings_sha256": man["settings_sha256"], "manifest": str(out)}
+            "jobs_sha256": man["jobs_sha256"], "settings_sha256": man["settings_sha256"], "manifest": str(out),
+            **({"providers": man["settings"]["providers"], "real_run": "blocked (mixed providers)"}
+               if "providers" in man["settings"] else {})}
 
 
 def main() -> int:

@@ -47,6 +47,7 @@ from agents.diagnosis.schema import parse_diagnosis_answer  # noqa: E402
 from agents.orchestration.experiments import causal_coverage_4a as cc  # noqa: E402
 from agents.orchestration.experiments import causal_format_4b1 as fb  # noqa: E402
 from agents.orchestration.state import MAX_RESEARCH_ROUNDS  # noqa: E402
+from agents.shared import llm_config  # noqa: E402
 from agents.shared import context_trace as ct  # noqa: E402
 from agents.triage import llm  # noqa: E402
 
@@ -63,7 +64,7 @@ def sha(text: str) -> str:
 
 
 def settings() -> dict:
-    return {"model": llm.MODEL, "max_tokens": diagnosis.MAX_TOKENS, "temperature": diagnosis.TEMPERATURE,
+    return {"model": llm_config.safe_label("model", llm.MODEL), "max_tokens": diagnosis.MAX_TOKENS, "temperature": diagnosis.TEMPERATURE,
             "options": diagnosis.LLM_OPTIONS, "max_turns": diagnosis.MAX_TURNS}
 
 

@@ -8,7 +8,8 @@
     refinement_search  code, only in a refinement (a new round asked by the Diagnosis agent): searches with the
                        request and the description, leaving out the incidents already seen, so the LLM reads
                        only NEW candidates
-    agent              LLM (LLM_MODEL in .env, on NVIDIA NIM, via ChatNVIDIA) with tool_choice="auto": decides
+    agent              LLM (NVIDIA NIM by default, LLM_MODEL in .env; DeepInfra only with LLM_PROVIDER=deepinfra, see
+                       agents/shared/llm_config.py; via ChatNVIDIA) with tool_choice="auto": decides
                        whether to call find_similar_incidents, search_inside_incidents or none
     tools              LangGraph ToolNode: runs the tools the LLM asked for (tools.py)
     build_findings     code: incidents + passages (similar / deep search) + log of every search
@@ -33,7 +34,6 @@ import time
 from pathlib import Path
 from typing import Annotated, Literal, Optional, TypedDict
 
-from dotenv import dotenv_values
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
@@ -41,7 +41,7 @@ from langgraph.prebuilt import ToolNode
 from langgraph.types import RetryPolicy
 
 from agents.research import prompts, tools
-from agents.shared import context_trace
+from agents.shared import context_trace, llm_config
 from rag import limite_llm  # calls per minute and long waits on HTTP 429
 
 ROOT = Path(__file__).resolve().parents[2]  # the repository root, where the .env is
@@ -170,15 +170,13 @@ _llm = None
 
 
 def llm_with_tools():
-    """ChatNVIDIA with the two tools and tool_choice="auto" (the model decides if and which one to call)."""
+    """ChatNVIDIA with the two tools and tool_choice="auto" (the model decides if and which one to call). The provider,
+    endpoint, model and key come from agents/shared/llm_config.py: NIM unless LLM_PROVIDER=deepinfra is set (no fallback);
+    the provider is fixed on the first call of the process."""
     global _llm
     if _llm is None:
-        from langchain_nvidia_ai_endpoints import ChatNVIDIA
-        env = dotenv_values(ROOT / ".env")
-        model = ChatNVIDIA(model=env.get("LLM_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
-                           api_key=env["NVIDIA_API_KEY"],
-                           base_url=env.get("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1"),
-                           temperature=TEMPERATURE, max_completion_tokens=MAX_TOKENS, timeout=TIMEOUT)
+        config = llm_config.resolve()
+        model = llm_config.make_chat_model(config, temperature=TEMPERATURE, max_completion_tokens=MAX_TOKENS, timeout=TIMEOUT)
         _llm = model.bind_tools(tools.TOOLS, tool_choice="auto")
     return _llm
 
@@ -221,6 +219,8 @@ def _llm_call_events(cfg, attempts, infos, calls_before, prompt_mode, skills) ->
                            "messages": [context_trace.message_record(m, cfg.mode) for m in history],
                            "response": context_trace.message_record(answer, cfg.mode),
                            "usage": info.get("usage"), "finish_reason": info.get("finish_reason"),
+                           "estimated_cost": info.get("estimated_cost"), "provider": info.get("provider"),
+                           "model": info.get("model"), "endpoint_host": info.get("endpoint_host"),
                            "fields_filled": info.get("fields_filled")})
         except Exception as error:  # noqa: BLE001
             events.append({"type": "llm_call", "llm_call": calls_before + n + 1,
@@ -301,7 +301,9 @@ def _call_llm(history: list) -> tuple[AIMessage, dict]:
     try:
         msg = limite_llm.chamar(invoke, aviso="research agent")
     except Exception as e:
-        print(f"[agent] failed ({type(e).__name__}: {str(e)[:120]}); the graph will try again", flush=True)
+        # the message is printed with the known secrets removed (a provider error can echo what it received); the exception itself
+        # is raised unchanged, so the retries and the 429 recognition do not change
+        print(f"[agent] failed ({type(e).__name__}: {context_trace.redact(str(e))[0][:120]}); the graph will try again", flush=True)
         raise
     info = {"seconds": round(time.time() - start, 1),  # with the waits for the calls-per-minute limit and HTTP 429
             "model_seconds": model_seconds.get("value"),
@@ -311,6 +313,9 @@ def _call_llm(history: list) -> tuple[AIMessage, dict]:
             "text": msg.content if isinstance(msg.content, str) else str(msg.content),
             # input_tokens, output_tokens, total_tokens as the provider counted them; None if it sent no usage
             "usage": dict(msg.usage_metadata) if msg.usage_metadata else None,
+            # 2026-12-02 (DeepInfra integration): the cost the provider reported (response_metadata.token_usage); None when
+            # the provider sends none (NIM does not). Provider, model and endpoint host: see _provider_fields
+            "estimated_cost": _estimated_cost(msg), **_provider_fields(),
             "finish_reason": (msg.response_metadata or {}).get("finish_reason"),  # e.g. "stop", "tool_calls", "length"
             # size of what was sent: the system prompt, and the text of the other messages (tool-call arguments and
             # the tools' schemas are sent too, but are not counted here)
@@ -318,6 +323,26 @@ def _call_llm(history: list) -> tuple[AIMessage, dict]:
             "messages_chars": sum(_chars(m) for m in history if not isinstance(m, SystemMessage))}
     info["fields_filled"] = fill_missing_arguments(msg)
     return msg, info
+
+
+def _estimated_cost(msg: AIMessage):
+    """estimated_cost from response_metadata["token_usage"] as the provider sent it; None (unknown, never 0) when absent
+    or not a number."""
+    usage = (msg.response_metadata or {}).get("token_usage")
+    cost = usage.get("estimated_cost") if isinstance(usage, dict) else None
+    return cost if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None
+
+
+def _provider_fields() -> dict:
+    """provider, model and endpoint_host of the LLM configuration, for the call log. Never the key. An unreadable
+    configuration is recorded as unknown (None): the log must not break a call that already succeeded. Each value goes
+    through llm_config.safe_label: as it is when it has the expected shape and holds no secret, otherwise its hash and size
+    (public_settings already does this; applying it again covers a configuration object that does not)."""
+    try:
+        config = llm_config.public_settings()
+    except Exception:  # noqa: BLE001
+        config = {}
+    return {kind: llm_config.safe_label(kind, config.get(kind)) for kind in llm_config.LABEL_KINDS}
 
 
 def _chars(message) -> int:

@@ -10,6 +10,7 @@ Run from the repository root:
     python -m agents.research.tests.test_metadata_no_text
 """
 import json
+import os
 import re
 
 from langchain_core.messages import AIMessage
@@ -17,6 +18,7 @@ from langchain_core.messages import AIMessage
 from agents.diagnosis import agent as diagnosis
 from agents.research import agent, tools
 from agents.shared import context_trace as ct
+from agents.shared import llm_config
 from agents.triage.tests.checks import Checker
 from rag import limite_llm
 
@@ -109,9 +111,16 @@ def strings(value, path=""):
         yield path, value
 
 
-def allowed(text):
+# The one string with a "/" that a record may carry: the model name of the call log. It comes from the configuration (llm_config),
+# not from the model's answers, and it is allowed ONLY at this path and ONLY when it equals the configured value.
+CONFIGURED_MODEL = llm_config.public_settings()["model"]
+MODEL_PATH = ".llm_calls[].model"
+
+
+def allowed(text, path=""):
     return (re.fullmatch(r"[0-9a-f]{20}|[0-9a-f]{64}", text) or re.fullmatch(r"[A-Za-z0-9_.:|\-]{0,64}", text)
-            or text in NOTES or re.fullmatch(r"\d{4}-\d\d-\d\dT[\d:]+", text))
+            or text in NOTES or re.fullmatch(r"\d{4}-\d\d-\d\dT[\d:]+", text)
+            or (path == MODEL_PATH and text == CONFIGURED_MODEL))
 
 
 research, diag = run("metadata")
@@ -122,7 +131,7 @@ for name, record in (("research", research), ("diagnosis", diag)):
     checker.check(f"{name}: no free text of the fakes anywhere (queries, why, ids, tool names, sections, passages, answers, errors)",
                   MARK not in raw)
     checker.check(f"{name}: no secret and no 'text' field", SECRET not in raw and '"text":' not in raw)
-    leftovers = sorted({(p, s[:50]) for p, s in strings(record) if not allowed(s)})
+    leftovers = sorted({(p, s[:50]) for p, s in strings(record) if not allowed(s, p)})
     checker.check(f"{name}: every string is a hash, an id, an enum-like token or a fixed note", not leftovers)
     for p, s in leftovers[:10]:
         print(f"      left: {p} = {s!r}")
@@ -137,6 +146,48 @@ sections = [p["section"] for e in research["tool_results"] for s in e.get("sourc
 checker.check("section titles of the chunks: hash and size", sections and all(set(x) == {"sha256", "chars"} for x in sections))
 checker.check("the Diagnosis validation error message: hash and size, with the error type",
               diag["turns"][0]["validation"]["error_type"] and set(diag["turns"][0]["validation"]["message"]) == {"sha256", "chars"})
+
+print("\nConfiguration labels (provider, model, endpoint host): from the configuration, never free text")
+calls = research["llm_calls"]
+checker.check("every call carries the configured provider, model and endpoint host, as they are",
+              calls and all((c["provider"], c["model"], c["endpoint_host"])
+                            == tuple(llm_config.public_settings()[k] for k in ("provider", "model", "endpoint_host")) for c in calls))
+checker.check("an arbitrary string with a '/' is NOT allowed by the check at any other path, or at the model path with another value",
+              not allowed("some/other-model", MODEL_PATH) and not allowed(CONFIGURED_MODEL, ".llm_calls[].provider")
+              and not allowed(f"{MARK}/free text", MODEL_PATH))
+real_settings, real_secrets = llm_config.public_settings, ct._secret_values
+saved_key = os.environ.get("DEEPINFRA_API_KEY")
+try:
+    KEY = "FAKE-DEEPINFRA-KEY-123456"
+    hostile = {
+        "free text, a secret and a URL with credentials": {
+            "provider": f"{MARK} not a provider", "model": f"{MARK} model with spaces {SECRET}",
+            "endpoint_host": f"https://user:{SECRET}@evil.example/{MARK}"},
+        "a model name that is the exported key": {"provider": "deepinfra", "model": KEY, "endpoint_host": "api.deepinfra.com"},
+    }
+    for label, settings in hostile.items():
+        os.environ["DEEPINFRA_API_KEY"], ct._secret_values = KEY, None
+        llm_config.public_settings = lambda settings=settings: settings
+        hostile_research, _ = run("metadata")
+        raw_h = json.dumps(hostile_research, ensure_ascii=False)
+        calls_h = hostile_research["llm_calls"]
+        checker.check(f"{label}: neither the text, the secret nor the key is in the record", MARK not in raw_h and SECRET not in raw_h and KEY not in raw_h)
+        checker.check(f"{label}: each unsafe value is recorded as its hash and size only",
+                      calls_h and all(isinstance(c[k], dict) and set(c[k]) == {"sha256", "chars"}
+                                      for c in calls_h for k in (("provider", "model", "endpoint_host") if label.startswith("free")
+                                                                 else ("model",))))
+        checker.check(f"{label}: the leftovers check still passes (no unexpected string anywhere)",
+                      not [(p, s[:40]) for p, s in strings(hostile_research) if not allowed(s, p)])
+    llm_config.public_settings = lambda: (_ for _ in ()).throw(RuntimeError("unreadable configuration"))
+    broken, _ = run("metadata")
+    checker.check("an unreadable configuration is recorded as unknown (null) and does not break the call",
+                  broken["llm_calls"] and all((c["provider"], c["model"], c["endpoint_host"]) == (None, None, None) for c in broken["llm_calls"]))
+finally:
+    llm_config.public_settings, ct._secret_values = real_settings, real_secrets
+    if saved_key is None:
+        os.environ.pop("DEEPINFRA_API_KEY", None)
+    else:
+        os.environ["DEEPINFRA_API_KEY"] = saved_key
 
 research_text, diag_text = run("text")
 print("\nText mode: the texts are there, redacted")

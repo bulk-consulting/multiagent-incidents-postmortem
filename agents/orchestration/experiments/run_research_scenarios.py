@@ -161,7 +161,9 @@ def run_one(job, prompt_mode="legacy", trace_mode="off", writer=None, run_id="")
 CALL_FIELDS = ("seconds", "model_seconds", "usage", "finish_reason", "system_prompt_chars", "messages_chars",
                "tool_calls", "invalid", "fields_filled",
                # 2026-12-01 (phase 2): how the system prompt of the call was built
-               "prompt_mode", "skills", "system_prompt_sha256")
+               "prompt_mode", "skills", "system_prompt_sha256",
+               # 2026-12-02 (DeepInfra integration): the provider's cost and where the call went (None in older logs)
+               "estimated_cost", "provider", "model", "endpoint_host")
 
 
 def call_details(state: dict, capture_mode: str | None = None) -> list[dict]:
