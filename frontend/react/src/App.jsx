@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { deleteIncident, getIncident, listIncidents, sendMessage } from "./api";
+import { deleteIncident, getIncident, listIncidents, renameIncident, sendMessage } from "./api";
 import ChatInput from "./components/ChatInput";
 import IncidentList from "./components/IncidentList";
 import MessageList from "./components/MessageList";
@@ -97,6 +97,17 @@ export default function App() {
     }
   }
 
+  // Runs when the user gives a new title to an incident of the list.
+  async function handleRename(id, title) {
+    setError("");
+    try {
+      await renameIncident(id, title);
+      refreshIncidents();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   // Runs when the user deletes an incident of the list.
   async function handleDelete(id) {
     setError("");
@@ -121,7 +132,7 @@ export default function App() {
 
   return (
     <div className="layout">
-      <IncidentList incidents={incidents} currentId={incidentId} onOpen={handleOpen} onDelete={handleDelete} disabled={loading} />
+      <IncidentList incidents={incidents} currentId={incidentId} onOpen={handleOpen} onRename={handleRename} onDelete={handleDelete} disabled={loading} />
 
       <div className="app">
         <header className="header">

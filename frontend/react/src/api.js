@@ -4,22 +4,18 @@
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000/api/v1";
 
 // Sends one message of the chat and returns what the API answers: { incident_id, seconds, report }.
-// The first message of a conversation goes alone. The next ones also carry the incident_id,
-// so the API finds the conversation it already saved.
+// The first message of a conversation creates the incident (POST /incidents).
+// The next ones go to that incident (POST /incidents/{incident_id}).
 export async function sendMessage(message, incidentId) {
-  const body = { message: message };
-  if (incidentId) {
-    body.incident_id = incidentId;
-  }
-
-  return callApi("/incidents", {
+  const path = incidentId ? `/incidents/${incidentId}` : "/incidents";
+  return callApi(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ message: message }),
   });
 }
 
-// The list of saved incidents, newest first: [{ incident_id, title, updated_at, kind }].
+// The list of saved incidents, newest first: [{ incident_id, title, status, updated_at, ... }].
 export function listIncidents() {
   return callApi("/incidents");
 }
@@ -27,6 +23,15 @@ export function listIncidents() {
 // One saved incident with its whole conversation: { incident_id, title, messages: [...] }.
 export function getIncident(incidentId) {
   return callApi(`/incidents/${incidentId}`);
+}
+
+// Changes the title of a saved incident. The API answers 204 (no content).
+export function renameIncident(incidentId, title) {
+  return callApi(`/incidents/${incidentId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: title }),
+  });
 }
 
 // Deletes a saved incident. The API answers 204 (no content).
