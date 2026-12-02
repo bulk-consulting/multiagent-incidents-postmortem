@@ -27,6 +27,6 @@ Quatro agentes trabalham em sequência:
 4. **Relatório** escreve a resposta final em português ou inglês.
 
 O projeto usa LangGraph para orquestrar os agentes, modelos da NVIDIA NIM, PostgreSQL com pgvector para guardar
-os post-mortems, FastAPI na API e Streamlit no chat.
+os post-mortems, FastAPI na API e React no chat.
 
 > Este README será completado ao final do projeto.

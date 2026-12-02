@@ -1,12 +1,12 @@
-"""Application logic: turns the analyst's conversation into the graph input, runs the graph, returns the report.
+"""What the API does with an incident. The endpoints (api/endpoints) only call this file.
 
-The API endpoints (api/endpoints) only call this file. The graph is the main graph of the 4 agents
-(agents/orchestration/graph.py: Triage -> Research -> Diagnosis -> Report).
+For every message of the chat:
+  1. read the conversation saved in the database;
+  2. run the graph of the 4 agents (Triage -> Research -> Diagnosis -> Report) from the start,
+     with everything the user wrote so far;
+  3. save the new message and the answer.
 
-Every message of the chat is a new, independent run of the graph:
-  - the graph receives everything the analyst wrote in the conversation (build_description);
-  - when the graph needs more information it pauses (interrupt) with questions. For now we do not resume
-    that pause: we send the questions to the chat, and the analyst's answer starts a new run.
+The graph keeps nothing between messages: the conversation saved in the database is the only memory.
 """
 from __future__ import annotations
 
@@ -15,143 +15,165 @@ import time
 import uuid
 from functools import lru_cache
 
-from langgraph.checkpoint.memory import InMemorySaver
-
 from agents.orchestration.graph import build_graph
-from agents.orchestration.state import make_serializer
 from agents.reporting.related import analyst_language
 from agents.reporting.schema import Report
-from api.schemas.incident import IncidentRequest, IncidentResponse
+from api.db import storage
+from api.schemas.incident import IncidentResponse
 
 log = logging.getLogger(__name__)
 
-# The text before the questions, in the analyst's language.
+# The text before the questions, in the user's language.
 QUESTIONS_INTRO = {
     "pt": "Para continuar a investigação, preciso de mais algumas informações:",
     "en": "To continue the investigation, I need some more information:",
 }
 
 
+class IncidentNotFound(Exception):
+    """There is no saved incident with the incident_id that was asked for."""
+
+    def __init__(self, incident_id: str):
+        super().__init__(f"Incident not found: {incident_id}")
+
+
+# ---------------------------------------------------------------- investigate one message
+
+def investigate(message: str, incident_id: str | None = None) -> IncidentResponse:
+    """The main function: one message of the chat comes in, the answer of the system goes out.
+
+    incident_id is None for the first message of a conversation.
+    """
+    # 1. Which incident is this, and what did the user write before?
+    if incident_id:
+        earlier_messages = get_incident(incident_id)["messages"]
+    else:
+        incident_id = f"INC-{uuid.uuid4().hex[:8]}"  # a new incident
+        earlier_messages = []
+
+    # 2. Run the graph.
+    messages_of_user = user_messages(earlier_messages, message)
+    start = time.perf_counter()
+    final_state = run_graph(incident_id, messages_of_user)
+    seconds = round(time.perf_counter() - start, 2)
+
+    # 3. The answer: the questions of the agents, or the report.
+    #    "__interrupt__" means the graph stopped because it needs information from the user.
+    if "__interrupt__" in final_state:
+        report = questions_report(incident_id, messages_of_user, final_state["pending_questions"])
+    else:
+        report = to_report(final_state["report"])
+
+    # 4. Save the message and the answer.
+    triage = final_state.get("triage_result")  # empty when the Triage agent failed
+    storage.save_exchange(
+        incident_id,
+        user_message=message,
+        answer=report.message,
+        report=report.model_dump(mode="json"),
+        seconds=seconds,
+        affected_service=triage.affected_service if triage else None,
+    )
+
+    log.info("%s: done in %.2fs (kind=%s)", incident_id, seconds, report.kind)
+    return IncidentResponse(incident_id=incident_id, seconds=seconds, report=report)
+
+
+def user_messages(earlier_messages: list[dict], new_message: str) -> list[str]:
+    """Everything the user wrote in this conversation, in order. The answers of the system are left out.
+
+    Example: earlier = [user: "uploads fail", assistant: "Which service?"], new = "the storage service"
+    gives ["uploads fail", "the storage service"].
+    """
+    messages = []
+    for message in earlier_messages:
+        if message["role"] == "user":
+            messages.append(message["content"])
+    messages.append(new_message)
+    return messages
+
+
 @lru_cache(maxsize=1)
 def get_graph():
-    """Builds the graph once and reuses it in every request.
-
-    The checkpointer keeps the state of each run in memory (no database). The graph needs one,
-    because the pause for questions (interrupt) only works with a checkpointer.
-    """
-    checkpointer = InMemorySaver(serde=make_serializer())
-    return build_graph(checkpointer=checkpointer)
+    """Builds the graph once and reuses it in every request."""
+    return build_graph()
 
 
-def build_description(request: IncidentRequest) -> str:
-    """Puts together, in one text, everything the analyst wrote in this conversation.
+def run_graph(incident_id: str, messages_of_user: list[str]) -> dict:
+    """Runs the graph, writes one log line per agent and returns the final state of the graph."""
+    graph_input = {
+        "incident_id": incident_id,
+        # The agents read one text: all the messages of the user, with a blank line between them.
+        "description": "\n\n".join(messages_of_user),
+        # Every message after the first one answers a question. The graph uses this count to stop
+        # asking after 3 answers (MAX_ANALYST_ROUNDS); without it, it could ask forever.
+        "analyst_answers": messages_of_user[1:],
+    }
+    log.info("%s: start (%d messages from the user)", incident_id, len(messages_of_user))
 
-    Example: if the analyst first wrote "uploads are failing" and now writes "it is a 401 error",
-    the graph receives both messages, so it understands the whole incident.
-    """
-    analyst_messages = []
-
-    # 1. The messages the analyst wrote before (we skip the system's answers).
-    for old_message in request.history:
-        if old_message.role == "user":
-            analyst_messages.append(old_message.content)
-
-    # 2. The new message.
-    analyst_messages.append(request.message)
-
-    # 3. One text, with a blank line between messages.
-    return "\n\n".join(analyst_messages)
-
-
-def previous_answers(request: IncidentRequest) -> list[str]:
-    """The answers the analyst already gave to the system's questions in this conversation.
-
-    The graph asks the analyst at most MAX_ANALYST_ROUNDS times (3); after that it writes the report with what
-    it has. The graph counts the answers in the state key "analyst_answers", but every message of our chat is a
-    new run, so the graph would always count 0 and could ask forever. Here we give it the count from the chat.
-
-    Example: "uploads fail" (first message), then "the storage service" (answer 1), then "no deploy" (answer 2).
-    """
-    analyst_messages = []
-    for old_message in request.history:
-        if old_message.role == "user":
-            analyst_messages.append(old_message.content)
-    analyst_messages.append(request.message)
-
-    # The first message describes the problem; every message after it answers a question.
-    return analyst_messages[1:]
-
-
-def run_graph(incident_id: str, description: str, answers: list[str]) -> tuple[dict, list[str]]:
-    """Runs the graph step by step and writes one log line per agent.
-
-    Returns (final state, questions). The questions list is empty unless the graph paused to ask the analyst.
-    """
-    graph = get_graph()
-    config = {"configurable": {"thread_id": incident_id}}
-    graph_input = {"incident_id": incident_id, "description": description, "analyst_answers": answers}
-    questions = []
-
-    # stream(): the graph gives us what each node wrote, as soon as the node finishes.
-    for step in graph.stream(graph_input, config, stream_mode="updates"):
-        for node_name, update in step.items():
-
-            # The graph paused to ask the analyst (ask_analyst node).
+    final_state = {}
+    # The graph sends two kinds of news while it runs:
+    #   "updates": what one agent has just written (we log it);
+    #   "values":  the whole state so far (the last one is the final state).
+    for kind, data in get_graph().stream(graph_input, stream_mode=["updates", "values"]):
+        if kind == "values":
+            final_state = data
+            continue
+        for node_name, update in data.items():
             if node_name == "__interrupt__":
-                pause = update[0].value
-                questions = list(pause.get("questions", []))
-                log.info("%s: [pause] %d question(s) for the analyst", incident_id, len(questions))
                 continue
-
-            # Every node writes one line in "trace": how long it took and a summary of its result.
             for line in (update or {}).get("trace", []):
                 log.info("%s: [%s] %ss %s", incident_id, line["node"], line["seconds"], line["summary"])
-
-    final_state = graph.get_state(config).values
-    return final_state, questions
+    return final_state
 
 
-def questions_report(incident_id: str, description: str, questions: list[str]) -> Report:
-    """The answer when the graph paused because information is missing: the questions, in the same shape."""
-    intro = QUESTIONS_INTRO[analyst_language(description)]
+def questions_report(incident_id: str, messages_of_user: list[str], questions: list[str]) -> Report:
+    """The questions of the agents, in the same shape as a report, in the language of the user."""
+    intro = QUESTIONS_INTRO[analyst_language("\n\n".join(messages_of_user))]
     lines = [intro, ""]
     for question in questions:
         lines.append(f"- {question}")
 
-    return Report(
-        incident_id=incident_id,
-        kind="questions",
-        summary=intro,
-        message="\n".join(lines),
-        gaps=questions,
-    )
+    return Report(incident_id=incident_id, kind="questions", summary=intro, message="\n".join(lines), gaps=questions)
 
 
 def to_report(raw_report) -> Report:
-    """The report of the graph as a Report.
-
-    The Reporting agent returns a Report object. The reports built in code (an agent failed, or the problem
-    is already under investigation) are dicts with the same fields. Here all of them become a Report.
-    """
+    """The Reporting agent gives a Report object; the reports built in code are dicts with the same fields."""
     if isinstance(raw_report, Report):
         return raw_report
     return Report.model_validate(raw_report)
 
-# API Logic before sending info to Langgraph
-def investigate(request: IncidentRequest) -> IncidentResponse:
-    incident_id = f"INC-{uuid.uuid4().hex[:8]}"  # no database yet: only to follow the run in the logs
-    description = build_description(request)
-    answers = previous_answers(request)
-    log.info("%s: start (%d chars, %d answers from the analyst)", incident_id, len(description), len(answers))
 
-    start = time.perf_counter()
-    final_state, questions = run_graph(incident_id, description, answers)
-    seconds = round(time.perf_counter() - start, 2)
+# ---------------------------------------------------------------- the saved incidents
 
-    if questions:
-        report = questions_report(incident_id, description, questions)
-    else:
-        report = to_report(final_state["report"])
+def list_incidents() -> list[dict]:
+    """The saved incidents for the list of the frontend, the most recent first."""
+    return storage.list_incidents()
 
-    log.info("%s: done in %.2fs (kind=%s)", incident_id, seconds, report.kind)
-    return IncidentResponse(incident_id=incident_id, seconds=seconds, report=report)
+
+def get_incident(incident_id: str) -> dict:
+    """One saved incident with its whole conversation."""
+    incident = storage.get_incident(incident_id)
+    if incident is None:
+        raise IncidentNotFound(incident_id)
+    return incident
+
+
+def rename_incident(incident_id: str, title: str) -> None:
+    """Changes the title that the list shows."""
+    # 1. Try to rename. The database says False when there is no incident with this id.
+    was_renamed = storage.rename_incident(incident_id, title)
+
+    # 2. Nothing was renamed: tell the endpoint (it answers 404).
+    if not was_renamed:
+        raise IncidentNotFound(incident_id)
+
+
+def delete_incident(incident_id: str) -> None:
+    """Removes an incident with its whole conversation."""
+    # 1. Try to delete. The database says False when there is no incident with this id.
+    was_deleted = storage.delete_incident(incident_id)
+
+    # 2. Nothing was deleted: tell the endpoint (it answers 404).
+    if not was_deleted:
+        raise IncidentNotFound(incident_id)
