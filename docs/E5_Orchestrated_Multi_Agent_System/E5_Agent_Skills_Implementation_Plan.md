@@ -4,8 +4,9 @@
 **Data:** 01/12/2026 (revisão 2, depois da revisão arquitetural externa) · **Base analisada:** branch `skills`, igual à
 `main` no commit `1dfe488`
 **Status:** planejamento aprovado como direção de trabalho. **A investigação do RAG está encerrada (02/12/2026) e
-D é o baseline de desenvolvimento; a próxima etapa é a retomada das Agent Skills** (ver o bloco "Avaliação integrada
-concluída" abaixo). Concluídas em 01/12/2026: Fase 0A, Fase 1 e Fase 2 do
+D é o baseline de desenvolvimento. A avaliação das skills do Pesquisa também está encerrada (02/12/2026): `legacy`
+continua o padrão e as skills ficam como modos experimentais. Próximas etapas: avaliação da integração opcional da
+DeepInfra (com autorização), instrumentação do Diagnóstico e skills do Diagnóstico** (ver os blocos abaixo). Concluídas em 01/12/2026: Fase 0A, Fase 1 e Fase 2 do
 Pesquisa (configurações B, C e D, com os experimentos A × C × D; seção 12). A etapa experimental de prompts do
 Pesquisa foi encerrada sem adotar D como padrão. O benchmark isolado do RAG (níveis 1 e 2) foi executado em
 01/12 (`E5_RAG_Retrieval_Benchmark_Results_2026-12-01.md`): a consolidação atual perde 13 de 305 recuperados, e
@@ -111,6 +112,36 @@ A (legacy) × B (instrução geral de comparação), 36 avaliações.
 - **Próxima etapa:** **retomar as Agent Skills** (Fase 2 em diante, seção 12). As comparações passam a usar **D como
   controle**, com o prompt `legacy`. Os números da Fase 0A e das configurações B, C e D de prompt do Pesquisa (01/12)
   foram medidos com o RAG histórico (A) e só se comparam com execuções feitas com a mesma configuração do RAG.
+
+**Avaliação das skills do Pesquisa sob o RAG D concluída em 02/12/2026** (`E5_Research_Skills_Evaluation_Results.md`;
+protocolo em `E5_Research_Skills_Evaluation_Protocol.md`). **A avaliação das skills do Pesquisa está encerrada.**
+- **Execução:** 32 jobs novos (`conditional` e `conditional_procedural`, 8 incidentes × 2 repetições) contra o controle
+  `legacy` (os 16 jobs D da avaliação integrada, **não intercalado**), RAG fixo em 10 + 10 e `dynamic`, textos das
+  skills intactos, avaliação cega dos 48 jobs numa só sessão, revisão externa.
+- **Decisão [D]:**
+  - **`legacy` continua o padrão do Pesquisa.**
+  - **`modular_all`** fica como alternativa estrutural **equivalente** (idêntica ao legado byte a byte; validada só
+    offline).
+  - **`conditional` e `conditional_procedural`** ficam como **modos experimentais**, sem adoção.
+  - **RAG 10 + 10 e `dynamic` mantido.** Sem novos benchmarks do Pesquisa.
+- **Recuperação e seleção:** ganhos pequenos e concentrados em DAN-018 e DAN-125 (esperado aprofundado, acumulado: 14
+  `legacy`, 16 `conditional`, 15 `conditional_procedural`).
+- **Aprofundamento acumulado ≠ retenção no contexto final:** `conditional` aprofunda mais, mas é o modo que mais perde
+  na última rodada (elementos causais completos 92 → 74, contra 78 → 69 no `legacy`; 12 findings excluídos pelo limite
+  global, contra 9). No DAN-018, o esperado é aprofundado e depois excluído.
+- **Avaliação cega:** nota principal 7,63 no `legacy`, 6,56 no `conditional` e 6,44 no `conditional_procedural`
+  (conjunto 6,06, 5,69 e 5,44); mais afirmações sem sustentação nos dois modos. Os dois pioram em 4 e 5 dos 8 casos, e
+  a queda aumenta sem o melhor caso. **Nenhum modo passa a regra de não regressão.**
+- **Tokens do Pesquisa:** total 180.237 (`legacy`), 156.346 (−13,3%) e 160.452 (−11,0%). **Sem DAN-018 e DAN-197:**
+  71.397, 70.690 (−1,0%) e **121.950 (+70,8%)**; a economia vem desses dois casos, e o procedural custa mais nos
+  outros seis.
+- **Limitações:** controle histórico não intercalado; cegamento parcial; um juiz de IA; referência preliminar; 8
+  incidentes já usados; sem tokens do Diagnóstico; HTTP 429 confunde o tempo; traces brutos não reauditados.
+- **Próximas etapas:**
+  1. **avaliar a integração opcional da DeepInfra**, **mediante autorização**;
+  2. **instrumentação do Diagnóstico** (Fase 0B do Diagnóstico: tokens, `finish_reason`, tentativas, laço escondido);
+  3. **implementação das skills do Diagnóstico** (Fase 4), com `legacy` como padrão, B idêntico ao legado, RAG D como
+     baseline e a medida de **retenção no contexto final**.
 
 As demais fases ainda não começaram.
 
@@ -1045,6 +1076,10 @@ flowchart LR
 
 ### Fase 2 — Pesquisa (skills para uso de ferramentas)
 
+> **Encerramento (02/12/2026):** a avaliação sob o RAG D (`E5_Research_Skills_Evaluation_Results.md`) não adotou nenhum
+> modo. `legacy` continua o padrão; `modular_all` fica como alternativa equivalente; `conditional` e
+> `conditional_procedural` ficam como modos experimentais.
+
 > **Atualização (01/12/2026, fim do dia): configuração D concluída e etapa experimental de prompts encerrada.**
 > - **D** (`conditional_procedural`, commit `2984c15`): skills procedurais em `agents/research/skills_procedural/`,
 >   com a mesma seleção de C.
@@ -1566,7 +1601,7 @@ está o que foi conferido no código.
 - [x] `prompt_builder.py` com `base_head`/`base_tail`/`separator` + teste de reprodução byte a byte.
 - [ ] README de `agents/shared/` — não criado; a documentação está nos docstrings.
 
-**Fase 2 — Pesquisa** (B, C e D concluídas; experimentos A × C × D encerrados)
+**Fase 2 — Pesquisa** (B, C e D concluídas; experimentos A × C × D encerrados; **avaliação sob o RAG D encerrada em 02/12: `legacy` segue o padrão**)
 - [x] `stage` em `run_agent` + `select_skills(stage, has_candidates)` (sem índice da chamada).
 - [x] `prompt_mode` em `run_agent` (padrão `legacy`; modos `legacy`/`modular_all`/`conditional`) e `--prompt-mode` nos dois scripts.
 - [x] Skills `incident-search` (passo 1), `incident-selection` (2–4) e `research-refinement` (5).
@@ -1574,6 +1609,8 @@ está o que foi conferido no código.
 - [x] Testes de seleção, incluindo refinamento sem candidatos e busca vazia; mutações.
 - [x] C com 3 execuções isoladas + 1 integrada; comparação em `E5_comparacao_pesquisa_A_C_2026-12-01.md`; alterações em `E5_alteracoes_pesquisa.md`.
 - [x] D (conteúdo das skills revisado, mantendo a seleção de C): 3 execuções isoladas + 1 integrada; comparação em `E5_comparacao_pesquisa_A_C_D_2026-12-01.md`. Não adotada como padrão.
+- [x] Avaliação sob o RAG D (02/12): `conditional` e `conditional_procedural` × `legacy`, 32 jobs novos, controle histórico, avaliação cega; **nenhum modo adotado** (`E5_Research_Skills_Evaluation_Results.md`).
+- [ ] Avaliar a integração opcional da DeepInfra (só com autorização).
 - [x] Benchmark isolado do RAG, níveis 1 e 2 (`E5_RAG_Retrieval_Benchmark.md`; resultados em `E5_RAG_Retrieval_Benchmark_Results_2026-12-01.md`).
 - [x] Instrumentação do contexto entregue aos agentes (`E5_RAG_Context_Instrumentation_Plan.md`): implementada e testada offline em 01/12 (sem commit).
 - [ ] Smoke test real da instrumentação (depois da revisão externa).
