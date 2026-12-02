@@ -21,9 +21,19 @@ validação humana).
 - **Refinamento** (DAN-121 e DAN-018): custou 21.924 tokens a mais da Pesquisa, sem aumentar a cobertura do
   post-mortem esperado.
 
-**Próximo: nível 4B.1** (formatação A/B/C sem rodar o Diagnóstico).
-- O replay dos findings congelados reproduz os três hashes capturados nas 10 rodadas (verificado offline).
-- A implementação mínima está proposta, mas não implementada.
+**Nível 4B.1 executado offline** (`E5_RAG_Context_Formatting_Benchmark_4B1.md`): 3 formatações × 10 rodadas
+congeladas, sem rodar o Diagnóstico. O replay de A reproduz os hashes nas 10 rodadas.
+- **Última rodada por caso:** elementos completos de 20 (A) para 34 (B, 2.000 por trecho) e **36 (C, sobra até
+  30.000)**; `required` completos de 6 para 11 e 12.
+- **C:** 0 regressões, custo de +28% de caracteres.
+- **B:** exclui findings nas rodadas de refinamento, inclusive o próprio DAN-018 na rodada 2, com regressões.
+- **DAN-211:** os dois mecanismos passam de `summary_only` para `partial`; a parte que falta (chunk 016) foi descartada
+  antes da formatação.
+- **DAN-125:** continua sem cobertura (não recuperado).
+- Cobertura maior **não** prova diagnóstico melhor.
+
+**Próximo:** o nível 4B.2 (Diagnóstico real com as variantes) depende de autorização; a variante D (seleção) vem
+depois.
 As demais fases ainda não começaram.
 
 ### Como ler este documento
