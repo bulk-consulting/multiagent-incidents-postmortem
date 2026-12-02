@@ -3,11 +3,13 @@
 **Projeto:** Incident Copilot (sistema multiagente de investigação de incidentes, treinamento de agentes de IA)
 **Data:** 01/12/2026 (revisão 2, depois da revisão arquitetural externa) · **Base analisada:** branch `skills`, igual à
 `main` no commit `1dfe488`
-**Status:** planejamento aprovado como direção de trabalho. Concluídas em 01/12/2026: Fase 0A, Fase 1 e Fase 2 do
+**Status:** planejamento aprovado como direção de trabalho. **A investigação do RAG está encerrada (02/12/2026) e
+D é o baseline de desenvolvimento; a próxima etapa é a retomada das Agent Skills** (ver o bloco "Avaliação integrada
+concluída" abaixo). Concluídas em 01/12/2026: Fase 0A, Fase 1 e Fase 2 do
 Pesquisa (configurações B, C e D, com os experimentos A × C × D; seção 12). A etapa experimental de prompts do
 Pesquisa foi encerrada sem adotar D como padrão. O benchmark isolado do RAG (níveis 1 e 2) foi executado em
 01/12 (`E5_RAG_Retrieval_Benchmark_Results_2026-12-01.md`): a consolidação atual perde 13 de 305 recuperados, e
-`10 + 10` é a candidata prioritária para um experimento futuro (não aprovada para produção). A instrumentação do
+`10 + 10` foi a candidata prioritária (implementada em 02/12; adotada com o orçamento dinâmico como baseline D depois da avaliação integrada; ver abaixo). A instrumentação do
 contexto entregue aos agentes (`E5_RAG_Context_Instrumentation_Plan.md`) foi implementada, revisada e **encerrada**
 depois de três smoke tests reais aprovados (`E5_RAG_Context_Smoke_Test_Results_2026-12-01.md`).
 **Benchmark nível 4A encerrado** (`E5_RAG_Causal_Evidence_Benchmark_4A.md`): cobertura das evidências causais
@@ -51,6 +53,65 @@ descrição e diversidade, λ = 0,7) contra C, com o mesmo orçamento por findin
 - O D_fill (mesmo orçamento efetivo, secundário) também não supera o C.
 - **Recomendação:** D não é recomendado. A formatação C continua a melhor opção medida; nenhuma mudança de produção foi
   aprovada.
+- **4B.3 encerrado**, com as ressalvas da revisão externa: só 3 rodadas equivalentes, D_fill secundário, seleção e
+  distribuição de caracteres não isoladas. **C continua candidata experimental**, sem implantação.
+
+**Próximo: benchmark nível 3** (representação dos candidatos antes da decisão de aprofundar;
+`E5_RAG_Candidate_Representation_Level3_Feasibility.md`).
+- A representação atual (ID, empresa, título e resumo do catálogo, sem trechos, scores ou origem) foi reconstruída
+  com o hash exato em 13 de 13 listas capturadas, e o histórico da decisão está disponível nos traces `text`.
+- Nos traces atuais, o esperado foi aprofundado sempre que apresentado. As falhas de seleção documentadas (DAN-197,
+  rodada 2) vêm de experimentos sem trace.
+- **Nível 3a executado offline** (`E5_RAG_Candidate_Representation_Level3a_Results.md`): hash de A reproduzido em 16
+  de 16 listas.
+  - **Custo:** B (300 caracteres do melhor chunk) quase dobra a lista (+68% a +101%).
+  - **Ganho:** só 2 citações anotadas do esperado ficam inteiramente visíveis (75 recuperadas ficam fora do corte), e
+    os essenciais quase não aparecem.
+  - **Decisão:** B não se justifica.
+- **Captura direcionada do DAN-197** (rodada 2 da Triagem, `concat`, legacy, 3 execuções): preparada; o runner já
+  seleciona a entrada exata. Aguarda autorização.
+- **Replay único da decisão de aprofundamento** (3b: representação; 5: regras de decisão): proposto, não
+  implementado.
+- **Nível 3 encerrado:** B não será priorizada e o 3b não será executado.
+- **Capturas do DAN-197** (rodada 2 da Triagem, `concat`, legacy): a falha foi reproduzida em 2 de 3 execuções; o
+  DAN-197 aparece em 2º e é aprofundado só na 083927.
+
+**Nível 5 encerrado** (`E5_RAG_Selection_Replay_Level5_Results.md`): replay da decisão de aprofundar em 6 contextos,
+A (legacy) × B (instrução geral de comparação), 36 avaliações.
+- B não melhorou a seleção: 7 contra 6 esperados selecionados, 0/9 nos contextos difíceis nas duas variantes.
+- B custou +7,1% de tokens. **B não adotada**; sem novo ciclo de otimização do prompt.
+
+**Investigação do RAG encerrada em 02/12/2026** (`E5_RAG_Investigation_Closure.md`).
+- **Implementadas como candidatas**, com os **defaults de produção históricos** mantidos até a decisão:
+  - consolidação **10 + 10** (`tools.EXTRA_FROM_LLM`, default 5; `--extras 10`);
+  - **orçamento dinâmico** do texto dos findings no Diagnosis (`prompts.FINDINGS_BUDGET`, default `legacy`;
+    `--findings-budget dynamic`). É a variante C do 4B.1, reproduzida byte a byte nas 10 rodadas congeladas (teste
+    versionado).
+- **Não adotadas:** limite fixo de 2.000 por trecho, MMR como testado, enriquecimento de 300 caracteres e instrução
+  do nível 5.
+- **Regressão offline protegida:** `agents/run_offline_tests.py` com `agents/shared/offline_guard.py`. A proteção
+  bloqueia conexões externas e foi criada depois de chamadas não autorizadas de cinco suítes de integração real em
+  02/12 (registradas no documento de encerramento, seção 4).
+
+**Avaliação integrada concluída em 02/12/2026** (`E5_RAG_Integrated_Evaluation_Results.md`; protocolo em
+`E5_RAG_Integrated_Evaluation_Protocol.md`). **A investigação do RAG está encerrada.**
+- **Execução:** A (histórica), B (só 10 + 10), C (só orçamento dinâmico) e D (as duas); 8 incidentes × 2 repetições =
+  64 execuções, avaliação cega por um juiz de IA, revisão externa dos arquivos.
+- **Decisão [D]:** **D é o novo baseline de desenvolvimento**: `EXTRA_FROM_LLM = 10` e `FINDINGS_BUDGET = "dynamic"`
+  (agora os defaults do código). **A é o controle experimental**, selecionável (`--extras 5 --findings-budget legacy`),
+  e os benchmarks anteriores continuam reproduzíveis. B e C não são priorizadas.
+- **Resultado:** nota cega principal 7,44 em D contra 6,75 em A (conjunto 6,00 contra 5,75); B e C não superam A.
+- **Custo:** o Pesquisa de D gasta **+47,2% de tokens** (180.237 contra 122.483), concentrado em DAN-018 e DAN-197; sem
+  eles, 71.397 contra 71.774. O Diagnóstico não tem tokens medidos.
+- **Regressão no DAN-018:** o esperado deixa de ser aprofundado em 1 de 2 repetições e, na outra, é excluído pelo
+  limite global de 30.000 caracteres (elementos causais completos: 4 em A, 0 em D). Aceita e registrada.
+- **Limitações:** 8 incidentes já usados, 2 repetições, um juiz de IA, sem generalização nem significância; 63,6% do
+  ganho da nota principal vem do DAN-121; latência confundida por HTTP 429.
+- **Sem novos experimentos de RAG.** Os riscos acima são acompanhados na avaliação das skills.
+- **Próxima etapa:** **retomar as Agent Skills** (Fase 2 em diante, seção 12). As comparações passam a usar **D como
+  controle**, com o prompt `legacy`. Os números da Fase 0A e das configurações B, C e D de prompt do Pesquisa (01/12)
+  foram medidos com o RAG histórico (A) e só se comparam com execuções feitas com a mesma configuração do RAG.
+
 As demais fases ainda não começaram.
 
 ### Como ler este documento
@@ -307,7 +368,7 @@ flowchart LR
   - **Este é o ponto mais natural para divulgação progressiva**, porque o prompt de sistema já é montado de novo em cada chamada.
 - **Diagnóstico:**
   - `[system, user]`;
-  - o `user_message` traz a descrição, a triagem, os pedidos anteriores e os achados, com `findings_text` cortado em `MAX_TOTAL_CHARS = 30000` e `MAX_PASSAGE_CHARS = 900` por trecho;
+  - o `user_message` traz a descrição, a triagem, os pedidos anteriores e os achados, com `findings_text` cortado em `MAX_TOTAL_CHARS = 30000` e `MAX_PASSAGE_CHARS = 900` por trecho (o orçamento dinâmico, o default desde a decisão de 02/12 [baseline D], distribui a sobra até 30.000 entre os trechos cortados; o `legacy`, o controle A, corta tudo em 900; ver `E5_RAG_Integrated_Evaluation_Results.md`);
   - cada resposta inválida acrescenta a resposta e o erro;
   - o comentário em `prompts.py` diz que a saída do Pesquisa "can pass 60,000 characters".
 - **Relatório:**
@@ -999,7 +1060,7 @@ flowchart LR
 >   - a 3ª consulta descartada em silêncio;
 >   - candidatos apresentados só com título e resumo;
 >   - trechos cortados em 700, 900 e 1.200 caracteres.
-> - **Próxima etapa:** o benchmark isolado do RAG (seções 8 e 9 da auditoria).
+> - **Próxima etapa (na época):** o benchmark isolado do RAG. **Atualização (02/12/2026):** a investigação do RAG foi encerrada e D é o baseline; a Fase 2 segue com D como controle (ver o bloco "Avaliação integrada concluída" no início).
 >
 > **Status anterior (01/12/2026): configurações B e C concluídas; próxima etapa: configuração D.**
 > - **Fase 1** (commit `be41669`): `agents/shared/skill_loader.py` e `prompt_builder.py`, mais as três skills do
@@ -1516,8 +1577,9 @@ está o que foi conferido no código.
 - [x] Benchmark isolado do RAG, níveis 1 e 2 (`E5_RAG_Retrieval_Benchmark.md`; resultados em `E5_RAG_Retrieval_Benchmark_Results_2026-12-01.md`).
 - [x] Instrumentação do contexto entregue aos agentes (`E5_RAG_Context_Instrumentation_Plan.md`): implementada e testada offline em 01/12 (sem commit).
 - [ ] Smoke test real da instrumentação (depois da revisão externa).
-- [ ] Experimento com o agente completo para a consolidação `10 + 10` (candidata; não aprovada para produção).
-- [ ] Níveis 3, 4 e 5 do benchmark (representação, trechos, seleção do LLM).
+- [x] Experimento com o agente completo para a consolidação `10 + 10`: avaliação integrada de 02/12 (A/B/C/D); D adotado como baseline de desenvolvimento (`E5_RAG_Integrated_Evaluation_Results.md`).
+- [x] Níveis 3, 4 e 5 do benchmark (representação, trechos, seleção do LLM): encerrados em 02/12; investigação do RAG encerrada.
+- [ ] Retomar as Agent Skills com D como controle (próxima etapa).
 
 **Fase 0B — por agente, antes de cada fase**
 - [ ] Combinar com a Mari as mudanças nos arquivos dela.

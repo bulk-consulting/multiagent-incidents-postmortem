@@ -265,9 +265,20 @@ Nas primeiras rodadas, B não exclui nada.
 - **Resumos:** os resumos dos incidentes continuam fora da ligação com as citações.
 - **Regra do C:** é uma regra possível entre várias, decidida antes da execução e sem rótulos. Não foi otimizada.
 
-## 7. Próximos passos (não iniciados)
+## 6.1 Ressalva: como o limite de 30.000 é contado em A e B [V]
 
-- **4B.2:** rodar o Diagnóstico real com A e C (e B, se útil), com as mesmas entradas, três repetições por variante,
-  rubrica às cegas e resultados descritivos. Precisa de autorização.
+- **Como o código atual conta** (`_findings_blocks`), e com ele as variantes A e B: o limite global vale para a
+  **soma dos blocos** dos findings. Os separadores `"\n\n"` entre blocos e a nota de exclusão ("N more past
+  incidents left out for length") ficam de fora, então o texto renderizado pode passar um pouco de 30.000.
+- **Caso sintético:** a revisão externa reproduziu um texto de 30.045 caracteres.
+- **Renderizações reais:** nenhuma das 30 do 4B.1 passou de 30.000. O maior texto de B foi de 28.808 caracteres
+  (soma dos blocos 28.757).
+- **Variante C:** controla o texto **efetivamente renderizado**, com rótulos, separadores e marcadores.
+- **Decisão [D]:** o comportamento de A não foi alterado; A continua sendo o código de produção.
+
+## 7. Próximos passos
+
+- **4B.2:** rodar o Diagnóstico real com A e C, com as mesmas entradas e três repetições por variante. O protocolo
+  e o runner estão preparados (`E5_RAG_Context_Formatting_Diagnosis_4B2.md`); a execução real aguarda autorização.
 - **Variante D (seleção)**, para as perdas anteriores à formatação. Os dados indicam que, depois do C, a maior parte
   do que falta vem do `limit_n` das buscas internas e da consolidação [A].

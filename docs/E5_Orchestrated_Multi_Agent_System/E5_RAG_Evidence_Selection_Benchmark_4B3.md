@@ -1,7 +1,8 @@
 # E5 — Benchmark nível 4B.3: seleção de chunks por relevância e diversidade (C × D)
 
 **Data:** 02/12/2026 · **Base:** 4B.2 consolidado e viabilidade do 4B.3 aprovada
-(`E5_RAG_Evidence_Selection_4B3_Feasibility.md`) · **Status:** executado offline.
+(`E5_RAG_Evidence_Selection_4B3_Feasibility.md`) · **Status:** **encerrado** [D]. Aprovado na revisão externa como experimento concluído; a estratégia D **não** foi
+aprovada como melhoria do sistema. C continua candidata experimental, sem implantação em produção.
 
 Não houve Diagnóstico, Pesquisa, buscas nem chamadas ao LLM, e o banco foi usado só em leitura. A única computação
 nova autorizada foi o embedding local das descrições congeladas.
@@ -36,8 +37,9 @@ causal do que simplesmente ampliar os trechos que o agente escolheu (C, do 4B.1)
    - os chunks de texto recuperados para o incidente, antes dos descartes, na rodada e nas anteriores do mesmo run
      (buscas, buscas internas, auto-deepen);
    - os chunks de C sempre entram, e os chunks de resumo (`-000`) ficam fora;
-   - duplicatas são removidas pelo `chunk_id`, e cada ocorrência fica registrada como proveniência (nas 32 listas de
-     findings: 350 chunks únicos, 788 ocorrências);
+   - duplicatas são removidas pelo `chunk_id`, e cada ocorrência fica registrada como proveniência. Nas 32 listas de
+     candidatos, são **287 IDs distintos de chunks, 350 participações** (um mesmo chunk pode estar em listas de rodadas
+     diferentes) e **788 ocorrências**;
    - o texto vem do trace e é conferido contra o hash do corpus.
 3. **Relevância [V]:** cosseno entre o embedding da descrição congelada e o embedding **guardado** de cada chunk.
    - A descrição é vetorizada com a própria função da recuperação (`rag/busca.vetorizar`): Qwen3-Embedding-0.6B,
@@ -233,3 +235,27 @@ chunks escolhidos pelo agente dos outros candidatos [V].
 - limites de 30.000 e ±2% atendidos;
 - rodadas não equivalentes listadas à parte;
 - traces intactos.
+
+## 9. Ressalvas da revisão externa (encerramento)
+
+**Confirmado pela revisão externa [V]:**
+- 15 de 15 testes unitários;
+- os hashes da referência e do resultado do 4B.1;
+- os hashes e as métricas de C nas 10 rodadas;
+- a reconstrução dos 32 conjuntos de candidatos, sem divergências (287 IDs distintos, 350 participações, 788
+  ocorrências);
+- os resultados consolidados.
+
+**Ressalvas registradas:**
+- **Equivalência:** a comparação principal do D tem só **três** rodadas equivalentes.
+- **D_fill:** é uma análise **secundária**.
+- **Efeitos não isolados:** o D muda a seleção e também a **distribuição individual de caracteres** entre os chunks
+  (cada chunk escolhido recebe uma parte diferente do orçamento do finding).
+- **Orçamento individual:** há uma divergência de **1 caractere** no orçamento do finding DAN-029 em DAN-018 r1
+  (orçamento 4.715, D 4.716), causada pelo corte em fronteira de palavra. Não afeta o limite global.
+- **Arredondamento:** a diferença entre as similaridades capturadas e as recalculadas é reportada com arredondamento
+  de **seis casas decimais** (o "0,0" é o valor arredondado).
+- **Testes de integração:** a revisão externa **não executou** os 5 testes que dependem do banco e do modelo local de
+  embeddings. Eles passaram nesta máquina.
+
+O algoritmo não foi alterado e os resultados não foram recalculados [D].
