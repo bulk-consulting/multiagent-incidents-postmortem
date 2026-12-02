@@ -14,6 +14,10 @@ from pathlib import Path
 from agents.diagnosis import prompts
 from agents.triage.tests.checks import Checker
 
+# Historical control (configuration A): this reference was recorded with the legacy findings text; the production default
+# is "dynamic" since 2026-12-02 (development baseline D), so the control is selected explicitly.
+prompts.FINDINGS_BUDGET = "legacy"
+
 checker = Checker()
 REFERENCE = json.loads((Path(__file__).parent / "fixtures" / "findings_text_reference.json").read_text())
 TRIAGE = {"affected_service": "db", "triggers": ["deploy"], "symptoms": ["errors"]}

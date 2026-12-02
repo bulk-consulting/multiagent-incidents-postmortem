@@ -36,6 +36,10 @@ from agents.orchestration.experiments import causal_coverage_4a as cc  # noqa: E
 from agents.orchestration.state import MAX_RESEARCH_ROUNDS  # noqa: E402
 from agents.shared import context_trace as ct  # noqa: E402
 
+# Reproducibility pin (2026-12-02): the captured runs used the legacy findings formatting; production now defaults to
+# the dynamic budget (agents/diagnosis/prompts.FINDINGS_BUDGET). The replays must rebuild the legacy text (variant A).
+dp.FINDINGS_BUDGET = "legacy"
+
 TRACES = HERE / "context_traces"
 RESULTS = HERE / "results"
 TOTAL = dp.MAX_TOTAL_CHARS          # 30,000

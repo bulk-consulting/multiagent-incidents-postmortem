@@ -22,6 +22,12 @@ from agents.shared import context_trace as ct
 from agents.triage.tests.checks import Checker
 from rag import limite_llm
 
+# Historical control (configuration A): the checks below assume the 10 + 5 consolidation and the 900-character cut of the
+# legacy findings text; the production defaults are 10 + 10 and "dynamic" since 2026-12-02, so the control is explicit.
+tools.EXTRA_FROM_LLM = 5
+from agents.diagnosis import prompts as diagnosis_prompts  # noqa: E402
+diagnosis_prompts.FINDINGS_BUDGET = "legacy"
+
 checker = Checker()
 limite_llm.LLM_RPM = 10_000
 SECRET = "nvapi-SECRETVALUE123456"

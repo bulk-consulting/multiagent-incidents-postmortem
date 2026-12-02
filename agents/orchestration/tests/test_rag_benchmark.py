@@ -93,9 +93,9 @@ checker.check("macro by incident: 4 repetitions of A weigh the same as 1 of B",
 checker.check("empty lists give NaN, not an error", math.isnan(lib.recall_at([], 5)) and math.isnan(lib.mrr([])))
 
 print("\nThe copy of the rules matches the real tool (agents/research/tools.py)")
-checker.check("constants equal the tool's",
+checker.check("constants equal the tool's (the benchmark copy keeps the historical 10 + 5; the tool defaults to 10 + 10 since 2026-12-02, so compare with 5 set explicitly)",
               (lib.N_DOCS_PER_QUERY, lib.EXTRA_FROM_LLM, lib.MAX_QUERIES_PER_CALL)
-              == (tools.N_DOCS_PER_QUERY, tools.EXTRA_FROM_LLM, tools.MAX_QUERIES_PER_CALL))
+              == (tools.N_DOCS_PER_QUERY, 5, tools.MAX_QUERIES_PER_CALL) == (10, 5, 2) and tools.EXTRA_FROM_LLM == 10)
 RANKS = {}
 
 
@@ -104,28 +104,39 @@ def fake_search(query, n_docs, n_passages, exclude=None):
              "best_chunk": {}, "passages": []} for p, s in lib.top_k(RANKS[query], n_docs, exclude or [])]
 
 
-original = tools.search_post_mortems
-tools.search_post_mortems = fake_search
-rng = random.Random(7)
-ok_first, ok_later, trials = 0, 0, 40
-try:
-    for trial in range(trials):
-        ids = [f"DAN-{n:03d}" for n in range(60)]
-        for name in ("desc", "q1", "q2", "q3"):  # rounded scores create ties on purpose
-            RANKS[name] = lib.order_ranking([(i, round(rng.random(), 2)) for i in ids])
-        state = {"description": "desc", "messages": []}
-        text, artifact = tools.find_similar_incidents.func(["q1", "q2", "q3"], state)
-        mine = lib.first_call(RANKS["desc"], [RANKS["q1"], RANKS["q2"]])
-        ok_first += [p["post_mortem_id"] for p in artifact["post_mortems"]] == [p for p, _ in mine["presented"]]
-        state["messages"] = [ToolMessage("", tool_call_id="t1", name="find_similar_incidents", artifact=artifact)]
-        _, artifact2 = tools.find_similar_incidents.func(["q2", "q3"], state)
-        mine2 = lib.later_call([RANKS["q2"], RANKS["q3"]], [p for p, _ in mine["presented"]])
-        ok_later += [p["post_mortem_id"] for p in artifact2["post_mortems"]] == [p for p, _ in mine2["presented"]]
-finally:
-    tools.search_post_mortems = original
+def compare_with_tool(n_extra, trials=40):
+    """The benchmark copy (lib.first_call/later_call with n_extra) against the real tool configured with the same
+    EXTRA_FROM_LLM, on random rankings with ties."""
+    original, saved_extra = tools.search_post_mortems, tools.EXTRA_FROM_LLM
+    tools.search_post_mortems, tools.EXTRA_FROM_LLM = fake_search, n_extra
+    rng = random.Random(7)
+    ok_first = ok_later = 0
+    try:
+        for trial in range(trials):
+            ids = [f"DAN-{n:03d}" for n in range(60)]
+            for name in ("desc", "q1", "q2", "q3"):  # rounded scores create ties on purpose
+                RANKS[name] = lib.order_ranking([(i, round(rng.random(), 2)) for i in ids])
+            state = {"description": "desc", "messages": []}
+            text, artifact = tools.find_similar_incidents.func(["q1", "q2", "q3"], state)
+            mine = lib.first_call(RANKS["desc"], [RANKS["q1"], RANKS["q2"]], n_extra=n_extra)
+            ok_first += [p["post_mortem_id"] for p in artifact["post_mortems"]] == [p for p, _ in mine["presented"]]
+            state["messages"] = [ToolMessage("", tool_call_id="t1", name="find_similar_incidents", artifact=artifact)]
+            _, artifact2 = tools.find_similar_incidents.func(["q2", "q3"], state)
+            mine2 = lib.later_call([RANKS["q2"], RANKS["q3"]], [p for p, _ in mine["presented"]])
+            ok_later += [p["post_mortem_id"] for p in artifact2["post_mortems"]] == [p for p, _ in mine2["presented"]]
+    finally:
+        tools.search_post_mortems, tools.EXTRA_FROM_LLM = original, saved_extra
+    return ok_first, ok_later
+
+
+trials = 40
+ok_first, ok_later = compare_with_tool(lib.EXTRA_FROM_LLM)  # the historical control (10 + 5, set explicitly on the tool)
 checker.check(f"first call: same presented list as the tool in {trials} random cases with ties (3rd query dropped)",
               ok_first == trials, f"{ok_first}/{trials}")
 checker.check(f"later call: same presented list as the tool in {trials} random cases", ok_later == trials, f"{ok_later}/{trials}")
+ok_first10, ok_later10 = compare_with_tool(10)
+checker.check("the baseline 10 + 10 (tools.EXTRA_FROM_LLM = 10, the default) is exactly the benchmark's 10 + 10 rule, first and later call",
+              ok_first10 == trials and ok_later10 == trials and tools.EXTRA_FROM_LLM == 10, f"{ok_first10}/{ok_later10}")
 
 print("\nPersistence of the rankings (no loss of precision)")
 import json  # noqa: E402

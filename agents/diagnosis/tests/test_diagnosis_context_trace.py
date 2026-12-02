@@ -11,6 +11,10 @@ from pathlib import Path
 from agents.diagnosis import agent, prompts
 from agents.shared import context_trace as ct
 from agents.triage.tests.checks import Checker
+
+# Historical control (configuration A): this reference was recorded with the legacy findings text; the production default
+# is "dynamic" since 2026-12-02 (development baseline D), so the control is selected explicitly.
+prompts.FINDINGS_BUDGET = "legacy"
 from rag import limite_llm
 
 checker = Checker()
