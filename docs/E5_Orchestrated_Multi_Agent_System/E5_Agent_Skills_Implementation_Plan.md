@@ -4,10 +4,12 @@
 **Data:** 01/12/2026 (revisão 2, depois da revisão arquitetural externa) · **Base analisada:** branch `skills`, igual à
 `main` no commit `1dfe488`
 **Status:** planejamento aprovado como direção de trabalho. **A investigação do RAG está encerrada (02/12/2026) e
-D é o baseline de desenvolvimento. A avaliação das skills do Pesquisa também está encerrada (02/12/2026): `legacy`
-continua o padrão e as skills ficam como modos experimentais. As etapas 1 (Pesquisa, commit 3c1da57) e 2 (cliente HTTP
-compartilhado e instrumentação do Diagnóstico; versionamento pendente) da integração opcional da DeepInfra estão concluídas e
-validadas; o NIM segue o padrão. Próxima etapa: baseline e skills do Diagnóstico** (ver os blocos abaixo). Concluídas em 01/12/2026: Fase 0A, Fase 1 e Fase 2 do
+D é o baseline de desenvolvimento. A implementação das Agent Skills do Pesquisa e do Diagnóstico está ENCERRADA (02/12/2026; ver a
+seção 23):** a avaliação experimental não encontrou ganho de qualidade (Pesquisa: `conditional` e `conditional_procedural` sem
+adoção; Diagnóstico: `procedural` sem evidência do ganho necessário, 0 de 10 rodadas), e, por uma decisão **arquitetural**
+separada, os modos modulares equivalentes ao legado passaram a ser o padrão de produção (Pesquisa `modular_all`, Diagnóstico
+`skill`); `legacy` e os modos procedurais ficam para reproduzir os experimentos. As integrações da DeepInfra (etapas 1 e 2) estão
+concluídas e validadas; o NIM segue o padrão do projeto. Concluídas em 01/12/2026: Fase 0A, Fase 1 e Fase 2 do
 Pesquisa (configurações B, C e D, com os experimentos A × C × D; seção 12). A etapa experimental de prompts do
 Pesquisa foi encerrada sem adotar D como padrão. O benchmark isolado do RAG (níveis 1 e 2) foi executado em
 01/12 (`E5_RAG_Retrieval_Benchmark_Results_2026-12-01.md`): a consolidação atual perde 13 de 305 recuperados, e
@@ -1703,3 +1705,88 @@ está o que foi conferido no código.
   `pyyaml` 6.0.3.
 - Livro: Dibia, V. *Designing Multi-Agent Systems*. Ele não trata de Agent Skills no sentido do `SKILL.md`: usa
   "skills" como sinônimo de ferramentas (seção 1.4.2.2) e como capacidades declaradas no Agent Card do A2A.
+
+---
+
+## 23. Encerramento da implementação das skills (02/12/2026) [D]
+
+**Dois tipos de decisão, que não se misturam:**
+
+| | Experimental (qualidade) | Arquitetural (organização) |
+|---|---|---|
+| Pergunta | as skills, ou as versões procedurais, melhoram o agente? | o prompt deve ser montado de base + skills? |
+| Pesquisa | **não**: `conditional` e `conditional_procedural` falharam a não regressão (`E5_Research_Skills_Evaluation_Results.md`) | **sim**: `modular_all`, idêntico ao legado byte a byte |
+| Diagnóstico | **não**: `procedural` 4,55/6 contra 4,55/6; 0 de 10 rodadas melhores; tempo +42,45% (`E5_Diagnosis_Skills_Evaluation_Protocol.md`) | **sim**: `skill`, idêntico ao legado byte a byte |
+
+**Padrões de produção (alterados em 02/12/2026):** `agents/research/prompts.py: DEFAULT_PROMPT_MODE = "modular_all"` e
+`agents/diagnosis/prompts.py: DEFAULT_PROMPT_MODE = "skill"`, que são o padrão de `run_agent` dos dois agentes e, portanto, do grafo
+principal (`graph._run_research` e `graph._run_diagnosis` não passam modo). Os prompts enviados ao modelo **não mudam** (testes de
+equivalência com hash de referência: Pesquisa `2f098a6b…`, Diagnóstico `430f7e35…`). O que muda é como são montados e o modo
+registrado na telemetria.
+
+**Baselines históricos preservados:** `legacy` continua disponível e os runners dos experimentos o passam **explicitamente**
+(`run_diagnosis_cases`, `run_diagnosis_config`, `run_causal_diagnosis_4b2` para o Diagnóstico; `--prompt-mode` com padrão `legacy` em
+`run_diagnosis_cases` e `run_research_scenarios`; a avaliação integrada usa `RUN_ARGS["prompt_mode"] = "legacy"`). Modos
+experimentais (`conditional`, `conditional_procedural`, `procedural`) ficam só para reprodução.
+
+**Não mudaram:** regras dos agentes (`rules.py`), schemas, RAG (10 + 10, orçamento dinâmico) e parâmetros de inferência.
+
+**Encerrados:** os experimentos de otimização do Pesquisa, do RAG e do Diagnóstico. **Próximas prioridades:** (1) alinhamento com a Mari
+(Triagem e Relatório, que não receberam skills; o plano da seção 8.2 e 8.4 fica como proposta); (2) avaliação **LLM-as-a-Judge**;
+(3) estudo do código central dos agentes e da orquestração.
+
+### 23.1 Validação final [V]
+
+Duas validações, com papéis diferentes:
+
+- **Offline (comprova o uso efetivo dos modos):** `agents/orchestration/tests/test_production_prompt_modes.py`, 7/7, executa o grafo
+  (`graph._run_research` e `graph._run_diagnosis`) com modelo falso e confere que o Pesquisa monta o prompt em `modular_all` e o
+  Diagnóstico em `skill`, que o modelo recebe o texto do prompt original e que os runners dos baselines passam `legacy`.
+  Regressão offline completa: **50/50 suítes**. Como os prompts são idênticos, a saída do modelo não distingue os modos: só este teste
+  prova que as skills são usadas.
+- **Real, no NVIDIA NIM (valida o pipeline):** incidente `VAL-SKILLS-1`, grafo completo (`run.py --memory`), sem erros visíveis.
+
+| Nó | Resultado | Tempo |
+|---|---|---|
+| Triagem | informação suficiente | 6,7 s |
+| Pesquisa | 8 incidentes; DAN-104 e DAN-219 aprofundados | 20,6 s |
+| Diagnóstico | `report`, `evidence_sufficient=True`, DAN-104 como hipótese principal, confiança alta | 13,6 s |
+| Relatório | diagnóstico com 2 causas, na 1ª tentativa | 13,2 s |
+| **Soma dos agentes** | | **54,1 s** |
+
+A execução real **não** prova o uso das skills (o trace do grafo não registra o modo) nem mede qualidade: é um caso, sem repetição
+e sem comparação com `legacy`. Ela confirma que o pipeline completo funciona com os prompts montados pelas skills, no provedor padrão.
+
+### 23.2 Melhorias futuras (não implementadas, fora desta etapa) [P]
+
+Observações do uso e das avaliações; nenhuma foi iniciada e nenhuma exige nova rodada de otimização do Pesquisa, do RAG ou do prompt:
+
+1. **Separar evidências atuais e históricas.** Hoje o texto do analista (incidente atual) e os trechos de post-mortems de outras
+   empresas aparecem na mesma mensagem; separar explicitamente o que é fato do incidente atual do que é evidência histórica ajudaria a
+   rastrear a sustentação de cada afirmação (as afirmações sem sustentação foram o ponto mais fraco na avaliação cega).
+2. **Calibrar a confiança.** A confiança vem do modelo e é limitada em código (`rules.confidence_limit`); falta medir se `high` acerta
+   mais que `medium` (um único juiz e 8 casos não bastam para calibrar).
+3. **Priorizar as hipóteses.** A ordem das hipóteses não tem critério medido além do julgamento do modelo; as notas por rodada mostram
+   que a principal nem sempre é a mais sustentada.
+4. **Perguntas discriminantes ao analista.** As `questions_for_analyst` hoje são livres; perguntas escolhidas para distinguir entre as
+   hipóteses concorrentes (por exemplo, o que um mecanismo prevê e o outro não) usariam melhor a rodada do analista.
+
+Estas melhorias dependem do alinhamento com a Mari (Reporting e Triagem lêem a saída do Diagnóstico) e da avaliação LLM-as-a-Judge, e
+devem ser medidas pelo juiz, não por novos experimentos de prompt.
+
+### 23.3 Arquivos a versionar (02/12/2026)
+
+Rastreabilidade das skills e da avaliação do Diagnóstico. **Não entram:** `context_traces/` (traces protegidos, ignorados pelo git), o
+pacote e a chave do material cego (`context_traces/<run>/blind/`), os 4 `results/research_scenarios_*_hybrid_rewrite.json`
+intermediários, o `.env` e o banco.
+
+- Código de produção: `agents/research/{prompts,agent}.py`, `agents/diagnosis/{prompts,agent}.py`.
+- Skills: `agents/diagnosis/skills/causal-diagnosis/SKILL.md` e `agents/diagnosis/skills_procedural/causal-diagnosis/SKILL.md`.
+- Runners: `experiments/run_diagnosis_skills_eval.py` (novo) e os `prompt_mode="legacy"` explícitos em `run_diagnosis_cases.py`,
+  `run_diagnosis_config.py` e `run_causal_diagnosis_4b2.py`.
+- Testes: `agents/diagnosis/tests/test_skills.py`, `agents/orchestration/tests/{test_diagnosis_skills_eval,test_production_prompt_modes}.py`
+  (novos); `agents/research/tests/{test_skills,test_prompt_modes,test_procedural_mode}.py` (ajustados).
+- Resultados experimentais: `results/diagnosis_skills_2026-12-02.jsonl` e `.manifest.json` (estruturados, sem texto de prompt nem
+  de resposta; só hashes e contagens), `results/diagnosis_skills_blind_summary.json` (SHA-256 `c040960c…`).
+- Documentação: `E5_Diagnosis_Skills_Evaluation_Protocol.md` (novo), `E5_Research_Skills_Evaluation_Results.md`, este plano,
+  `agents/{diagnosis,research,orchestration}/README.md`.

@@ -91,13 +91,24 @@ vezes acabavam antes da resposta.
 | Arquivo | O que tem |
 |---|---|
 | `agent.py` | `run_agent`: o laço modelo → validação → regras, com até 3 tentativas |
-| `prompts.py` | o prompt de sistema (com um exemplo inventado de resposta) e o texto dos achados que o modelo lê |
+| `prompts.py` | o prompt de sistema (`SYSTEM_PROMPT`, com um exemplo inventado de resposta), a montagem dele com a skill (`system_prompt(mode)`, `DEFAULT_PROMPT_MODE = "skill"`) e o texto dos achados que o modelo lê |
+| `skills/causal-diagnosis/SKILL.md` | os passos 1–4 do prompt (como comparar e escrever as hipóteses) como Agent Skill. **O prompt de produção é montado com ela** (`prompt_mode="skill"`, o padrão): `BASE_HEAD` + a skill + `BASE_TAIL`, idêntico byte a byte ao `SYSTEM_PROMPT` |
+| `skills_procedural/causal-diagnosis/SKILL.md` | a variante procedural da skill (`prompt_mode="procedural"`). **Avaliada e não adotada** (0 de 10 rodadas melhores; `docs/E5_Orchestrated_Multi_Agent_System/E5_Diagnosis_Skills_Evaluation_Protocol.md`, seções 8 e 9); fica só para reproduzir o experimento |
 | `schema.py` | o formato da resposta: `Hypothesis`, `DiagnosisDraft` (o que o modelo escreve) e `DiagnosisResult` (o que o agente devolve) |
 | `rules.py` | as regras em código: `decide`, `check_based_on`, `repeats` |
 | `tests/` | testes sem o modelo |
 | `diagnosis_agent_flow.svg` | o desenho do fluxo |
 
 No grafo, o agente é chamado pelo nó `diagnosis` (`agents/orchestration/graph.py`, função `_run_diagnosis`).
+
+## Skill e modos do prompt
+
+O agente, o grafo principal inclusive, usa `prompt_mode="skill"`. O prompt tem três partes: o papel e as regras (`BASE_HEAD` e
+`BASE_TAIL`, cortados do `SYSTEM_PROMPT`) e a skill `causal-diagnosis` no meio (o "como comparar": passos 1–4). Juntas dão o **mesmo
+texto** do `SYSTEM_PROMPT`; o Diagnóstico não tem ferramentas, então há uma skill só, sempre carregada. O `legacy` (o próprio `SYSTEM_PROMPT`)
+continua disponível, e os experimentos históricos o passam explicitamente. As regras de decisão ficam em `rules.py`, nunca na skill.
+`telemetry_out` e o trace registram `prompt_mode` e `skills`. Se mudar o texto do prompt ou `MAX_HYPOTHESES`, o teste `test_skills` falha
+até a skill ser atualizada junto.
 
 ## Como rodar os testes
 
@@ -107,6 +118,7 @@ A partir da raiz do repositório:
 # sem o modelo (instantâneos)
 multiagent_env/bin/python -m agents.diagnosis.tests.test_schema        # formato e regras de decisão
 multiagent_env/bin/python -m agents.diagnosis.tests.test_agent_rules   # o laço, com um modelo falso
+multiagent_env/bin/python -m agents.diagnosis.tests.test_skills        # a skill: prompt `skill` idêntico ao `legacy` (e a variante procedural)
 
 # com o modelo, nos 12 casos reescritos (banco no ar e NVIDIA_API_KEY no .env)
 multiagent_env/bin/python -I agents/orchestration/experiments/run_diagnosis_cases.py --loop
@@ -127,6 +139,12 @@ multiagent_env/bin/python -I agents/orchestration/experiments/run_diagnosis_case
 - **Custo da regra do gatilho desconhecido:** quando o gatilho não é conhecido, o agente sempre gasta uma rodada a
   mais antes de aceitar. Em 3 casos (DAN-004, 121, 154), a resposta final foi a mesma da 1ª rodada.
 - **Depende dos trechos do Pesquisa:** sem um incidente aprofundado, a evidência nunca basta.
+
+## Melhorias futuras (não implementadas)
+
+Separar as evidências do incidente atual das históricas; calibrar a confiança; priorizar as hipóteses; perguntas discriminantes ao
+analista. Detalhes na seção 23.2 de `docs/E5_Orchestrated_Multi_Agent_System/E5_Agent_Skills_Implementation_Plan.md`. Os experimentos de
+otimização do Diagnóstico estão encerrados.
 
 ## Telemetria
 

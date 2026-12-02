@@ -58,7 +58,7 @@ def findings_for(case_id, hidden):
         return json.loads(path.read_text())
     description, triage = triage_output(case_id, 1)
     tools.HIDDEN_IDS = {case_id} if hidden else set()
-    state = research.run_agent(description, triage["symptoms"])
+    state = research.run_agent(description, triage["symptoms"], prompt_mode="legacy")  # the baselines stay legacy
     tools.HIDDEN_IDS = set()
     data = {"case": case_id, "hidden": hidden, "description": description, "triage": triage,
             "warnings": (state.get("plan") or {}).get("warnings", []), "findings": state["findings"]}
@@ -87,7 +87,7 @@ def main() -> None:
                 t0 = time.time()
                 row = {"config": name, "label": cfg["label"], "rep": rep, "case": case_id, "hidden": d["hidden"]}
                 try:
-                    result, messages = diagnosis.run_agent(d["description"], d["triage"], d["findings"], 1, 3)
+                    result, messages = diagnosis.run_agent(d["description"], d["triage"], d["findings"], 1, 3, prompt_mode="legacy")
                     row["diagnosis"] = result.model_dump()
                     row["turns"] = sum(m["role"] == "assistant" for m in messages)
                 except Exception as e:  # record it and go on

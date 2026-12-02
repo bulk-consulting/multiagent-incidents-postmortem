@@ -15,7 +15,7 @@ The agent has no tool: when the evidence is not enough, it asks the graph for a 
 data from the analyst (ask_analyst). Every model call goes through rag/limite_llm.py (calls per minute + long waits
 on HTTP 429).
 """
-from agents.diagnosis.prompts import SYSTEM_PROMPT, user_message
+from agents.diagnosis.prompts import DEFAULT_PROMPT_MODE, system_prompt, user_message
 from agents.diagnosis.rules import check_based_on, decide, repeats
 from agents.diagnosis.schema import parse_diagnosis_answer
 from agents.triage.llm import call_meta, chat, summarize_calls
@@ -38,17 +38,23 @@ def _chat(messages):
 
 
 def run_agent(description, triage, findings, research_round=1, max_rounds=3, previous_requests=None,
-              trace_config=None, trace_out=None, telemetry_out=None):
+              trace_config=None, trace_out=None, telemetry_out=None, prompt_mode=DEFAULT_PROMPT_MODE):
     """previous_requests: the search requests already made in this investigation (a new one must not repeat them).
     trace_config / trace_out: experimental context capture (agents/shared/context_trace.py). When trace_config is on
     and trace_out is a dict, it is filled with what the model received; nothing else changes.
     telemetry_out: a dict filled (also when the agent fails, and whatever trace_config is) with the metadata of every model
     call of this round, the extra calls for invalid answers included: "llm_calls" (one entry per call: the metadata of
     agents/triage/llm.py Reply.meta, or None for a client that returns a plain dict) and "usage" (llm.summarize_calls: totals
-    that are None when any call lacks the value, and the sum of what is known). It never changes the result."""
+    that are None when any call lacks the value, and the sum of what is known). It never changes the result.
+    prompt_mode: "skill" (default, production: the prompt built with the causal-diagnosis skill, identical to the legacy one),
+    "legacy" (the SYSTEM_PROMPT; the historical baseline, which the experiment runners pass explicitly) or "procedural" (the
+    procedural variant of the skill, another text, not adopted; prompts.system_prompt). The mode and the skills used are recorded in telemetry_out and in the trace."""
     capture = trace_out if (trace_config is not None and trace_config.on and isinstance(trace_out, dict)) else None
+    system_text, skills = system_prompt(prompt_mode)
+    if isinstance(telemetry_out, dict):
+        telemetry_out.update({"prompt_mode": prompt_mode, "skills": list(skills)})
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_text},
         {"role": "user", "content": user_message(description, triage, findings, research_round, max_rounds,
                                                  previous_requests)},
     ]
@@ -56,7 +62,7 @@ def run_agent(description, triage, findings, research_round=1, max_rounds=3, pre
     deepened_ids = [r["post_mortem_id"] for r in findings if r.get("deepened")]
     metas = []
     if capture is not None:
-        _start_trace(capture, trace_config, findings, research_round, max_rounds, messages)
+        _start_trace(capture, trace_config, findings, research_round, max_rounds, messages, prompt_mode, skills)
     for turn in range(MAX_TURNS):
         passed = list(messages) if capture is not None else None
         reply = _chat(messages)
@@ -107,7 +113,7 @@ def _capture_step(capture, stage, fn):
         capture["status"] = "incomplete"
 
 
-def _start_trace(capture, cfg, findings, research_round, max_rounds, messages):
+def _start_trace(capture, cfg, findings, research_round, max_rounds, messages, prompt_mode=DEFAULT_PROMPT_MODE, skills=()):
     def step():
         from agents.diagnosis.prompts import findings_text_trace
         from agents.shared import context_trace
@@ -115,6 +121,7 @@ def _start_trace(capture, cfg, findings, research_round, max_rounds, messages):
         capture.update({
             "schema_version": context_trace.SCHEMA_VERSION, "mode": cfg.mode, "ids": dict(cfg.ids), "agent": "diagnosis",
             "research_round": research_round, "max_rounds": max_rounds,
+            "prompt_mode": prompt_mode, "skills": list(skills),
             "model_settings": {"max_tokens": MAX_TOKENS, "temperature": TEMPERATURE, "options": LLM_OPTIONS},
             "findings_received": [{"post_mortem_id": f["post_mortem_id"], "deepened": bool(f.get("deepened")),
                                    "passage_keys": [key(f["post_mortem_id"], d) for d in f.get("passages", [])]}

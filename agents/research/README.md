@@ -136,6 +136,15 @@ variáveis da DeepInfra, e o provedor é fixado na primeira chamada do processo.
 
 No grafo, o agente é chamado pelo nó `research` (`agents/orchestration/graph.py`, função `_run_research`).
 
+## Skills e modos do prompt
+
+O prompt de sistema de produção é montado com as 3 skills de `skills/` (`incident-search`, `incident-selection`,
+`research-refinement`): `BASE_HEAD` + as skills + `BASE_TAIL`, no modo **`modular_all`** (`prompts.DEFAULT_PROMPT_MODE`, o padrão de
+`run_agent` e do grafo principal). O texto é **idêntico, byte a byte, ao `SYSTEM_PROMPT`** (`legacy`); o que muda é a organização e o
+registro do modo e do hash em cada chamada. Os outros modos existem só para reproduzir experimentos: `legacy` (o baseline histórico, que
+os runners passam explicitamente), `conditional` e `conditional_procedural` (avaliados e **não adotados**; ver
+`docs/E5_Orchestrated_Multi_Agent_System/E5_Research_Skills_Evaluation_Results.md`).
+
 ## Como rodar os testes
 
 A partir da raiz do repositório:

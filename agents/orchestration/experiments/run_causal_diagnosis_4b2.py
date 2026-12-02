@@ -180,7 +180,7 @@ def run_job(rnd: dict, job: dict, client=None) -> tuple[dict, dict]:
     start = time.time()
     diagnosis.user_message, diagnosis.chat = frozen_user_message, recording_chat
     try:
-        result, messages = diagnosis.run_agent(*frozen)
+        result, messages = diagnosis.run_agent(*frozen, prompt_mode="legacy")  # the baseline stays legacy
         status = "completed"
     except AssertionError:
         raise

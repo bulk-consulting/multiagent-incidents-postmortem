@@ -137,7 +137,7 @@ def run_case(case_id: str, a, writer=None, run_id: str = "", variation: str | No
                 result, messages = diagnosis.run_agent(description, triage, findings, rnd, MAX_RESEARCH_ROUNDS,
                                                        [request] if request else [],
                                                        **({"trace_config": d_cfg, "trace_out": d_out} if d_cfg else {}),
-                                                       telemetry_out=d_tel)
+                                                       telemetry_out=d_tel, prompt_mode="legacy")  # the baselines stay legacy
             except Exception as error:
                 d_error = error
                 raise

@@ -1,6 +1,7 @@
 # E5 — Avaliação das skills do Pesquisa sob o baseline D: resultados e decisão
 
-**Data:** 02/12/2026 · **Status:** concluída; **nenhum modo de skills adotado; `legacy` continua o padrão**.
+**Data:** 02/12/2026 · **Status:** concluída; **nenhum modo de skills adotado como ganho de qualidade** (a decisão experimental, seção 1).
+Depois, por uma decisão **arquitetural** separada (seção 1.1), `modular_all` (idêntico ao `legacy`) passou a ser o padrão de produção.
 **Protocolo:** `E5_Research_Skills_Evaluation_Protocol.md` · **Baseline do RAG:** `E5_RAG_Integrated_Evaluation_Results.md`
 **Fonte dos números:** `agents/orchestration/experiments/results/research_skills_eval_final_summary.json` (revisão externa do ChatGPT sobre o run
 `integrated_rag_eval_skills_2026-12-02`, o controle `legacy` e as notas cegas congeladas). **Notas cegas congeladas:**
@@ -23,8 +24,22 @@ raiz para `results/` em 02/12/2026, sem alteração do conteúdo. Reprodução e
 | RAG | **10 + 10 e `dynamic`**, sem mudança |
 | Novos benchmarks do Pesquisa | **nenhum** |
 
+> **Atualização (02/12/2026, depois desta decisão).** A coluna "Padrão do Pesquisa" abaixo é a decisão **experimental** do dia. Veja a
+> seção 1.1: o padrão de produção passou a ser `modular_all`, por equivalência e organização, não por ganho medido.
+
 A avaliação das skills do Pesquisa está **encerrada**. Os dois modos foram avaliados de forma independente, como o
 protocolo exige; nenhum cumpriu a regra de não regressão (seção 4).
+
+### 1.1 Decisão arquitetural, separada da avaliação [D]
+
+- **Experimental (acima):** `conditional` e `conditional_procedural` não cumpriram a regra de não regressão e não são adotados. Isto
+  **não muda**.
+- **Arquitetural (02/12/2026):** o Pesquisa passa a montar o prompt de produção com as skills, no modo **`modular_all`** (`BASE_HEAD` + as 3
+  skills + `BASE_TAIL`), cujo texto é **idêntico, byte a byte, ao `SYSTEM_PROMPT`** (hash `2f098a6b…`, 1.968 caracteres, testado). O
+  comportamento não muda; o procedimento fica em arquivos versionados, com hash registrado em cada chamada, na mesma infraestrutura do Diagnóstico.
+  Não se afirma ganho de qualidade.
+- **Preservados para reprodução:** `legacy` (o baseline histórico; os runners o passam explicitamente), `conditional` e
+  `conditional_procedural`. `DEFAULT_PROMPT_MODE = "modular_all"` em `agents/research/prompts.py`.
 
 ## 2. Execução [V]
 
@@ -181,6 +196,11 @@ O Diagnóstico não registra tokens, então o custo do pipeline é parcial.
 10. **Tokens do Diagnóstico indisponíveis**; **HTTP 429** confunde o tempo.
 
 ## 8. Próximas etapas [D]
+
+> **Atualização (02/12/2026):** os itens 1 a 3 abaixo foram feitos (DeepInfra, instrumentação e skills do Diagnóstico; ver
+> `E5_Diagnosis_Skills_Evaluation_Protocol.md`, seções 8 e 9). Os experimentos de otimização do Pesquisa e do Diagnóstico estão
+> **encerrados**. As próximas prioridades são o alinhamento com a Mari, a avaliação LLM-as-a-Judge e o estudo do código central.
+> Texto original:
 
 1. **Avaliar a integração opcional da DeepInfra**, **mediante autorização** (envolve chamadas externas a outro provedor; nada
    é feito antes da autorização).

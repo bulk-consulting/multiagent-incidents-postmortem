@@ -94,6 +94,10 @@ the incident; the results of both searches come together."""
 #   conditional  BASE_HEAD + the skills of the current stage (select_skills) + BASE_TAIL (configuration C)
 #   conditional_procedural  the same selection as conditional, with the skills of skills_procedural/ (configuration D)
 PROMPT_MODES = ("legacy", "modular_all", "conditional", "conditional_procedural")
+# The mode of production (the agent and the main graph): modular_all, the skills with the same text as the legacy prompt, byte for byte.
+# The other modes stay for the experiments (legacy: the historical baseline; conditional and conditional_procedural: not adopted).
+# The experiment runners pass "legacy" explicitly, so that a baseline never follows this constant.
+DEFAULT_PROMPT_MODE = "modular_all"
 STAGES = ("first_round", "refinement")
 
 

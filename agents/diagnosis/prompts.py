@@ -6,6 +6,7 @@ the Research agent, and writes a DiagnosisDraft (schema.py): the most likely cau
 Code turns it into the DiagnosisResult (rules.decide).
 """
 import json
+from pathlib import Path
 
 from agents.diagnosis.schema import MAX_HYPOTHESES
 
@@ -102,6 +103,49 @@ Rules:
 
 {EXAMPLE_ANSWER}
 """
+
+
+# ---------------------------------------------------------------- modular prompt (skill)
+# SYSTEM_PROMPT above is the legacy prompt, the default. The same text, cut in three parts: BASE_HEAD, the body of the
+# skill in skills/causal-diagnosis (steps 1-4 of "How to work": how to compare and write the hypotheses) and BASE_TAIL
+# (steps 5-7, the rules and the example). The head and the tail are cut from SYSTEM_PROMPT itself, so they cannot differ
+# from it; skills/causal-diagnosis/SKILL.md is a text file, so it says "3" where SYSTEM_PROMPT has {MAX_HYPOTHESES}:
+# tests/test_skills.py checks that the skill body is equal to that part of SYSTEM_PROMPT (a change of MAX_HYPOTHESES
+# or of the instructions fails the test until the skill is updated).
+# The agent has no tools, so there is only one skill and it is always loaded (no selection).
+
+SKILLS_DIR = Path(__file__).resolve().parent / "skills"
+# The procedural variant (layer 2 of the skills plan): same name and same place in the prompt, other text, in its own folder.
+PROCEDURAL_SKILLS_DIR = Path(__file__).resolve().parent / "skills_procedural"
+SKILL_NAME = "causal-diagnosis"
+PROMPT_MODES = ("legacy", "skill", "procedural")
+# The mode of production (the agent and the main graph): the skill. Its prompt is identical to the legacy one, byte for byte; the other
+# modes stay for the experiments (legacy: the historical baseline; procedural: the layer 2 evaluation, not adopted). The experiment
+# runners pass "legacy" explicitly, so that a baseline never follows this constant.
+DEFAULT_PROMPT_MODE = "skill"
+
+BASE_HEAD = SYSTEM_PROMPT[:SYSTEM_PROMPT.index("1. Compare the current incident")]
+BASE_TAIL = SYSTEM_PROMPT[SYSTEM_PROMPT.index("5. Always write"):]
+
+
+def modular_system_prompt(skills_dir=SKILLS_DIR):
+    """BASE_HEAD + the body of the skill + BASE_TAIL, with nothing in between: with the default folder, identical to
+    SYSTEM_PROMPT. The skill is read here (not when this module is imported): the legacy mode does not use it."""
+    from agents.shared.prompt_builder import build_system_prompt
+    from agents.shared.skill_loader import load_skill
+    return build_system_prompt(BASE_HEAD, [load_skill(skills_dir, SKILL_NAME)], BASE_TAIL)
+
+
+def system_prompt(mode=DEFAULT_PROMPT_MODE):
+    """(the system prompt, the names of the skills in it) for a prompt mode: "legacy" (SYSTEM_PROMPT, no skill), "skill"
+    (the modular prompt with causal-diagnosis, the same text as legacy) or "procedural" (the same prompt with the
+    procedural causal-diagnosis of skills_procedural/, another text)."""
+    if mode == "legacy":
+        return SYSTEM_PROMPT, ()
+    if mode in ("skill", "procedural"):
+        built = modular_system_prompt(SKILLS_DIR if mode == "skill" else PROCEDURAL_SKILLS_DIR)
+        return built.text, tuple(name for name, _ in built.skills)
+    raise ValueError(f"unknown prompt mode {mode!r}; expected one of {PROMPT_MODES}")
 
 
 def _cut(text, n):

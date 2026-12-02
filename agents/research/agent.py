@@ -622,7 +622,7 @@ def build_graph(first_retry_wait: float = 15.0):
 
 
 def run_agent(description: str, symptoms: list[str] | None = None, request: str = "",
-              previous: dict | None = None, prompt_mode: str = "legacy",
+              previous: dict | None = None, prompt_mode: str = prompts.DEFAULT_PROMPT_MODE,
               trace_config: context_trace.TraceConfig | None = None) -> dict:
     """Runs the agent once and returns its final state (the output is in state["findings"]).
     previous: the final state of the earlier round (refinement), with its findings and seen_ids.

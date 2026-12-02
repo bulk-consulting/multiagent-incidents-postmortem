@@ -208,9 +208,9 @@ checker.check("the rest of the messages is the same too (the reminder included)"
 
 print("\nDefault behavior")
 state, systems = run("default", [find("a"), deepen("DAN-012")])
-checker.check("without prompt_mode: legacy, SYSTEM_PROMPT, no skills",
-              logged(state, "prompt_mode") == ["legacy"] * 2 and systems == [prompts.SYSTEM_PROMPT] * 2
-              and logged(state, "skills") == [[], []])
+checker.check("without prompt_mode: modular_all (production), the SYSTEM_PROMPT text, the three skills",
+              logged(state, "prompt_mode") == ["modular_all"] * 2 and systems == [prompts.SYSTEM_PROMPT] * 2
+              and logged(state, "skills") == [list(prompts.SKILL_ORDER)] * 2)
 try:
     agent.run_agent("x", [], prompt_mode="skills")
     ok = False

@@ -200,7 +200,8 @@ checker.check("different system prompts", all(c != d for c, d in zip(c_systems, 
 
 print("\nDefault behavior and the scripts")
 state, systems = run("d-default", [find("a"), deepen("DAN-012")], mode=None)
-checker.check("without prompt_mode: legacy", systems == [prompts.SYSTEM_PROMPT] * 2 and logged(state, "skills") == [[], []])
+checker.check("without prompt_mode: modular_all (production), the same text as legacy, with the three skills",
+              systems == [prompts.SYSTEM_PROMPT] * 2 and logged(state, "skills") == [list(prompts.SKILL_ORDER)] * 2)
 from agents.orchestration.experiments import run_research_scenarios as scenarios  # noqa: E402
 
 job = {"case": "DAN-012", "round": 1, "symptoms": ["reads fail"], "trigger": None, "input": "concat",

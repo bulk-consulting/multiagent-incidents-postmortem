@@ -42,6 +42,12 @@ report ──► END   (o Relatório valida e corrige o próprio texto)
   `errors` e o grafo termina com relatório inconclusivo. Uma investigação sempre termina com uma resposta.
 - **Passo a passo:** cada nó escreve uma linha em `trace` (nó, segundos, resumo), que a demo mostra.
 
+## Skills dos agentes
+
+O grafo chama `run_research` e `run_diagnosis` sem escolher modo de prompt: valem os padrões dos agentes, **`modular_all`** (Pesquisa) e
+**`skill`** (Diagnóstico), que montam o prompt com as skills e dão o mesmo texto do prompt original. Os runners de `experiments/` dos
+baselines históricos passam `legacy` explicitamente. Teste: `agents/orchestration/tests/test_production_prompt_modes.py`.
+
 ## Rodar a demonstração
 
 Da raiz do repositório, com o Docker ligado (o Postgres guarda o RAG e os checkpoints) e o `.env` com a chave do NIM:
@@ -75,6 +81,7 @@ Exemplos (25/11):
 ```bash
 PYTHONPATH=. multiagent_env/bin/python -m agents.orchestration.tests.test_graph   # 40 verificações, segundos
 PYTHONPATH=. multiagent_env/bin/python -m agents.orchestration.tests.test_state   # 10 verificações
+PYTHONPATH=. multiagent_env/bin/python -m agents.orchestration.tests.test_production_prompt_modes   # o grafo usa as skills
 ```
 
 O nó do Triagem é o de `agents/triage/node.py`, colocado no grafo como está. Os outros agentes são chamados
