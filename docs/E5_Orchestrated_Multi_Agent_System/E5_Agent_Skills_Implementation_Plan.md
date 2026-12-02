@@ -32,8 +32,25 @@ congeladas, sem rodar o Diagnóstico. O replay de A reproduz os hashes nas 10 ro
 - **DAN-125:** continua sem cobertura (não recuperado).
 - Cobertura maior **não** prova diagnóstico melhor.
 
-**Próximo:** o nível 4B.2 (Diagnóstico real com as variantes) depende de autorização; a variante D (seleção) vem
-depois.
+**Nível 4B.2 consolidado** (`E5_RAG_Context_Formatting_Diagnosis_4B2.md`): A × C no Diagnóstico real, 60
+avaliações (10 contextos × 3 repetições), avaliação cega assistida por IA e reprodução independente.
+- **Hipótese principal** (nota composta): A 6,57 → C 6,97. C melhora em 4 contextos, empata em 3 e piora em 3. O ganho
+  depende do DAN-121 r1: sem ele, as notas ficam iguais (6,63).
+- **Conjunto de hipóteses:** A 5,70 → C 6,23, com melhora em 8 de 10 contextos.
+- **Leitura:** benefício **exploratório**, mais consistente no conjunto. Não há melhoria robusta da acurácia, e nenhuma
+  mudança de produção foi aprovada.
+
+**Nível 4B.3 executado offline** (`E5_RAG_Evidence_Selection_Benchmark_4B3.md`): seleção D (MMR, relevância à
+descrição e diversidade, λ = 0,7) contra C, com o mesmo orçamento por finding.
+- **D não supera C.**
+  - Na última rodada de cada caso, os elementos completos ficam em 36 (C), 35 (D) e 35 (D_fill); os `required`
+    completos em 12, 10 e 9.
+  - Há mais regressões que ganhos, causadas pela troca de chunks úteis. No DAN-211, por exemplo, o chunk 016 não foi
+    escolhido e o 013 saiu.
+- Só 3 rodadas do D atendem a ±2%, com 1 ganho e 0 regressões.
+- O D_fill (mesmo orçamento efetivo, secundário) também não supera o C.
+- **Recomendação:** D não é recomendado. A formatação C continua a melhor opção medida; nenhuma mudança de produção foi
+  aprovada.
 As demais fases ainda não começaram.
 
 ### Como ler este documento
