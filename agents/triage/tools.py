@@ -13,35 +13,44 @@ DATA_FILE = Path(__file__).parent / "data" / "investigations.json"
 
 
 def list_investigations(service: Optional[str] = None) -> dict:
-    """Return the recent investigations (for now, read from a JSON file).
+    """The tool: return the recent investigations, of one service if `service` is given."""
+    # 1. If the model asked for a service, search only that one.
+    incidents = []
+    if service:
+        incidents = search_incidents(service)
 
-    If `service` is given, return only the investigations of that service.
-    """
-    investigations = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+    # 2. Something found: return it.
+    if incidents:
+        return {"investigations": incidents}
 
-    # No filter: return everything.
+    # 3. Nothing found, or no service asked: search without the filter. The model may have guessed
+    #    the service name wrong, and that must not hide the investigation we are looking for.
+    all_incidents = search_incidents()
+    result = {"investigations": all_incidents}
+    if service:
+        result["note"] = "No investigation has this service, so all investigations are shown."
+    return result
+
+
+def search_incidents(service: Optional[str] = None) -> list[dict]:
+    """The saved incidents (for now, read from a JSON file). With `service`, only the ones that match."""
+    # Read all the incidents from the file.
+    file_text = DATA_FILE.read_text(encoding="utf-8")
+    all_incidents = json.loads(file_text)
+
+    # No filter: return all of them.
     if not service:
-        return {"service_filter": None, "investigations": investigations}
+        return all_incidents
 
-    # Filter by service. The match is loose: it is enough that one name contains the other.
-    # Example: the model asks for "checkout page" and the investigation says "checkout": "checkout page"
-    # contains "checkout", so it matches. The other way also works ("checkout" asked, "checkout page" saved).
-    wanted = service.strip().lower()
+    # Filter incidents with a similar service name
+    asked_service = service.strip().lower()
     matches = []
-    for investigation in investigations:
-        saved = investigation["service"].lower()
-        if saved in wanted or wanted in saved:
-            matches.append(investigation)
-    if matches:
-        return {"service_filter": service, "investigations": matches}
-
-    # Nothing matched. The model may have guessed the service name wrong, so we return
-    # everything: a wrong guess must not hide the investigation we are looking for.
-    return {
-        "service_filter": service,
-        "note": "No investigation has this service, so all investigations are shown.",
-        "investigations": investigations,
-    }
+    for incident in all_incidents:
+        saved_service = incident["service"].lower()
+        names_match = saved_service in asked_service or asked_service in saved_service
+        if names_match:
+            matches.append(incident)
+    return matches
 
 
 # Tool name -> Python function.

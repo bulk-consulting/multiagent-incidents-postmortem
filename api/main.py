@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 load_dotenv()  # .env at the repository root (NIM and database settings, used by the real agents)
 
 from api.endpoints import incidents  # noqa: E402  (after load_dotenv, so the settings are already read)
+from api.errors import register_error_handlers  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -36,6 +37,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+register_error_handlers(app)  # which HTTP answer each error of the API gets (errors.py)
 app.include_router(incidents.router, prefix="/api/v1")
 
 

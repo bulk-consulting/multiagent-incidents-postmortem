@@ -80,6 +80,7 @@ O campo `report.kind` diz que tipo de resposta é. Todas têm `summary` e `messa
 | `api/main.py` | cria a aplicação FastAPI e registra as rotas |
 | `api/endpoints/` | rotas HTTP (só entrada e saída) |
 | `api/schemas/` | classes Pydantic de entrada e saída |
+| `api/errors.py` | os erros da API e a resposta HTTP de cada um (`404`, `500`) |
 | `api/services/` | lógica: monta a entrada do grafo, roda o grafo, devolve o relatório |
 | `api/db/` | banco de dados: `schema.sql` (tabelas), `init_db.py` (cria as tabelas) e `storage.py` (todo o SQL) |
 | `frontend/react/` | tela de chat em React + Vite; só conversa com a API |

@@ -17,6 +17,7 @@ from agents.triage import node as triage_node
 from agents.triage.schema import RelatedIncident, TriageResult
 from api.db import init_db, storage
 from api.main import app  # also loads .env (DATABASE_URL)
+from api.services import incident_service
 
 # Empty tables in a schema of their own.
 with storage.connect() as conn:
@@ -177,6 +178,17 @@ check("deleting an incident that does not exist: 404", client.delete("/api/v1/in
 with storage.connect() as conn:
     left = conn.execute("SELECT count(*) AS total FROM messages WHERE incident_id = %s", (incident_id,)).fetchone()
 check("its messages are deleted too", left["total"] == 0)
+
+print("\n11. The whole graph fails")
+
+
+def broken_graph():
+    raise RuntimeError("graph is broken")
+
+
+incident_service.build_graph = broken_graph
+status, data = ask("Uploads are failing with 401.")
+check("500 with the reason in detail", status == 500 and data["detail"] == "The investigation failed: graph is broken")
 
 with storage.connect() as conn:
     conn.execute("DROP SCHEMA api_test CASCADE")
