@@ -36,7 +36,9 @@ def investigate_new_incident(message: str) -> IncidentResponse:
     """The first message of a conversation: there is nothing saved yet."""
     incident_id = f"INC-{uuid.uuid4().hex[:8]}"
     earlier_messages = []
-    return investigate(incident_id, message, earlier_messages)
+    
+    result = investigate(incident_id, message, earlier_messages)
+    return result
 
 
 def investigate_existing_incident(incident_id: str, message: str) -> IncidentResponse:
@@ -51,7 +53,7 @@ def investigate(incident_id: str, message: str, earlier_messages: list[dict]) ->
     # 1. Everything the user wrote so far.
     messages_of_user = user_messages(earlier_messages, message)
 
-    # 2. Run an calculate time the graph takes.
+    # 2. Run the graph 
     start = time.perf_counter()
     try:
         # Run the graph
