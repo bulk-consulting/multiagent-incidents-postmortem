@@ -139,7 +139,7 @@ def answer_for(questions, conversation):
 
 def run_triage(description):
     t = time.time()
-    result = triage_agent.run_agent(description)
+    result = triage_agent.run_agent(description, prompt_mode="legacy")  # reads the SYSTEM_PROMPT replaced above
     return {"description": description, "next_step": next_step(result), "result": result.model_dump(),
             "seconds": round(time.time() - t, 1)}
 

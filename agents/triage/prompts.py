@@ -3,6 +3,7 @@
 They are in their own file so they are easy to read and to improve.
 """
 import json
+from pathlib import Path
 
 from agents.triage.schema import CATEGORIES
 
@@ -71,3 +72,42 @@ Rules for the fields:
 - related_incident: null if no open investigation is the same problem. Otherwise an object
   with the incident_id and the summary of that investigation, like {{"incident_id": "INC-000", "title": "summary"}}.
 """
+
+
+# ---------------------------------------------------------------- modular prompt (skill)
+# SYSTEM_PROMPT above is the legacy prompt. The same text, cut in three parts: BASE_HEAD, the body of the skill in
+# skills/incident-triage (steps 1-3 of "Follow these steps": decide, call the tool, compare) and BASE_TAIL (step 4, the example
+# and the rules for the fields, where {CATEGORIES} is). The head and the tail are cut from SYSTEM_PROMPT itself, so they cannot
+# differ from it; tests/test_skills.py checks that the skill file is equal to the cut of SYSTEM_PROMPT (a change of the
+# instructions fails the test until the skill is updated). One skill, always loaded: no selection.
+# The tool (tools.py) and the checks of the answer (validation.py) are not part of the skill: they stay in code.
+
+SKILLS_DIR = Path(__file__).resolve().parent / "skills"
+SKILL_NAME = "incident-triage"
+PROMPT_MODES = ("legacy", "skill")
+# The mode of production (the agent and the main graph): the skill, with the same text as the legacy prompt, byte for byte.
+# The experiment runners pass "legacy" explicitly: in that mode the agent reads the SYSTEM_PROMPT of its own module
+# (agents/triage/agent.py), which some runners replace while they run.
+DEFAULT_PROMPT_MODE = "skill"
+
+BASE_HEAD = SYSTEM_PROMPT[:SYSTEM_PROMPT.index("1. Decide")]
+BASE_TAIL = SYSTEM_PROMPT[SYSTEM_PROMPT.index("\n4. Answer with ONLY"):]  # starts with the blank line before step 4
+
+
+def modular_system_prompt():
+    """BASE_HEAD + the body of the skill + BASE_TAIL, with nothing in between: identical to SYSTEM_PROMPT. The skill is read here
+    (not when this module is imported): the legacy mode does not use it."""
+    from agents.shared.prompt_builder import build_system_prompt
+    from agents.shared.skill_loader import load_skill
+    return build_system_prompt(BASE_HEAD, [load_skill(SKILLS_DIR, SKILL_NAME)], BASE_TAIL)
+
+
+def system_prompt(mode=DEFAULT_PROMPT_MODE):
+    """(the system prompt, the names of the skills in it) for a prompt mode: "legacy" (SYSTEM_PROMPT, no skill) or "skill"
+    (the modular prompt with incident-triage, the same text)."""
+    if mode == "legacy":
+        return SYSTEM_PROMPT, ()
+    if mode == "skill":
+        built = modular_system_prompt()
+        return built.text, tuple(name for name, _ in built.skills)
+    raise ValueError(f"unknown prompt mode {mode!r}; expected one of {PROMPT_MODES}")

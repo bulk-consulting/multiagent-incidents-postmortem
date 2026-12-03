@@ -38,7 +38,7 @@ PREFIXO_PERGUNTA = ("Instruct: Given a description of a production incident, ret
 
 ETAPA1 = """
 SELECT DISTINCT ON (c.post_mortem_id) c.post_mortem_id, p.company, p.title, p.source_url, s.content AS resumo,
-       c.chunk_type, c.content, 1 - (c.embedding <=> %(q)s) AS similaridade
+       c.chunk_type, c.content, 1 - (c.embedding <=> %(q)s) AS similaridade, c.chunk_id
 FROM chunk c
 JOIN post_mortems p USING (post_mortem_id)
 LEFT JOIN chunk s ON s.post_mortem_id = c.post_mortem_id AND s.chunk_type = 'summary'
@@ -49,7 +49,7 @@ ORDER BY c.post_mortem_id, c.embedding <=> %(q)s
 # Trechos text de um post-mortem só, do mais ao menos parecido com a consulta (usado pelo Agente
 # Pesquisa RAG para buscar causa e correção dentro de um post-mortem já encontrado).
 NO_POST_MORTEM = """
-SELECT content, 1 - (embedding <=> %(q)s) AS similaridade
+SELECT content, 1 - (embedding <=> %(q)s) AS similaridade, chunk_id
 FROM chunk
 WHERE chunk_type = 'text' AND post_mortem_id = %(doc)s
 ORDER BY embedding <=> %(q)s
@@ -57,14 +57,18 @@ LIMIT %(n)s
 """
 
 ETAPA2 = """
-SELECT post_mortem_id, content, similaridade FROM (
+SELECT post_mortem_id, content, similaridade, chunk_id FROM (
     SELECT c.post_mortem_id, c.content, 1 - (c.embedding <=> %(q)s) AS similaridade,
-           row_number() OVER (PARTITION BY c.post_mortem_id ORDER BY c.embedding <=> %(q)s) AS pos
+           row_number() OVER (PARTITION BY c.post_mortem_id ORDER BY c.embedding <=> %(q)s) AS pos, c.chunk_id
     FROM chunk c
     WHERE c.chunk_type = 'text' AND c.post_mortem_id = ANY(%(docs)s)
 ) t WHERE pos <= %(n)s
 ORDER BY post_mortem_id, similaridade DESC
 """
+
+# chunk_id (a última coluna das três consultas, para não deslocar as outras): identifica o chunk entregue, para a
+# instrumentação experimental do contexto (agents/shared/context_trace.py). Os dicionários devolvidos ganham as
+# chaves "chunk_id" e "conteudo_original" (o texto do banco antes de _secao_e_texto); os agentes não as usam.
 
 # Os chunks text começam com "Company: ... | Title: ... | Category: ...". No prompt, o bloco do
 # incidente já mostra empresa e título, então o cabeçalho sai do trecho.
@@ -111,14 +115,16 @@ def buscar(pergunta: str, n_docs: int = 5, n_trechos: int = 2, excluir: list[str
             docs = [r[0] for r in etapa1]
             cur.execute(ETAPA2, {"q": q, "docs": docs, "n": n_trechos})
             detalhes: dict[str, list] = {}
-            for post_mortem_id, content, sim in cur.fetchall():
+            for post_mortem_id, content, sim, chunk_id in cur.fetchall():
                 secao, texto = _secao_e_texto(content)
-                detalhes.setdefault(post_mortem_id, []).append({"secao": secao, "content": texto, "similaridade": float(sim)})
+                detalhes.setdefault(post_mortem_id, []).append({"secao": secao, "content": texto, "similaridade": float(sim),
+                                                                "chunk_id": chunk_id, "conteudo_original": content})
     saida = []
-    for cid, company, title, url, resumo, tipo, content, sim in etapa1:
+    for cid, company, title, url, resumo, tipo, content, sim, chunk_id in etapa1:
         secao, texto = _secao_e_texto(content)
         saida.append({"post_mortem_id": cid, "company": company, "title": title, "url": url, "resumo": resumo,
-                      "melhor_chunk": {"tipo": "resumo" if tipo == "summary" else "texto", "secao": secao, "content": texto},
+                      "melhor_chunk": {"tipo": "resumo" if tipo == "summary" else "texto", "secao": secao, "content": texto,
+                                       "chunk_id": chunk_id, "conteudo_original": content},
                       "similaridade": float(sim), "detalhes": detalhes.get(cid, [])})
     return saida
 
@@ -132,9 +138,10 @@ def buscar_no_post_mortem(post_mortem_id: str, consulta: str, n: int = 2) -> lis
             cur.execute(NO_POST_MORTEM, {"q": q, "doc": post_mortem_id, "n": n})
             linhas = cur.fetchall()
     saida = []
-    for content, sim in linhas:
+    for content, sim, chunk_id in linhas:
         secao, texto = _secao_e_texto(content)
-        saida.append({"secao": secao, "content": texto, "similaridade": float(sim)})
+        saida.append({"secao": secao, "content": texto, "similaridade": float(sim), "chunk_id": chunk_id,
+                      "conteudo_original": content})
     return saida
 
 

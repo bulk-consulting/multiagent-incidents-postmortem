@@ -213,13 +213,14 @@ repetições: às vezes o modelo não reconhece "login page" como o serviço e p
 |---|---|
 | `schema.py` | esquema Pydantic da resposta (`TriageResult`, `RelatedIncident`) |
 | `tools.py` | a ferramenta `list_investigations` e sua descrição para o modelo |
-| `prompts.py` | instruções do agente |
+| `prompts.py` | instruções do agente (`SYSTEM_PROMPT`) e a montagem delas com a skill (`system_prompt(mode)`, `DEFAULT_PROMPT_MODE = "skill"`) |
+| `skills/incident-triage/SKILL.md` | os passos 1–3 do prompt (decidir se há informação, chamar a ferramenta, comparar) como Agent Skill. O prompt de produção é montado com ela (`prompt_mode="skill"`, o padrão), idêntico byte a byte ao `SYSTEM_PROMPT`; `legacy` continua disponível e lê o `SYSTEM_PROMPT` do módulo `agent.py`, que alguns runners de experimento substituem |
 | `agent.py` | `run_agent`: o laço do agente (chamar o modelo, rodar a ferramenta, conferir a resposta) |
 | `validation.py` | as 2 regras que o código confere na resposta final |
-| `llm.py` | cliente do NVIDIA NIM com novas tentativas em erro temporário |
+| `llm.py` | cliente HTTP compartilhado (NIM, ou DeepInfra com `LLM_PROVIDER=deepinfra`; sem fallback) com novas tentativas em erro temporário; devolve `Reply(dict)` com metadados em `.meta` |
 | `data/investigations.json` | investigações de teste |
 | `node.py` | o nó do Triagem no grafo principal (`triage_node`) |
-| `tests/` | testes sem modelo e cenários reais |
+| `tests/` | testes sem modelo e cenários reais (`test_skills`: o prompt `skill` é idêntico ao `legacy`; implementado e validado em 02/12/2026: 25/25) |
 
 ## 11. Como nó do LangGraph
 
