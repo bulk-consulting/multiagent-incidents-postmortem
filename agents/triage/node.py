@@ -30,8 +30,7 @@ def triage_node(state: dict) -> dict:
     """Runs the Triage agent on the analyst message. Returns only the state keys it changes."""
     start = time.time()
 
-    # 1. Run the agent. If it fails (the model is down, or no valid answer in 5 turns), the graph does not
-    #    break: triage_result is None, and the graph ends with an inconclusive report.
+    # 1. Run the agent
     try:
         result = run_agent(state["description"])
     except Exception as error:
