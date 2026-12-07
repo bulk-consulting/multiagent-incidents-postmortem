@@ -158,3 +158,29 @@ Tests, compared check by check before and after (1,450 checks in 55 suites → 1
 | `evaluation/tests/test_e7_eval` | new (20) | the minimal E7 evaluation, offline |
 
 Unchanged in this step: production code, prompts, skills, snapshots (135 of 135), the manifest of protected files.
+
+## Step 3: DeepInfra removed from the production code (2026-12-07)
+
+`agents/shared/llm_config.py` supports NVIDIA NIM only; `agents/triage/llm.py` lost the DeepInfra key error and the
+translation of the reasoning switch (`_deepinfra_options`). Removed: the DeepInfra settings and defaults, the URL check
+used only for them (`_checked_base_url`), the endpoint workaround (`use_exact_endpoint`, `chat_url`), `HTTP_CLIENT_PROVIDERS`,
+`ensure_whole_pipeline_supported` and the two `manifest_fields` (their only users were the historical runners). NIM is
+read as before (the `.env` only, same defaults, `KeyError` in the Research agent without a key, the HTTP client failing at
+the call). `LLM_PROVIDER` is still read (process environment, then `.env`) only to refuse another provider: `deepinfra` is
+an explicit error, never a switch to NIM; the import of the HTTP client still does not break. Kept on purpose:
+`DEEPINFRA_API_KEY` in the redaction list (a historical credential can stay in an old `.env` or environment);
+`estimated_cost` in the call records (null with NIM) and `safe_label`/`public_settings`/`LABEL_KINDS`, until the steps that
+remove the instrumentation (5 and 6).
+
+Tests, compared check by check (1,195 checks in 45 suites before this step, the 9 of the E7 runner review included → 1,149 in
+45, all passing; the other 41 suites have exactly the same checks):
+
+| Suite | Change | Why |
+| --- | --- | --- |
+| `shared/tests/test_llm_config` | 77 → 56 | out: DeepInfra settings, precedence of its variables, URL checks, endpoint workaround, manifests, mixed-run guard; in: the refusal of `LLM_PROVIDER=deepinfra` (process environment, `.env`, any case, telemetry) with precedence kept, the removed names absent; the redaction of the historical key and the `safe_label` checks kept (ported to `LLM_MODEL`) |
+| `triage/tests/test_llm_client_providers` | 63 → 49 | out: the DeepInfra request, reasoning translation, metadata and Diagnosis-on-DeepInfra checks, the mixed-provider guard; in: NIM without its key, the refusal at `_load_config` and in a fresh process importing the client (no request reaches the fake NIM server) |
+| `research/tests/test_deepinfra_provider` → `test_nim_provider` | 23 → 15 | out: the DeepInfra request, model and cost checks, the guard; in: `LLM_PROVIDER=deepinfra` refused at the first call with no request and no client built; NIM request byte for byte, call log, cost parsing, trace event and redacted print kept |
+| `research/tests/test_chatnvidia_compat_fake_deepinfra` → `test_chatnvidia_compat` | 42 → 39 | the library checks now on a NIM-shaped endpoint (`<base>/v1`); out: the URL rewrite of a `/v1/openai` base and `reasoning_effort` |
+
+A silent fallback to NIM (mutation of `provider_name`) fails 6 + 2 + 1 of the new checks. Unchanged: prompts, skills,
+schemas, API, RAG, snapshots (135 of 135), the manifest of protected files, the historical results and docs.

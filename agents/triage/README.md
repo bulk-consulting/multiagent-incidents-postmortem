@@ -217,7 +217,7 @@ repetições: às vezes o modelo não reconhece "login page" como o serviço e p
 | `skills/incident-triage/SKILL.md` | os passos 1–3 do prompt (decidir se há informação, chamar a ferramenta, comparar) como Agent Skill. O prompt de produção é montado com ela (`prompt_mode="skill"`, o padrão), idêntico byte a byte ao `SYSTEM_PROMPT`; `legacy` continua disponível e lê o `SYSTEM_PROMPT` do módulo `agent.py`, que alguns runners de experimento substituem |
 | `agent.py` | `run_agent`: o laço do agente (chamar o modelo, rodar a ferramenta, conferir a resposta) |
 | `validation.py` | as 2 regras que o código confere na resposta final |
-| `llm.py` | cliente HTTP compartilhado (NIM, ou DeepInfra com `LLM_PROVIDER=deepinfra`; sem fallback) com novas tentativas em erro temporário; devolve `Reply(dict)` com metadados em `.meta` |
+| `llm.py` | cliente HTTP compartilhado (só NVIDIA NIM; `LLM_PROVIDER=deepinfra` dá erro, sem fallback) com novas tentativas em erro temporário; devolve `Reply(dict)` com metadados em `.meta` |
 | `data/investigations.json` | investigações de teste |
 | `node.py` | o nó do Triagem no grafo principal (`triage_node`) |
 | `tests/` | testes sem modelo e cenários reais (`test_skills`: o prompt `skill` é idêntico ao `legacy`; implementado e validado em 02/12/2026: 25/25) |

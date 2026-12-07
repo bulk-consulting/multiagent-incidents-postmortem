@@ -1,6 +1,6 @@
-"""Test: is the installed ChatNVIDIA (langchain-nvidia-ai-endpoints, in multiagent_env) compatible with a DeepInfra-style
-OpenAI endpoint? It talks to a FAKE HTTP server on loopback (127.0.0.1, random port) that plays the DeepInfra endpoint with a
-made-up key and synthetic answers. Nothing leaves the machine: no real key, no corpus data, no LLM, no database. Run it under
+"""Test: how the installed ChatNVIDIA (langchain-nvidia-ai-endpoints, in multiagent_env), the client of the Research agent,
+talks to an OpenAI-compatible endpoint shaped like NIM's (<base>/v1). It talks to a FAKE HTTP server on loopback (127.0.0.1,
+random port) with a made-up key and synthetic answers. Nothing leaves the machine: no real key, no corpus data, no LLM, no database. Run it under
 agents/shared/offline_guard.py (the command below), which blocks every non-loopback connection and fails the run if one is
 attempted.
 
@@ -9,14 +9,16 @@ validates:
     URL really used, authentication header, model id, temperature and max_tokens, tools and tool_choice on the wire, the whole
     tool cycle (tool request -> tool result -> final answer), reasoning_content, usage_metadata / finish_reason /
     estimated_cost, the extra fields the library sends, and how an HTTP 429 looks to rag/limite_llm.eh_429.
+Until step 3 of the E7 refactor this was test_chatnvidia_compat_fake_deepinfra.py, against a DeepInfra-shaped endpoint
+(.../v1/openai), with the URL rewrite of the library, its workaround and reasoning_effort (at the tag e7-pre-refactor).
 
 Two kinds of lines:
     PASS/FAIL  checks. Some are CHARACTERIZATIONS: they assert what this version of the library is observed to do (for example
-               that it rewrites the base URL), so that a library upgrade that changes the behaviour is noticed.
+               that it sends the reasoning back), so that a library upgrade that changes the behaviour is noticed.
     INFO       facts that are printed, not asserted (for example where estimated_cost can be read).
 
 Run from the repository root:
-    multiagent_env/bin/python -m agents.shared.offline_guard agents.research.tests.test_chatnvidia_compat_fake_deepinfra
+    multiagent_env/bin/python -m agents.shared.offline_guard agents.research.tests.test_chatnvidia_compat
 """
 import json
 import os
@@ -40,8 +42,8 @@ os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
 from langchain_nvidia_ai_endpoints import ChatNVIDIA  # noqa: E402  (after the proxy variables are set)
 
 checker = Checker()
-FAKE_KEY = "FAKE-DEEPINFRA-KEY-0000"
-MODEL = "nvidia/NVIDIA-Nemotron-3.5-Super-VL"   # the DeepInfra identifier (note the capital letters)
+FAKE_KEY = "nvapi-FAKE-KEY-0000"
+MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"  # the NIM identifier the agents use
 REQUESTS: list[dict] = []                       # everything the fake server received
 SCRIPT: deque = deque()                         # (status, body) to answer, in order
 
@@ -84,7 +86,7 @@ class Handler(BaseHTTPRequestHandler):
 server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 ROOT = f"http://127.0.0.1:{server.server_address[1]}"
-BASE = f"{ROOT}/v1/openai"                      # the shape of DeepInfra's base URL (https://api.deepinfra.com/v1/openai)
+BASE = f"{ROOT}/v1"                             # the shape of NIM's base URL (https://integrate.api.nvidia.com/v1)
 
 
 def completion(message, finish="stop", usage="default"):
@@ -154,34 +156,25 @@ try:
         as_built = build()
     checker.check("building ChatNVIDIA with a non-NVIDIA base_url sends nothing (no model listing, no telemetry)",
                   len(REQUESTS) == 0, f"{len(REQUESTS)} request(s): {[r['path'] for r in REQUESTS]}")
-    checker.check("the model identifier is kept exactly (capital letters included)", as_built.model == MODEL, as_built.model)
+    checker.check("the model identifier is kept exactly", as_built.model == MODEL, as_built.model)
     info(f"warnings at construction: {[str(w.message)[:120] for w in built_warnings] or 'none'}")
     info(f"max_tokens default of the object: {as_built.max_tokens} (the project passes max_completion_tokens=4096)")
 
-    print("\nURL: the base_url is rewritten by the library")
-    SCRIPT.append(completion({"content": "ok"}))
-    _, request, count = ask(as_built, MESSAGES)
-    info(f"base_url given: {BASE}  ->  the library keeps: {as_built.base_url}")
-    info(f"path really requested: {request['path']}")
-    checker.check("CHARACTERIZATION: the library appends /v1 to a base_url that does not end in /v1, so the DeepInfra base "
-                  "(.../v1/openai) becomes .../v1/openai/v1/chat/completions (not the endpoint DeepInfra serves)",
-                  request["path"] == "/v1/openai/v1/chat/completions", request["path"])
-    checker.check("one request per call, no hidden retry", count == 1, str(count))
-
-    print("\nWorkaround: set the inference URL explicitly on the library's client")
+    print("\nThe request")
     llm = build()
-    llm._client.infer_path = f"{BASE}/chat/completions"   # a full URL: str.format finds no placeholder to replace
     SCRIPT.append(completion({"content": "Resposta final.", "reasoning_content": "pensando sobre o disco"}))
     reply, request, count = ask(llm, MESSAGES)
     body = request["body"]
-    checker.check("the request goes to exactly <base>/chat/completions (the DeepInfra URL shape)",
-                  request["method"] == "POST" and request["path"] == "/v1/openai/chat/completions", request["path"])
+    checker.check("the request goes to exactly <base>/chat/completions (a base ending in /v1 is used as it is)",
+                  request["method"] == "POST" and request["path"] == "/v1/chat/completions" and llm._client.infer_url == f"{BASE}/chat/completions",
+                  request["path"])
+    checker.check("one request per call, no hidden retry", count == 1, str(count))
     checker.check("authentication: Authorization: Bearer <the key given>",
                   request["headers"].get("authorization") == f"Bearer {FAKE_KEY}", str(request["headers"].get("authorization")))
     checker.check("the key is only in the header (not in the body, not in a query string)",
                   FAKE_KEY not in json.dumps(body) and "?" not in request["path"])
     info(f"headers sent: { {k: v for k, v in request['headers'].items() if k not in ('authorization',)} }")
-    checker.check("model identifier on the wire is exactly the DeepInfra one", body["model"] == MODEL, str(body.get("model")))
+    checker.check("model identifier on the wire is exactly the configured one", body["model"] == MODEL, str(body.get("model")))
     checker.check("temperature 1.0 on the wire", body["temperature"] == 1.0, str(body.get("temperature")))
     checker.check("max_completion_tokens=4096 is sent as max_tokens=4096 (and not as max_completion_tokens)",
                   body.get("max_tokens") == 4096 and "max_completion_tokens" not in body, str(sorted(body)))
@@ -222,16 +215,6 @@ try:
     checker.check("an answer with no usage gives usage_metadata None (unknown, not zero)", not reply_c.usage_metadata,
                   str(reply_c.usage_metadata))
 
-    print("\nreasoning_effort (the DeepInfra way to switch the reasoning off)")
-    off = build(model_kwargs={"reasoning_effort": "none"})
-    off._client.infer_path = f"{BASE}/chat/completions"
-    SCRIPT.append(completion({"content": "Sem raciocínio."}))
-    _, request, _ = ask(off, MESSAGES)
-    checker.check("model_kwargs={'reasoning_effort': 'none'} reaches the body as a top-level field",
-                  request["body"].get("reasoning_effort") == "none", str(sorted(request["body"])))
-    checker.check("nothing else changes in the body",
-                  set(request["body"]) - {"reasoning_effort"} == set(body), str(sorted(set(request["body"]) ^ set(body))))
-
     print("\nTools: serialization and tool_choice")
     tooled = llm.bind_tools([find_similar_incidents, search_inside_incidents], tool_choice="auto")
     SCRIPT.append(completion({"content": None, "reasoning_content": "preciso buscar incidentes parecidos",
@@ -250,8 +233,7 @@ try:
     checker.check("the nested schema (list of objects with post_mortem_id and why) is serialized", "post_mortem_id" in nested
                   and "why" in nested and '"array"' in nested, nested[:200])
     checker.check('tool_choice "auto" on the wire', sent.get("tool_choice") == "auto", str(sent.get("tool_choice")))
-    info(f"'strict' on the tools: {[t['function'].get('strict', 'absent') for t in sent['tools']]} "
-         "(DeepInfra must accept it; confirm in the real validation)")
+    info(f"'strict' on the tools: {[t['function'].get('strict', 'absent') for t in sent['tools']]}")
     checker.check("the other settings are the same as without tools", sent["model"] == MODEL and sent["max_tokens"] == 4096
                   and sent["temperature"] == 1.0)
     checker.check("the tool request is parsed: name, arguments (a dict) and id",
@@ -316,7 +298,7 @@ try:
     checker.check("a 401 is not mistaken for a 429", errors["401"][0] is not None and not limite_llm.eh_429(errors["401"][0]))
 
     print("\nOnly the expected requests reached the fake server")
-    chat_paths = {"/v1/openai/chat/completions", "/v1/openai/v1/chat/completions"}
+    chat_paths = {"/v1/chat/completions"}
     checker.check("every request was a POST to a chat/completions path (no model listing, no other endpoint)",
                   all(r["method"] == "POST" and r["path"] in chat_paths for r in REQUESTS),
                   str([(r["method"], r["path"]) for r in REQUESTS if r["method"] != "POST" or r["path"] not in chat_paths]))

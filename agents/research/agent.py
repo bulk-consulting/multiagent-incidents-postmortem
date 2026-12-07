@@ -8,8 +8,8 @@
     refinement_search  code, only in a refinement (a new round asked by the Diagnosis agent): searches with the
                        request and the description, leaving out the incidents already seen, so the LLM reads
                        only NEW candidates
-    agent              LLM (NVIDIA NIM by default, LLM_MODEL in .env; DeepInfra only with LLM_PROVIDER=deepinfra, see
-                       agents/shared/llm_config.py; via ChatNVIDIA) with tool_choice="auto": decides
+    agent              LLM (NVIDIA NIM, LLM_MODEL in .env, see agents/shared/llm_config.py; via ChatNVIDIA)
+                       with tool_choice="auto": decides
                        whether to call find_similar_incidents, search_inside_incidents or none
     tools              LangGraph ToolNode: runs the tools the LLM asked for (tools.py)
     build_findings     code: incidents + passages (similar / deep search) + log of every search
@@ -170,9 +170,9 @@ _llm = None
 
 
 def llm_with_tools():
-    """ChatNVIDIA with the two tools and tool_choice="auto" (the model decides if and which one to call). The provider,
-    endpoint, model and key come from agents/shared/llm_config.py: NIM unless LLM_PROVIDER=deepinfra is set (no fallback);
-    the provider is fixed on the first call of the process."""
+    """ChatNVIDIA with the two tools and tool_choice="auto" (the model decides if and which one to call). The NIM
+    endpoint, model and key come from agents/shared/llm_config.py (a configuration that asks for another provider is an
+    error here, with no fallback); they are fixed on the first call of the process."""
     global _llm
     if _llm is None:
         config = llm_config.resolve()
@@ -316,8 +316,8 @@ def _call_llm(history: list) -> tuple[AIMessage, dict]:
             "text": msg.content if isinstance(msg.content, str) else str(msg.content),
             # input_tokens, output_tokens, total_tokens as the provider counted them; None if it sent no usage
             "usage": dict(msg.usage_metadata) if msg.usage_metadata else None,
-            # 2026-12-02 (DeepInfra integration): the cost the provider reported (response_metadata.token_usage); None when
-            # the provider sends none (NIM does not). Provider, model and endpoint host: see _provider_fields
+            # the cost the provider reported (response_metadata.token_usage); None when the provider sends none (NIM
+            # does not). Provider, model and endpoint host: see _provider_fields
             "estimated_cost": _estimated_cost(msg), **_provider_fields(),
             "finish_reason": (msg.response_metadata or {}).get("finish_reason"),  # e.g. "stop", "tool_calls", "length"
             # size of what was sent: the system prompt, and the text of the other messages (tool-call arguments and

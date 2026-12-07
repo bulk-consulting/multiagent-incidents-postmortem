@@ -1,13 +1,13 @@
-"""Test: the shared HTTP client (agents/triage/llm.py: Triage, Diagnosis, Reporting) with NIM and DeepInfra, against a FAKE
-server on loopback. Offline: nothing leaves this machine (run under offline_guard), no real key, no model call.
+"""Test: the shared HTTP client (agents/triage/llm.py: Triage, Diagnosis, Reporting) with NVIDIA NIM, against a FAKE server
+on loopback. Offline: nothing leaves this machine (run under offline_guard), no real key, no model call.
 
-Covers: NIM requests byte for byte equal to the pre-integration client; DeepInfra on <base>/chat/completions with its own key
-and model and the reasoning switch translated (chat_template_kwargs.enable_thinking=False -> reasoning_effort="none"); no
-fallback; Reply(dict) (the metadata is an attribute, never a key: JSON, equality, copies, the history); the capture of tokens,
-reasoning tokens, cost, finish reason, times, provider/model/host (null when the provider did not send them); the Diagnosis
-agent's per-call, per-round and per-execution totals and its trace; compatibility with fake clients that return a plain dict;
-keys never in an error or a record; the mixed-provider guard only when the two clients differ. (The manifests of the
-historical runners, removed in step 2 of the E7 refactor, were checked here; they are reproduced at the tag e7-pre-refactor.)
+Covers: NIM requests byte for byte equal to the pre-integration client; Reply(dict) (the metadata is an attribute, never a
+key: JSON, equality, copies, the history); the capture of tokens, reasoning tokens, cost, finish reason, times,
+provider/model/host (null when the provider did not send them); the Diagnosis agent's per-call, per-round and per-execution
+totals and its trace; compatibility with fake clients that return a plain dict; keys never in an error or a record; no
+fallback: a missing key, an unreadable configuration or LLM_PROVIDER=deepinfra (removed in step 3 of the E7 refactor) make the
+call fail before any request, and the import does not break. (The DeepInfra path and the mixed-provider guard were checked
+here until step 3; the manifests of the historical runners until step 2; both at the tag e7-pre-refactor.)
 
 Run from the repository root:
     multiagent_env/bin/python -m agents.shared.offline_guard agents.triage.tests.test_llm_client_providers
@@ -17,6 +17,8 @@ import json
 import os
 import pickle
 import socket
+import subprocess
+import sys
 import tempfile
 import threading
 from collections import deque
@@ -46,8 +48,8 @@ from rag import limite_llm  # noqa: E402
 
 checker = Checker()
 limite_llm.LLM_RPM = 10_000
-FAKE_NIM, FAKE_DI = "nvapi-FAKENIMKEY0000000000", "FAKE-DEEPINFRA-KEY-123456"
-NIM_MODEL, DI_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/NVIDIA-Nemotron-3.5-Super-VL"
+FAKE_NIM, FAKE_DI = "nvapi-FAKENIMKEY0000000000", "FAKE-DEEPINFRA-KEY-123456"  # FAKE_DI: a historical key, still redacted
+NIM_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 REQUESTS: list[dict] = []
 SCRIPT: deque = deque()
 
@@ -86,8 +88,6 @@ def answer(message, finish="stop", usage="default"):
 
 
 NIM_ENV = {"NVIDIA_API_KEY": FAKE_NIM, "NVIDIA_BASE_URL": f"http://{HOST}/v1", "LLM_MODEL": NIM_MODEL}
-DI_ENVIRON = {"LLM_PROVIDER": "deepinfra", "DEEPINFRA_API_KEY": FAKE_DI, "DEEPINFRA_BASE_URL": f"http://{HOST}/v1/openai",
-              "DEEPINFRA_MODEL": DI_MODEL}
 CLIENT_NAMES = ("PROVIDER", "API_KEY", "BASE_URL", "MODEL", "CONFIG_ERROR", "WAIT_SECONDS")
 saved_client = {name: getattr(llm, name) for name in CLIENT_NAMES}
 CONTROLLED = ("LLM_PROVIDER", "DEEPINFRA_API_KEY", "DEEPINFRA_BASE_URL", "DEEPINFRA_MODEL", "NVIDIA_API_KEY")
@@ -98,16 +98,12 @@ TMP = Path(tempfile.mkdtemp(prefix="llm_client_providers_test_"))
 (TMP / ".env").write_text(f"NVIDIA_API_KEY={FAKE_NIM}\nNVIDIA_BASE_URL=http://{HOST}/v1\nLLM_MODEL={NIM_MODEL}\n")
 
 
-def use_nim():
-    llm.use_config(lc.resolve(env=NIM_ENV, environ={}))
-
-
-def use_deepinfra(**changes):
-    llm.use_config(lc.resolve(env={}, environ={**DI_ENVIRON, **changes}, require_key=False))
+def use_nim(**changes):
+    llm.use_config(lc.resolve(env={**NIM_ENV, **changes}, environ={}, require_key=False))
 
 
 def environment(**environ):
-    """A clean process environment with only these controlled variables (the research side of the manifests)."""
+    """A clean process environment with only these controlled variables."""
     for name in CONTROLLED:
         os.environ.pop(name, None)
     os.environ.update(environ)
@@ -183,37 +179,13 @@ try:
                   req["body"]["chat_template_kwargs"] == NO_THINKING["chat_template_kwargs"]
                   and "reasoning_effort" not in req["body"], str(req["body"]))
 
-    print("\nDeepInfra: its endpoint, key and model; the reasoning switch translated")
-    use_deepinfra()
     SCRIPT.append(answer(TOOL_MESSAGE, finish="tool_calls"))
-    reply, req = sent_once(lambda: llm.call_llm_model(MESSAGES, tools=TOOLS, max_tokens=4096, temperature=0, **NO_THINKING))
-    body = req["body"]
-    checker.check("one request, to <DEEPINFRA_BASE_URL>/chat/completions, with the DeepInfra key only",
-                  req["path"] == "/v1/openai/chat/completions" and req["headers"]["authorization"] == f"Bearer {FAKE_DI}"
-                  and FAKE_NIM.encode() not in req["raw"] and FAKE_NIM not in json.dumps(req["headers"]))
-    checker.check("model, temperature, max_tokens, messages, tools and tool_choice as for NIM",
-                  body["model"] == DI_MODEL and body["temperature"] == 0 and body["max_tokens"] == 4096
-                  and body["messages"] == MESSAGES and body["tools"] == TOOLS and body["tool_choice"] == "auto")
-    checker.check('chat_template_kwargs.enable_thinking=False becomes reasoning_effort="none" (and chat_template_kwargs is not sent)',
-                  body.get("reasoning_effort") == "none" and "chat_template_kwargs" not in body, str(sorted(body)))
+    reply, _ = sent_once(lambda: llm.call_llm_model(MESSAGES, tools=TOOLS, max_tokens=4096, temperature=0, **NO_THINKING))
     checker.check("the tool call comes back as the model's message", reply == TOOL_MESSAGE | {"role": "assistant"})
-    for label, kwargs, expected in (("enable_thinking=True sends nothing about reasoning", {"chat_template_kwargs": {"enable_thinking": True}}, None),
-                                    ("no switch, no reasoning field", {}, None),
-                                    ("an explicit reasoning_effort wins", {**NO_THINKING, "reasoning_effort": "low"}, "low"),
-                                    ("other options are sent as they are", {"top_p": 0.95, **NO_THINKING}, "none")):
-        SCRIPT.append(answer({"content": "ok"}))
-        _, req = sent_once(lambda kwargs=kwargs: llm.call_llm_model(MESSAGES, **kwargs))
-        checker.check(label, req["body"].get("reasoning_effort") == expected and "chat_template_kwargs" not in req["body"]
-                      and (req["body"].get("top_p") == 0.95 if "top_p" in kwargs else True), str(req["body"]))
-    before = len(REQUESTS)
-    ok, message = raises(ValueError, lambda: llm.call_llm_model(MESSAGES, chat_template_kwargs={"enable_thinking": False, "x": 1}))
-    checker.check("a chat_template_kwargs without a DeepInfra translation is an error, before any request",
-                  ok and len(REQUESTS) == before and "enable_thinking" in message, message)
     callers_options = {"chat_template_kwargs": {"enable_thinking": False}}
-    use_deepinfra()
     SCRIPT.append(answer({"content": "ok"}))
     llm.call_llm_model(MESSAGES, **callers_options)
-    checker.check("the caller's options are not modified by the translation", callers_options == NO_THINKING)
+    checker.check("the caller's options are not modified", callers_options == NO_THINKING)
 
     print("\nReply(dict): the message is the dict, the metadata an attribute")
     use_nim()
@@ -275,12 +247,6 @@ try:
     SCRIPT.extend([(500, {})] * 3)
     ok, message = raises(RuntimeError, lambda: llm.call_llm_model(MESSAGES))
     checker.check("three failures end with the same error as before", ok and "failed 3 times" in message, message)
-    use_deepinfra()
-    SCRIPT.append(answer({"content": "x"}, usage={"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15, "estimated_cost": 0.0004}))
-    r_di, _ = sent_once(lambda: llm.call_llm_model(MESSAGES))
-    checker.check("DeepInfra: provider, model, host and cost in the metadata",
-                  (r_di.meta["provider"], r_di.meta["model"], r_di.meta["endpoint_host"], r_di.meta["estimated_cost"])
-                  == ("deepinfra", DI_MODEL, HOST, 0.0004) and r_di.meta["reasoning_tokens"] is None)
 
     print("\nTotals: known and unavailable consumption are told apart")
     a = {"input_tokens": 100, "output_tokens": 20, "total_tokens": 120, "reasoning_tokens": 7, "estimated_cost": 0.001, "seconds": 1.0}
@@ -391,26 +357,12 @@ try:
                   mixed_run[3]["usage"]["total_tokens"] == {"total": None, "known": 120, "calls_known": 1, "calls_unknown": 1}
                   and [t["usage"] is None for t in mixed_run[2]["turns"]] == [False, True])
 
-    print("\nDiagnosis on DeepInfra")
-    use_deepinfra()
-    SCRIPT.extend([answer({"content": VALID}, usage=U1)])
-    before = len(REQUESTS)
-    di_run = run_diagnosis()
-    req = REQUESTS[before]
-    checker.check("the Diagnosis agent's real options go out as reasoning_effort none, temperature 0, 4096 tokens, on the DeepInfra path",
-                  req["path"] == "/v1/openai/chat/completions" and req["body"]["reasoning_effort"] == "none"
-                  and "chat_template_kwargs" not in req["body"] and req["body"]["temperature"] == diagnosis.TEMPERATURE == 0
-                  and req["body"]["max_tokens"] == diagnosis.MAX_TOKENS == 4096 and req["body"]["model"] == DI_MODEL
-                  and di_run[0].model_dump() == real[0].model_dump())
-    checker.check("the call is recorded as DeepInfra", di_run[3]["llm_calls"][0]["provider"] == "deepinfra"
-                  and di_run[3]["llm_calls"][0]["endpoint_host"] == HOST)
-
     print("\nSecurity: no fallback, and no key in an error or a record")
-    use_deepinfra(DEEPINFRA_API_KEY="")
+    use_nim(NVIDIA_API_KEY="")
     before = len(REQUESTS)
     ok, message = raises(RuntimeError, lambda: llm.call_llm_model(MESSAGES))
-    checker.check("DeepInfra without its key: an error that names the variable, no request, and the NIM key is not used",
-                  ok and "DEEPINFRA_API_KEY" in message and len(REQUESTS) == before and FAKE_NIM not in message and llm.API_KEY in (None, ""), message)
+    checker.check("NIM without its key: an error that names the variable, no request",
+                  ok and "NVIDIA_API_KEY" in message and len(REQUESTS) == before and llm.API_KEY in (None, ""), message)
     llm.CONFIG_ERROR = "ValueError: unknown LLM_PROVIDER"
     llm.API_KEY = FAKE_NIM
     ok, message = raises(RuntimeError, lambda: llm.call_llm_model(MESSAGES))
@@ -421,7 +373,36 @@ try:
     del os.environ["LLM_PROVIDER"]
     checker.check("an unreadable provider setting is reported without repeating it, and does not break the import",
                   config is None and error and FAKE_DI not in error, str(error))
-    use_deepinfra()
+    os.environ["LLM_PROVIDER"] = "deepinfra"
+    config, error = llm._load_config()
+    del os.environ["LLM_PROVIDER"]
+    checker.check("LLM_PROVIDER=deepinfra (with the NIM .env at hand): no configuration, the reason says it was removed",
+                  config is None and "no longer supported" in error and FAKE_NIM not in error, str(error))
+    # The real import, in a new process: the configuration is read when agents/triage/llm.py is imported. The .env points
+    # to this fake server with a valid NIM key, so a silent fallback to NIM would show up as a request here.
+    probe = (
+        "import json, sys\n"
+        "from agents.shared import llm_config\n"
+        "llm_config.ENV_FILE = __import__('pathlib').Path(sys.argv[1])\n"
+        "from agents.triage import llm\n"
+        "try:\n"
+        "    llm.call_llm_model([{'role': 'user', 'content': 'x'}])\n"
+        "    outcome = 'no error'\n"
+        "except RuntimeError as error:\n"
+        "    outcome = str(error)\n"
+        "print(json.dumps({'provider': llm.PROVIDER, 'api_key': llm.API_KEY, 'outcome': outcome}))\n")
+    child_env = {k: v for k, v in os.environ.items() if k not in CONTROLLED}
+    child_env.update(LLM_PROVIDER="deepinfra", DEEPINFRA_API_KEY=FAKE_DI, PYTHONPATH=str(Path(__file__).resolve().parents[3]))
+    before = len(REQUESTS)
+    child = subprocess.run([sys.executable, "-c", probe, str(TMP / ".env")], capture_output=True, text=True, env=child_env,
+                           cwd=Path(__file__).resolve().parents[3], timeout=120)
+    seen = json.loads(child.stdout.strip().splitlines()[-1]) if child.returncode == 0 and child.stdout.strip() else {}
+    checker.check("importing the client with LLM_PROVIDER=deepinfra works; the call fails before any request, with no fallback to NIM",
+                  seen.get("provider") is None and seen.get("api_key") is None and len(REQUESTS) == before
+                  and "no longer supported" in seen.get("outcome", "") and "no fallback" in seen.get("outcome", "")
+                  and FAKE_NIM not in child.stdout + child.stderr and FAKE_DI not in child.stdout + child.stderr,
+                  f"rc={child.returncode} {child.stdout[-300:]} {child.stderr[-300:]}")
+    use_nim()
     SCRIPT.append((400, {"error": {"message": f"invalid credential {FAKE_DI} and {FAKE_NIM}"}}))
     ok, message = raises(RuntimeError, lambda: llm.call_llm_model(MESSAGES))
     checker.check("a provider error that echoes the keys is raised with them removed",
@@ -430,39 +411,21 @@ try:
     free.bind(("127.0.0.1", 0))
     closed_port = free.getsockname()[1]
     free.close()
-    use_deepinfra(DEEPINFRA_BASE_URL=f"http://127.0.0.1:{closed_port}/v1/openai")
+    use_nim(NVIDIA_BASE_URL=f"http://127.0.0.1:{closed_port}/v1")
     ok, message = raises(RuntimeError, lambda: llm.call_llm_model(MESSAGES))
     checker.check("a network failure is retried and reported without the keys", ok and "failed 3 times" in message
                   and FAKE_DI not in message and FAKE_NIM not in message, message)
-    use_deepinfra()
-    records = json.dumps([llm.public(), llm.manifest_fields(), real[2], real[3], di_run[3], r_di.meta], default=str)
-    checker.check("provider records (public, manifest fields, traces, telemetry) hold no key", FAKE_DI not in records and FAKE_NIM not in records)
-    checker.check("llm.public() and manifest_fields(): NIM has no manifest fields, DeepInfra has provider, model and host",
-                  (use_nim() or llm.manifest_fields()) == {} and llm.public() == {"provider": "nim", "model": NIM_MODEL, "endpoint_host": HOST}
-                  and (use_deepinfra() or llm.manifest_fields()) == {"provider": "deepinfra", "model": DI_MODEL, "endpoint_host": HOST})
-    hostile = lc.LLMConfig(provider="deepinfra", base_url=f"http://{HOST}/v1", model=f"free text {FAKE_DI}", api_key=FAKE_DI)
+    use_nim()
+    records = json.dumps([llm.public(), real[2], real[3], reply.meta], default=str)
+    checker.check("provider records (public, traces, telemetry) hold no key", FAKE_DI not in records and FAKE_NIM not in records)
+    checker.check("llm.public(): provider, model and host of NIM; the manifest fields are gone with the historical runners",
+                  llm.public() == {"provider": "nim", "model": NIM_MODEL, "endpoint_host": HOST} and not hasattr(llm, "manifest_fields")
+                  and not hasattr(llm, "_deepinfra_options"))
+    hostile = lc.LLMConfig(provider="nim", base_url=f"http://{HOST}/v1", model=f"free text {FAKE_DI}", api_key=FAKE_DI)
     llm.use_config(hostile)
     pub = llm.public()
     checker.check("a hostile model value is recorded as hash and size, never as the text or the key",
                   isinstance(pub["model"], dict) and set(pub["model"]) == {"sha256", "chars"} and FAKE_DI not in json.dumps(pub))
-
-    print("\nThe mixed-provider guard")
-    use_nim()
-    environment()
-    checker.check("pure NIM: the guard does nothing", lc.ensure_whole_pipeline_supported() is None)
-    environment(**DI_ENVIRON)
-    use_deepinfra()
-    checker.check("both clients on DeepInfra: the guard lets the run go", lc.ensure_whole_pipeline_supported() is None)
-    use_nim()
-    ok, message = raises(RuntimeError, lc.ensure_whole_pipeline_supported)
-    checker.check("Research on DeepInfra and the Diagnosis client on NIM: mixed, blocked, and the message repeats no value",
-                  ok and "mixed run" in message and FAKE_DI not in message and "https://" not in message, message)
-    environment()
-    use_deepinfra()
-    ok, message = raises(RuntimeError, lc.ensure_whole_pipeline_supported)
-    checker.check("Research on NIM and the Diagnosis client on DeepInfra: mixed too", ok and "mixed run" in message)
-    use_nim()
-    checker.check("pure NIM again: the guard does nothing", lc.ensure_whole_pipeline_supported() is None)
 
     from agents.shared import offline_guard
     checker.check("offline guard: nothing outside this machine was attempted", offline_guard.BLOCKED == [], str(offline_guard.BLOCKED))

@@ -1,16 +1,17 @@
-"""Test: the Research agent with the shared provider configuration (agents/shared/llm_config.py), end to end against a FAKE
-HTTP server on loopback that plays NIM and DeepInfra. Real code under test: agent.llm_with_tools(), agent._call_llm(),
-the call log and the trace events. Offline: nothing leaves this machine (run under offline_guard), no real key, no corpus,
-no database, no LLM.
+"""Test: the Research agent with the shared LLM configuration (agents/shared/llm_config.py, NVIDIA NIM only), end to end
+against a FAKE HTTP server on loopback that plays NIM. Real code under test: agent.llm_with_tools(), agent._call_llm(), the
+call log and the trace events. Offline: nothing leaves this machine (run under offline_guard), no real key, no corpus, no
+database, no LLM.
 
-Covers: NIM unchanged (same request as the pre-integration client, byte for byte), DeepInfra on exactly <base>/chat/completions
-with its own key and model and the same inference parameters, no fallback, provider / model / endpoint host / estimated_cost
-in the call log and the trace events (null when absent), the key nowhere in the records, the whole-pipeline guard for NIM.
-(The manifests of the historical runners, removed in step 2 of the E7 refactor, were checked here; they are reproduced at
-the tag e7-pre-refactor. The settings functions they used are checked in agents/shared/tests/test_llm_config.py.)
+Covers: NIM unchanged (same request as the pre-integration client, byte for byte), provider / model / endpoint host /
+estimated_cost in the call log and the trace events (null when absent), the key nowhere in the records, no fallback:
+LLM_PROVIDER=deepinfra (removed in step 3 of the E7 refactor) or an unknown provider is an error with no request, a provider
+error that echoes a key is printed redacted. Until step 3 this suite was test_deepinfra_provider.py and also checked the
+DeepInfra path and the whole-pipeline guard; until step 2, the manifests of the historical runners (both at the tag
+e7-pre-refactor). The settings functions are checked in agents/shared/tests/test_llm_config.py.
 
 Run from the repository root:
-    multiagent_env/bin/python -m agents.shared.offline_guard agents.research.tests.test_deepinfra_provider
+    multiagent_env/bin/python -m agents.shared.offline_guard agents.research.tests.test_nim_provider
 """
 import contextlib
 import io
@@ -40,8 +41,8 @@ from rag import limite_llm  # noqa: E402
 
 checker = Checker()
 limite_llm.LLM_RPM = 10_000
-FAKE_NIM, FAKE_DI = "nvapi-FAKENIMKEY0000000000", "FAKE-DEEPINFRA-KEY-123456"
-NIM_MODEL, DI_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/NVIDIA-Nemotron-3.5-Super-VL"
+FAKE_NIM, FAKE_DI = "nvapi-FAKENIMKEY0000000000", "FAKE-DEEPINFRA-KEY-123456"  # FAKE_DI: a historical key, still redacted
+NIM_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 REQUESTS: list[dict] = []
 SCRIPT: deque = deque()
 
@@ -82,7 +83,7 @@ TOOL_CALL = {"content": None, "tool_calls": [{"id": "call_1", "type": "function"
 HISTORY = [SystemMessage("system text"), HumanMessage("synthetic incident text")]
 
 # the configuration of each scenario: a temporary .env for NIM (it points to the fake server) and a clean environment
-TMP = Path(tempfile.mkdtemp(prefix="deepinfra_provider_test_"))
+TMP = Path(tempfile.mkdtemp(prefix="nim_provider_test_"))
 (TMP / ".env").write_text(f"NVIDIA_API_KEY={FAKE_NIM}\nNVIDIA_BASE_URL=http://{HOST}/v1\nLLM_MODEL={NIM_MODEL}\n")
 CONTROLLED = ("LLM_PROVIDER", "DEEPINFRA_API_KEY", "DEEPINFRA_BASE_URL", "DEEPINFRA_MODEL")
 saved_env = {k: os.environ.get(k) for k in CONTROLLED}
@@ -105,11 +106,6 @@ def call(history=HISTORY):
     return info, REQUESTS[-1], len(REQUESTS) - before
 
 
-def llm_config_guard():
-    return lc.ensure_whole_pipeline_supported()
-
-
-DI_ENV = {"LLM_PROVIDER": "deepinfra", "DEEPINFRA_API_KEY": FAKE_DI, "DEEPINFRA_BASE_URL": f"http://{HOST}/v1/openai"}
 try:
     lc.ENV_FILE = TMP / ".env"
 
@@ -138,28 +134,6 @@ try:
                   and info_nim["usage"]["total_tokens"] == 120 and info_nim["finish_reason"] == "tool_calls"
                   and info_nim["estimated_cost"] is None and info_nim["tool_calls"][0]["name"] == "find_similar_incidents")
 
-    print("\nDeepInfra (explicit)")
-    scenario(**DI_ENV)
-    SCRIPT.append(answer(TOOL_CALL, finish="tool_calls", cost=0.00123))
-    info_di, req_di, n = call()
-    bdi = req_di["body"]
-    checker.check("one request, to exactly <DEEPINFRA_BASE_URL>/chat/completions (no extra /v1) with the DeepInfra key only",
-                  n == 1 and req_di["path"] == "/v1/openai/chat/completions"
-                  and req_di["headers"]["authorization"] == f"Bearer {FAKE_DI}" and FAKE_NIM not in json.dumps(req_di), req_di["path"])
-    checker.check("the DeepInfra model on the wire", bdi["model"] == DI_MODEL, str(bdi.get("model")))
-    checker.check("the inference parameters are the same as with NIM (temperature, max_tokens, tools, tool_choice; no reasoning field)",
-                  {k: v for k, v in bdi.items() if k != "model"} == {k: v for k, v in body.items() if k != "model"},
-                  str(sorted(set(bdi) ^ set(body))))
-    checker.check("the call log: provider deepinfra, model, host, tokens and estimated_cost",
-                  (info_di["provider"], info_di["model"], info_di["endpoint_host"]) == ("deepinfra", DI_MODEL, HOST)
-                  and info_di["usage"]["total_tokens"] == 120 and info_di["estimated_cost"] == 0.00123, str(info_di.get("estimated_cost")))
-    checker.check("neither key is in the call log", FAKE_DI not in json.dumps(info_di, default=str) and FAKE_NIM not in json.dumps(info_di, default=str))
-    scenario(**{**DI_ENV, "DEEPINFRA_MODEL": "other/model-from-process-env"})
-    SCRIPT.append(answer({"content": "ok"}))
-    info_m, req_m, _ = call()
-    checker.check("DEEPINFRA_MODEL from the process environment is used (and recorded)",
-                  req_m["body"]["model"] == "other/model-from-process-env" and info_m["model"] == "other/model-from-process-env")
-
     print("\nestimated_cost: kept when a number, null when absent")
     cases = {"absent": None, "zero": 0, "number": 0.5, "text": "n/a", "bool": True, "no token_usage": "skip"}
     got = {}
@@ -169,29 +143,31 @@ try:
     checker.check("a number (including 0) is kept; absent, text, a boolean and a missing token_usage are null",
                   got == {"absent": None, "zero": 0, "number": 0.5, "text": None, "bool": None, "no token_usage": None}, str(got))
     checker.check("a message without response_metadata gives null", agent._estimated_cost(AIMessage(content="")) is None)
-    scenario(**DI_ENV)
-    SCRIPT.append(answer({"content": "ok"}))  # no estimated_cost in the usage
-    info_nocost, _, _ = call()
-    checker.check("DeepInfra answer without estimated_cost: null in the log (not 0)", info_nocost["estimated_cost"] is None)
+    scenario()
+    SCRIPT.append(answer({"content": "ok"}, cost=0.00123))
+    info_cost, _, _ = call()
+    checker.check("an answer that does carry estimated_cost: the number in the log", info_cost["estimated_cost"] == 0.00123)
 
     print("\nTrace events and the run log")
     cfg = ct.experiment_config("metadata")
-    event = agent._llm_call_events(cfg, [(HISTORY, AIMessage(content="ok"), None)], [info_di], 0, "legacy", ())[0]
+    event = agent._llm_call_events(cfg, [(HISTORY, AIMessage(content="ok"), None)], [info_cost], 0, "legacy", ())[0]
     checker.check("the trace event of the call has provider, model, endpoint host and estimated_cost next to the usage",
                   (event["provider"], event["model"], event["endpoint_host"], event["estimated_cost"])
-                  == ("deepinfra", DI_MODEL, HOST, 0.00123) and event["usage"] == info_di["usage"])
-    checker.check("no key in the trace event", FAKE_DI not in json.dumps(event, default=str))
+                  == ("nim", NIM_MODEL, HOST, 0.00123) and event["usage"] == info_cost["usage"])
+    checker.check("no key in the trace event or in the call log",
+                  FAKE_NIM not in json.dumps([event, info_cost, info_nim], default=str))
 
     print("\nNo fallback")
-    scenario(LLM_PROVIDER="deepinfra", DEEPINFRA_BASE_URL=DI_ENV["DEEPINFRA_BASE_URL"])  # no key; a valid NIM key IS in the .env
+    scenario(LLM_PROVIDER="deepinfra", DEEPINFRA_API_KEY=FAKE_DI)  # a valid NIM key IS in the .env
     before = len(REQUESTS)
     try:
         agent.llm_with_tools()
         outcome = "no error"
-    except RuntimeError as error:
+    except ValueError as error:
         outcome = str(error)
-    checker.check("DeepInfra without its key: an error that names the variable, with NO request sent (not to NIM either)",
-                  "DEEPINFRA_API_KEY" in outcome and FAKE_NIM not in outcome and len(REQUESTS) == before, outcome)
+    checker.check("LLM_PROVIDER=deepinfra: an error that says it was removed, with NO request sent (not to NIM either), no client built",
+                  "no longer supported" in outcome and "no fallback" in outcome and FAKE_NIM not in outcome and FAKE_DI not in outcome
+                  and len(REQUESTS) == before and agent._llm is None, outcome)
     scenario(LLM_PROVIDER="somewhere-else")
     try:
         agent.llm_with_tools()
@@ -199,26 +175,9 @@ try:
     except ValueError as error:
         outcome = str(error)
     checker.check("an unknown provider is an error, with no request", "no fallback" in outcome and len(REQUESTS) == before, outcome)
-    scenario(**DI_ENV)
-    SCRIPT.append(answer({"content": "ok"}))
-    call()
-    scenario(**DI_ENV)
-    SCRIPT.append((503, {"error": {"message": "overloaded"}}))
-    before = len(REQUESTS)
-    try:
-        agent._llm = None
-        agent.llm_with_tools().invoke(HISTORY)
-    except Exception:  # noqa: BLE001
-        pass
-    checker.check("a failing DeepInfra call is not retried on NIM: every request went to the DeepInfra path",
-                  all(r["path"] == "/v1/openai/chat/completions" for r in REQUESTS[before:]) and len(REQUESTS) - before == 1)
-
-    print("\nThe whole-pipeline guard")
-    scenario()
-    checker.check("pure NIM: the guard does nothing", llm_config_guard() is None)
 
     print("\nA provider error that echoes the key: printed redacted, raised unchanged")
-    scenario(**DI_ENV)
+    scenario(DEEPINFRA_API_KEY=FAKE_DI)  # the historical key, exported: still a secret for the redaction
     leak = ConnectionError(f"upstream: invalid credential {FAKE_DI} for https://example.test/v1")
     agent._llm = SimpleNamespace(invoke=lambda history: (_ for _ in ()).throw(leak))
     out = io.StringIO()

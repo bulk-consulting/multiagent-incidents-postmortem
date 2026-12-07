@@ -115,12 +115,11 @@ com `tool_choice="auto"`. Usa **temperatura 1.0, com o raciocínio ligado** e at
 `MAX_TOKENS` no topo de `agent.py`). É diferente do Diagnóstico (temperatura 0, sem raciocínio), e essas escolhas
 nunca foram comparadas num teste de configurações, como foi feito no Diagnóstico.
 
-**Provedor (opcional).** O padrão é o NIM, como acima. A DeepInfra só é usada com `LLM_PROVIDER=deepinfra`
-(`DEEPINFRA_API_KEY` obrigatória; `DEEPINFRA_BASE_URL` e `DEEPINFRA_MODEL` têm padrão). Não há fallback automático. A
-configuração fica em `agents/shared/llm_config.py`; o ambiente do processo tem precedência sobre o `.env` para as
-variáveis da DeepInfra, e o provedor é fixado na primeira chamada do processo. Os parâmetros de inferência (temperatura,
-`MAX_TOKENS`, raciocínio) não mudam. Cada chamada registra `provider`, `model`, `endpoint_host` e `estimated_cost`
-(`null` quando o provedor não informa). Detalhes em `docs/E5_Orchestrated_Multi_Agent_System/E5_DeepInfra_Integration.md`.
+**Provedor.** Só o NVIDIA NIM (`agents/shared/llm_config.py`; a configuração é fixada na primeira chamada do processo).
+A DeepInfra, usada em experimentos da E5, foi removida na etapa 3 da refatoração da E7: `LLM_PROVIDER=deepinfra` dá erro
+explícito, sem fallback para o NIM (os experimentos estão na tag `e7-pre-refactor`; o histórico, em
+`docs/E5_Orchestrated_Multi_Agent_System/E5_DeepInfra_Integration.md`). Cada chamada registra `provider`, `model`,
+`endpoint_host` e `estimated_cost` (`null` quando o provedor não informa; o NIM não informa).
 
 ## Arquivos
 

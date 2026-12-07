@@ -2,12 +2,11 @@
 
 One function: call_llm_model(messages, tools=None) -> the model's reply (a Reply: a dict with the model's message).
 
-Provider (E5, DeepInfra integration, stage 2): the same configuration as the Research agent, agents/shared/llm_config.py.
-    nim        NVIDIA NIM, the default (NVIDIA_API_KEY, NVIDIA_BASE_URL, LLM_MODEL, read from the .env as always).
-    deepinfra  only with LLM_PROVIDER=deepinfra (DEEPINFRA_API_KEY, DEEPINFRA_BASE_URL, DEEPINFRA_MODEL).
-There is NO automatic fallback: a missing key or an unknown provider is an error at the call, never a switch of provider.
-The provider is chosen when this module is imported (the constants below); a configuration that cannot be read does not break
-the import, it makes the call fail with the reason (the message never repeats a configuration value).
+NVIDIA NIM only, with the same configuration as the Research agent, agents/shared/llm_config.py (NVIDIA_API_KEY,
+NVIDIA_BASE_URL, LLM_MODEL, read from the .env as always). It is read when this module is imported (the constants below).
+A configuration that cannot be read, or that asks for another provider (LLM_PROVIDER=deepinfra: DeepInfra was removed in
+the E7 refactor), does not break the import: it makes the call fail with the reason, before any request and never with a
+switch to NIM (the message never repeats a configuration value). A missing key is an error at the call too.
 
 The key goes in the .env file at the repository root (it is not in git):
     NVIDIA_API_KEY=nvapi-...
@@ -56,12 +55,6 @@ def public() -> dict:
     the key, never the path."""
     return {"provider": llm_config.safe_label("provider", PROVIDER), "model": llm_config.safe_label("model", MODEL),
             "endpoint_host": llm_config.safe_label("endpoint_host", llm_config.endpoint_host_of(BASE_URL))}
-
-
-def manifest_fields() -> dict:
-    """What a manifest adds about this client: EMPTY for NIM (the settings and hashes of the historical experiments stay as
-    they were), provider / model / endpoint_host for another provider."""
-    return {} if PROVIDER in (None, llm_config.NIM) else public()
 
 
 # The free NIM plan has a queue: one call can take a couple of minutes.
@@ -113,7 +106,8 @@ def _finish_reason(choice):
 
 def _build_meta(data, choice, seconds: float, total_seconds: float, attempts: int) -> dict:
     """The metadata of one answered call from the raw JSON (OpenAI-compatible: usage.prompt_tokens, completion_tokens,
-    total_tokens, completion_tokens_details.reasoning_tokens; DeepInfra adds usage.estimated_cost)."""
+    total_tokens, completion_tokens_details.reasoning_tokens; usage.estimated_cost only when the provider sends one: NIM
+    does not, so it is None)."""
     raw = data.get("usage") if isinstance(data, dict) else None
     raw = raw if isinstance(raw, dict) else None
     details = raw.get("completion_tokens_details") if raw else None
@@ -151,21 +145,6 @@ def summarize_calls(metas) -> dict:
     return out
 
 
-def _deepinfra_options(options: dict) -> dict:
-    """The NIM way to turn the reasoning off, chat_template_kwargs={"enable_thinking": False}, as DeepInfra wants it:
-    reasoning_effort="none". An explicit reasoning_effort wins. enable_thinking=True sends nothing (the provider default). Any
-    other chat_template_kwargs has no translation and is an error, never silently dropped."""
-    out = dict(options)
-    kwargs = out.pop("chat_template_kwargs", None)
-    if kwargs is None:
-        return out
-    if not isinstance(kwargs, dict) or set(kwargs) - {"enable_thinking"}:
-        raise ValueError("chat_template_kwargs has no DeepInfra translation except enable_thinking")
-    if kwargs.get("enable_thinking") is False:
-        out.setdefault("reasoning_effort", "none")
-    return out
-
-
 def _safe(text) -> str:
     """Text for an error message with the known secrets removed (a provider can echo what it received)."""
     return redaction.redact(str(text))[0]
@@ -195,22 +174,18 @@ def call_llm_model(messages: list, tools: Optional[list] = None, max_tokens: int
     agent and by the experiments:
       temperature: None keeps the model's default.
       options: other fields for the request, passed as they are (e.g. top_p=0.95, or
-               chat_template_kwargs={"enable_thinking": False} to turn the model's reasoning off). For DeepInfra,
-               enable_thinking=False is sent as reasoning_effort="none" (see _deepinfra_options).
+               chat_template_kwargs={"enable_thinking": False} to turn the model's reasoning off).
     """
     if CONFIG_ERROR:
         raise RuntimeError(f"LLM configuration error ({CONFIG_ERROR}); there is no fallback to another provider")
     if not API_KEY:
-        if PROVIDER == llm_config.DEEPINFRA:
-            raise RuntimeError(f"{llm_config.DEEPINFRA_KEY_VAR} not found (process environment or {ROOT / '.env'})")
         raise RuntimeError(f"NVIDIA_API_KEY not found in {ROOT / '.env'}")
 
     # The request body: the model, the conversation and the extra options.
     body = {"model": MODEL, "messages": messages, "max_tokens": max_tokens}
     if temperature is not None:
         body["temperature"] = temperature
-    # adds every extra option to the body (nothing, for the Triage agent); DeepInfra: the reasoning switch is translated
-    body.update(_deepinfra_options(options) if PROVIDER == llm_config.DEEPINFRA else options)
+    body.update(options)  # adds every extra option to the body (nothing, for the Triage agent)
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "auto"  # the model decides if it needs a tool

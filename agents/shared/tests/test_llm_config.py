@@ -1,17 +1,17 @@
-"""Test: agents/shared/llm_config.py, the provider configuration of the LLM clients (NIM by default, DeepInfra only when
-chosen) and the protection of the keys. Offline: no network (the guard blocks everything outside this machine), no real key,
-no model call. All values are made up and passed as arguments, so the repository's .env is not read for them.
+"""Test: agents/shared/llm_config.py, the configuration of the LLM clients (NVIDIA NIM only) and the protection of the keys.
+Offline: no network (the guard blocks everything outside this machine), no real key, no model call. All values are made up
+and passed as arguments, so the repository's .env is not read for them.
 
-Covers: NIM unchanged (the .env only, KeyError without a key, the process environment ignored), explicit DeepInfra with
-the process environment over the .env, no fallback, the address checks, the key never shown, the endpoint workaround only
-for DeepInfra (and failing loudly if the library changes), and DEEPINFRA_API_KEY (also exported) in the redaction.
+Covers: NIM unchanged (the .env only, KeyError without a key, the process environment ignored), a configuration that asks
+for DeepInfra (removed in step 3 of the E7 refactor) or another provider refused with an explicit error and no fallback to
+NIM, LLM_PROVIDER still read from the process environment first, the key never shown, the NIM client built as before with no
+endpoint workaround, and DEEPINFRA_API_KEY (the historical credential, also exported) still in the redaction.
 
 Run from the repository root:
     multiagent_env/bin/python -m agents.shared.offline_guard agents.shared.tests.test_llm_config
 """
 import json
 import os
-from types import SimpleNamespace
 
 from agents.shared import context_trace as ct
 from agents.shared import redaction
@@ -49,56 +49,39 @@ ok, _ = raises(KeyError, lambda: lc.resolve(env={}, environ={}))
 checker.check("without NVIDIA_API_KEY: KeyError, as the Research agent always did", ok)
 checker.check("telemetry needs no key: public_settings works without one",
               lc.public_settings(env={}, environ={}) == {"provider": "nim", "model": defaults.model, "endpoint_host": "integrate.api.nvidia.com"})
-checker.check("manifests add nothing for NIM (the historical settings and hashes stay as they were)",
-              lc.manifest_fields(env=NIM_ENV, environ={}) == {})
 for value in ("", "  ", "NIM", " nim "):
     checker.check(f"LLM_PROVIDER={value!r} means nim", lc.resolve(env=NIM_ENV, environ={"LLM_PROVIDER": value}).provider == "nim")
 checker.check("LLM_PROVIDER=nim wins over DeepInfra variables that happen to be set",
               lc.resolve(env={**NIM_ENV, "LLM_PROVIDER": "nim", "DEEPINFRA_API_KEY": FAKE_DI}, environ={}).provider == "nim")
 
-print("\nDeepInfra: only when chosen")
-di = lc.resolve(env={}, environ={"LLM_PROVIDER": "deepinfra", "DEEPINFRA_API_KEY": FAKE_DI})
-checker.check("defaults: the validated base URL and model, the key from the environment",
-              (di.provider, di.base_url, di.model, di.api_key)
-              == ("deepinfra", "https://api.deepinfra.com/v1/openai", "nvidia/NVIDIA-Nemotron-3.5-Super-VL", FAKE_DI))
-checker.check("endpoint_host is the host only", di.endpoint_host == "api.deepinfra.com")
-checker.check("manifests and telemetry: provider, model and host (no key)",
-              lc.manifest_fields(env={}, environ={"LLM_PROVIDER": "deepinfra"})
-              == {"provider": "deepinfra", "model": "nvidia/NVIDIA-Nemotron-3.5-Super-VL", "endpoint_host": "api.deepinfra.com"})
-from_file = lc.resolve(env={"LLM_PROVIDER": "deepinfra", "DEEPINFRA_API_KEY": FAKE_DI}, environ={})
-checker.check("the choice (and the key) can also come from the .env", from_file.provider == "deepinfra" and from_file.api_key == FAKE_DI)
-mixed = lc.resolve(env={"LLM_PROVIDER": "nim", "DEEPINFRA_API_KEY": "from-file-key", "DEEPINFRA_MODEL": "m-file",
-                        "DEEPINFRA_BASE_URL": "https://file.example/v1/openai"},
-                   environ={"LLM_PROVIDER": "deepinfra", "DEEPINFRA_API_KEY": FAKE_DI, "DEEPINFRA_MODEL": "m-proc"})
-checker.check("precedence: the process environment over the .env (provider, key, model) over the defaults",
-              (mixed.provider, mixed.api_key, mixed.model) == ("deepinfra", FAKE_DI, "m-proc"))
-checker.check("...and each variable on its own: the base URL missing in the environment comes from the .env",
-              mixed.base_url == "https://file.example/v1/openai")
-ok, message = raises(RuntimeError, lambda: lc.resolve(env=NIM_ENV, environ={"LLM_PROVIDER": "deepinfra", "NVIDIA_API_KEY": FAKE_NIM}))
-checker.check("no fallback: DeepInfra without its key is an error, and the NIM key is never used instead",
-              ok and "DEEPINFRA_API_KEY" in message and FAKE_NIM not in message, message)
+print("\nDeepInfra (removed) or another provider: an explicit error, never NIM")
+for label, env, environ in (("process environment", NIM_ENV, {"LLM_PROVIDER": "deepinfra", "DEEPINFRA_API_KEY": FAKE_DI}),
+                            (".env", {**NIM_ENV, "LLM_PROVIDER": "deepinfra", "DEEPINFRA_API_KEY": FAKE_DI}, {}),
+                            ("any case and blanks", NIM_ENV, {"LLM_PROVIDER": " DeepInfra "})):
+    ok, message = raises(ValueError, lambda: lc.resolve(env=env, environ=environ))
+    checker.check(f"LLM_PROVIDER=deepinfra ({label}), with a valid NIM key at hand: an error that says it was removed, no fallback",
+                  ok and "no longer supported" in message and "no fallback" in message and FAKE_NIM not in message
+                  and FAKE_DI not in message, message)
+ok, message = raises(ValueError, lambda: lc.public_settings(env={**NIM_ENV, "LLM_PROVIDER": "deepinfra"}, environ={}))
+checker.check("telemetry does not turn it into NIM either: public_settings refuses it too", ok and "deepinfra" in message, message)
+ok, _ = raises(ValueError, lambda: lc.resolve(env={**NIM_ENV, "LLM_PROVIDER": "deepinfra"}, environ={"LLM_PROVIDER": "  "}))
+checker.check("a blank LLM_PROVIDER in the process environment counts as unset: the .env value is refused", ok)
+checker.check("precedence kept: LLM_PROVIDER=nim in the process environment over deepinfra in the .env",
+              lc.resolve(env={**NIM_ENV, "LLM_PROVIDER": "deepinfra"}, environ={"LLM_PROVIDER": "nim"}).provider == "nim")
+ok, _ = raises(ValueError, lambda: lc.resolve(env={**NIM_ENV, "LLM_PROVIDER": "nim"}, environ={"LLM_PROVIDER": "deepinfra"}))
+checker.check("...and deepinfra in the process environment over nim in the .env: refused", ok)
 ok, message = raises(ValueError, lambda: lc.resolve(env=NIM_ENV, environ={"LLM_PROVIDER": "openai"}))
 checker.check("an unknown provider is an error, not nim", ok and "no fallback" in message, message)
-ok, _ = raises(RuntimeError, lambda: lc.resolve(env={}, environ={"LLM_PROVIDER": "deepinfra", "DEEPINFRA_API_KEY": ""}))
-checker.check("an empty key counts as missing", ok)
+checker.check("the DeepInfra settings and workarounds are gone from the module",
+              not any(hasattr(lc, n) for n in ("DEEPINFRA", "DEEPINFRA_BASE_URL", "DEEPINFRA_MODEL", "DEEPINFRA_KEY_VAR",
+                                               "HTTP_CLIENT_PROVIDERS", "use_exact_endpoint", "manifest_fields",
+                                               "ensure_whole_pipeline_supported", "_checked_base_url")))
 
-print("\nThe key is never shown; the address is checked")
-for shown in (repr(di), str(di), json.dumps(di.public()), json.dumps(lc.manifest_fields(env={}, environ={"LLM_PROVIDER": "deepinfra"}))):
-    checker.check(f"the key is not in {shown[:40]!r}...", FAKE_DI not in shown)
-checker.check("nor is the NIM key in its repr", FAKE_NIM not in repr(nim))
-checker.check("a loopback http address is accepted (the offline tests), the final / is dropped, the port is in the host",
-              (lambda c: (c.base_url, c.endpoint_host))(lc.resolve(env={}, environ={
-                  "LLM_PROVIDER": "deepinfra", "DEEPINFRA_API_KEY": FAKE_DI, "DEEPINFRA_BASE_URL": "http://127.0.0.1:8123/v1/openai/"}))
-              == ("http://127.0.0.1:8123/v1/openai", "127.0.0.1:8123"))
-for bad in ("http://api.deepinfra.com/v1/openai", "https://user:SECRETPW@api.deepinfra.com/v1/openai",
-            "https://api.deepinfra.com/v1/openai?token=SECRETPW", "https://api.deepinfra.com/v1/openai#SECRETPW", "ftp://api.deepinfra.com/",
-            "https:///v1", "not a url", "https://api.deepinfra.com:port/v1"):
-    ok, message = raises(ValueError, lambda: lc.resolve(env={}, environ={"LLM_PROVIDER": "deepinfra", "DEEPINFRA_API_KEY": FAKE_DI,
-                                                                         "DEEPINFRA_BASE_URL": bad}))
-    checker.check(f"refused: {bad.split('SECRETPW')[0]!r}, and the error repeats neither the value nor the key",
-                  ok and "SECRETPW" not in message and FAKE_DI not in message and bad not in message, message)
+print("\nThe key is never shown")
+for shown in (repr(nim), str(nim), json.dumps(nim.public()), json.dumps(lc.public_settings(env=NIM_ENV, environ={}))):
+    checker.check(f"the NIM key is not in {shown[:40]!r}...", FAKE_NIM not in shown)
 
-print("\nThe client: NIM unchanged, the endpoint workaround only for DeepInfra")
+print("\nThe client: NIM unchanged")
 from langchain_nvidia_ai_endpoints import ChatNVIDIA  # noqa: E402
 
 TEMP, MAXTOK, TIMEOUT = 1.0, 4096, 300
@@ -115,32 +98,11 @@ checker.check("NIM: the client is built exactly as the Research agent built it b
               "inference path and URL, timeout)", facts(built_nim) == facts(old_style), f"{facts(built_nim)} vs {facts(old_style)}")
 checker.check("NIM: no endpoint workaround (the library's own inference path is untouched)",
               built_nim._client.infer_path == "{base_url}/chat/completions")
-ok, _ = raises(ValueError, lambda: lc.use_exact_endpoint(built_nim, defaults))
-checker.check("the workaround refuses to run for NIM", ok)
-raw = ChatNVIDIA(model=di.model, api_key=FAKE_DI, base_url=di.base_url, temperature=TEMP, max_completion_tokens=MAXTOK, timeout=TIMEOUT)
-checker.check("CHARACTERIZATION: without the workaround the library would call .../v1/openai/v1/chat/completions",
-              raw._client.infer_url == "https://api.deepinfra.com/v1/openai/v1/chat/completions", raw._client.infer_url)
-built_di = lc.make_chat_model(di, temperature=TEMP, max_completion_tokens=MAXTOK, timeout=TIMEOUT)
-checker.check("DeepInfra: the client calls exactly https://api.deepinfra.com/v1/openai/chat/completions",
-              built_di._client.infer_url == "https://api.deepinfra.com/v1/openai/chat/completions", built_di._client.infer_url)
-checker.check("DeepInfra: model, temperature and max_tokens are the Research agent's (inference parameters unchanged)",
-              (built_di.model, built_di.temperature, built_di.max_tokens) == ("nvidia/NVIDIA-Nemotron-3.5-Super-VL", TEMP, MAXTOK))
-checker.check("the key is not in the repr of the client", FAKE_DI not in repr(built_di) and FAKE_NIM not in repr(built_nim))
+checker.check("the key is not in the repr of the client", FAKE_NIM not in repr(built_nim))
 
-
-class WrongUrl:  # a library whose client ignores the configured address
-    infer_path = "x"
-    infer_url = "https://wrong.example/v1/chat/completions"
-
-
-ok, message = raises(RuntimeError, lambda: lc.use_exact_endpoint(SimpleNamespace(_client=WrongUrl()), di))
-checker.check("if the library stops honouring the workaround, it fails loudly (no call to a wrong URL), without the key",
-              ok and FAKE_DI not in message, message)
-ok, message = raises(RuntimeError, lambda: lc.use_exact_endpoint(SimpleNamespace(), di))
-checker.check("if the library has no such client attribute, it fails loudly", ok, message)
-
-print("\nProtection of secrets: DEEPINFRA_API_KEY, also exported in the environment")
-checker.check("DEEPINFRA_API_KEY is in the list of secrets", "DEEPINFRA_API_KEY" in redaction._SECRET_ENV_KEYS)
+print("\nProtection of secrets: DEEPINFRA_API_KEY (historical credential), also exported in the environment")
+checker.check("DEEPINFRA_API_KEY is still in the list of secrets (it may stay in an old .env or environment)",
+              "DEEPINFRA_API_KEY" in redaction._SECRET_ENV_KEYS)
 saved_env = {k: os.environ.get(k) for k in ("DEEPINFRA_API_KEY", "NVIDIA_API_KEY")}
 saved_cache = redaction._secret_values
 try:
@@ -174,8 +136,8 @@ def hidden(value):
 
 
 checker.check("valid values are kept as they are",
-              lc.safe_label("provider", "deepinfra") == "deepinfra"
-              and lc.safe_label("model", "nvidia/NVIDIA-Nemotron-3.5-Super-VL") == "nvidia/NVIDIA-Nemotron-3.5-Super-VL"
+              lc.safe_label("provider", "nim") == "nim"
+              and lc.safe_label("model", "nvidia/nemotron-3.5-super-vl-120b-a12b") == "nvidia/nemotron-3.5-super-vl-120b-a12b"
               and lc.safe_label("endpoint_host", "127.0.0.1:8123") == "127.0.0.1:8123")
 checker.check("None stays None", lc.safe_label("model", None) is None)
 for kind, bad in (("model", "free text with spaces"), ("model", "https://user:SECRETPW@evil.example/m"),
@@ -194,38 +156,39 @@ checker.check("endpoint_host_of: host and port only, no credentials or path",
               lc.endpoint_host_of("https://user:SECRETPW@nim.example:8443/v1/path?x=1") == "nim.example:8443"
               and lc.endpoint_host_of("not a url") == "" and lc.endpoint_host_of(None) == "")
 
-print("\nThe public settings and the manifest fields go through it")
+print("\nThe public settings go through it")
 for label, model in (("free text", f"free text {FAKE_DI}"), ("a URL with credentials", f"https://user:SECRETPW@evil.example/{FAKE_DI}")):
-    env_h = {"LLM_PROVIDER": "deepinfra", "DEEPINFRA_API_KEY": FAKE_DI, "DEEPINFRA_MODEL": model}
-    config = lc.resolve(env={}, environ=env_h)
-    records = [config.public(), lc.public_settings(env={}, environ=env_h), lc.manifest_fields(env={}, environ=env_h)]
+    env_h = {**NIM_ENV, "LLM_MODEL": model}
+    config = lc.resolve(env=env_h, environ={})
+    records = [config.public(), lc.public_settings(env=env_h, environ={})]
     shown = json.dumps(records) + repr(config) + str(config)
-    checker.check(f"DEEPINFRA_MODEL = {label}: the public settings, the manifest fields and the repr hide it and the key",
-                  all(hidden(r["model"]) for r in records) and FAKE_DI not in shown and "SECRETPW" not in shown and "evil.example" not in shown
-                  and "free text" not in shown, shown[:200])
-    checker.check(f"...and provider and host stay readable", records[2]["provider"] == "deepinfra" and records[2]["endpoint_host"] == "api.deepinfra.com")
+    checker.check(f"LLM_MODEL = {label}: the public settings and the repr hide it and the keys",
+                  all(hidden(r["model"]) for r in records) and FAKE_DI not in shown and FAKE_NIM not in shown and "SECRETPW" not in shown
+                  and "evil.example" not in shown and "free text" not in shown, shown[:200])
+    checker.check(f"...and provider and host stay readable", records[1]["provider"] == "nim" and records[1]["endpoint_host"] == "integrate.api.nvidia.com")
 nim_url = lc.resolve(env={**NIM_ENV, "NVIDIA_BASE_URL": "https://user:SECRETPW@nim.example:8443/v1/private/path"}, environ={})
 checker.check("NIM URL with credentials (not validated, as before): the repr and the public settings show the host only",
               "SECRETPW" not in repr(nim_url) + json.dumps(nim_url.public()) and "/private/path" not in repr(nim_url)
               and "user:" not in repr(nim_url) and nim_url.public()["endpoint_host"] == "nim.example:8443")
 checker.check("the repr shows the provider and the host, not the address",
-              "/v1/openai" not in repr(di) and "https://" not in repr(di) and "api.deepinfra.com" in repr(di) and "<hidden>" in repr(di))
+              "/v1" not in repr(defaults) and "https://" not in repr(defaults) and "integrate.api.nvidia.com" in repr(defaults)
+              and "nim" in repr(defaults) and "<hidden>" in repr(defaults))
 ok, message = raises(ValueError, lambda: lc.resolve(env=NIM_ENV, environ={"LLM_PROVIDER": FAKE_DI}))
 checker.check("an invalid LLM_PROVIDER that is really a key is not repeated in the error", ok and FAKE_DI not in message and "characters" in message, message)
 ok, message = raises(ValueError, lambda: lc.resolve(env=NIM_ENV, environ={"LLM_PROVIDER": "openai"}))
 checker.check("an invalid LLM_PROVIDER that looks like a name is shown (it helps)", ok and "'openai'" in message, message)
 
-print("\nA key used as a model name or as LLM_PROVIDER, once exported")
+print("\nA key used as a model name or as LLM_PROVIDER, once exported (the historical DeepInfra key)")
 LOWER_KEY = "fake-deepinfra-key-lc-987654"
 saved_env2 = {k: os.environ.get(k) for k in ("DEEPINFRA_API_KEY",)}
 saved_cache2 = redaction._secret_values
 try:
     os.environ["DEEPINFRA_API_KEY"] = LOWER_KEY
     redaction._secret_values = None
-    env_k = {"LLM_PROVIDER": "deepinfra", "DEEPINFRA_API_KEY": LOWER_KEY, "DEEPINFRA_MODEL": LOWER_KEY}
+    env_k = {**NIM_ENV, "LLM_MODEL": LOWER_KEY}
     checker.check("a model name that is exactly the exported key (it has the shape of a model name) is hidden by the redaction",
-                  all(hidden(r["model"]) and LOWER_KEY not in json.dumps(r) for r in (lc.public_settings(env={}, environ=env_k),
-                                                                                      lc.manifest_fields(env={}, environ=env_k))))
+                  all(hidden(r["model"]) and LOWER_KEY not in json.dumps(r) for r in (lc.public_settings(env=env_k, environ={}),
+                                                                                      lc.resolve(env=env_k, environ={}).public())))
     ok, message = raises(ValueError, lambda: lc.resolve(env=NIM_ENV, environ={"LLM_PROVIDER": LOWER_KEY}))
     checker.check("an LLM_PROVIDER that is exactly the exported key (it has the shape of a provider name) is not repeated",
                   ok and LOWER_KEY not in message, message)
@@ -236,17 +199,7 @@ finally:
         os.environ["DEEPINFRA_API_KEY"] = saved_env2["DEEPINFRA_API_KEY"]
     redaction._secret_values = saved_cache2
 
-print("\nThe redaction rules version, and the mixed-provider guard")
+print("\nThe redaction rules version")
 checker.check('REDACTION_VERSION is "2" (DeepInfra key and exported keys); older traces keep "1"', ct.REDACTION_VERSION == "2")
-checker.check("the shared HTTP client supports NIM and DeepInfra (stage 2)", lc.HTTP_CLIENT_PROVIDERS == ("nim", "deepinfra"))
-checker.check("pure NIM: the whole pipeline is supported (nothing raised)",
-              lc.ensure_whole_pipeline_supported(env=NIM_ENV, environ={}) is None)
-ok, message = raises(RuntimeError, lambda: lc.ensure_whole_pipeline_supported(env={}, environ={"LLM_PROVIDER": "deepinfra",
-                                                                                          "DEEPINFRA_API_KEY": FAKE_DI}))
-checker.check("Research on DeepInfra with the Diagnosis client on NIM: blocked, with a clear message that repeats no value",
-              ok and "mixed run" in message and "Diagnosis" in message and "--metrics" in message and FAKE_DI not in message
-              and "https://" not in message, message)
-ok, _ = raises(ValueError, lambda: lc.ensure_whole_pipeline_supported(env={}, environ={"LLM_PROVIDER": "somewhere"}))
-checker.check("an unknown provider is still an error (no fallback)", ok)
 
 checker.finish()
