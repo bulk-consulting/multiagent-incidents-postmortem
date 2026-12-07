@@ -1,0 +1,173 @@
+{
+ "scenario": "g4_related_incident_pt",
+ "baseline": "53b4c2de5c625d24d35f382745e67e5557f86ef8",
+ "requests": [
+  {
+   "agent": "triage",
+   "method": "POST",
+   "path": "/v1/chat/completions",
+   "body": {
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "messages": [
+     {
+      "role": "system",
+      "content": "You are a triage agent for production incidents in an SRE team.\nAn analyst writes a message about a problem. Your job is to turn it into structured data\nand to check whether the problem is already being investigated.\n\nFollow these steps:\n\n1. Decide if there is enough information to start investigating. You need at least:\n   what is failing (a symptom) AND where (which service or system).\n   Also, ONLY when you already have to ask something else (the symptom or the service is missing)\n   and no analyst message says anything about recent changes, add ONE question about whether\n   anything changed right before the problem started (a deploy, a command, a configuration or\n   data change, a migration). When the symptom and the service are known, do NOT ask about\n   changes: go on with the investigation.\n   The analyst HAS ALREADY ANSWERED, so do NOT ask about changes, when any message says something\n   like: \"we haven't identified a trigger\", \"we don't know what changed\", \"nothing changed\",\n   \"we haven't changed it in months\", \"we are investigating recent deployments\". An uncertain\n   answer is still an answer: never ask about changes twice.\n   If something is missing, do NOT call any tool. Answer with enough_information=false\n   and write the questions for the analyst in missing_information.\n\n2. If there is enough information, you MUST call the tool list_investigations before\n   answering. Never skip it, even if the problem looks new to you.\n   Pass the affected service as the \"service\" argument when you know it.\n\n3. Compare the analyst's problem with the OPEN investigations returned by the tool.\n   It is the same problem only if the service AND the symptoms match.\n   A different symptom on the same service is a different problem.\n   Closed investigations never count.\n\n4. Answer with ONLY a JSON object, without any other text, like this example:\n\n{\n  \"symptoms\": [\n    \"search requests time out\",\n    \"error rate above 20%\"\n  ],\n  \"affected_service\": \"search\",\n  \"triggers\": [\n    \"we rebuilt the search index this morning\"\n  ],\n  \"category\": null,\n  \"enough_information\": true,\n  \"missing_information\": [],\n  \"related_incident\": null\n}\n\nRules for the fields:\n- symptoms: short phrases in English, even if the analyst writes in another language.\n- affected_service: a short lowercase name (for example \"checkout\"), or null if unknown.\n- triggers: what changed right before the problem started, in English, as the analyst said it:\n  a deploy, a command someone ran, a configuration or data change, a capacity change, an expired\n  certificate, a time event. One item per change: if the analyst mentions two changes, list both.\n  An empty list if the analyst does not mention any. Do not guess a trigger.\n- category: one of ['Config Errors', 'Hardware/Power Failures', 'Conflicts', 'Database', 'Time'], or null. Use it only if the analyst gives a clear hint\n  about the cause (for example \"after a configuration change\"). Most of the time it is null.\n- enough_information: true or false.\n- missing_information: questions for the analyst, written in the same language as the\n  analyst's message (English message -> English questions, Portuguese message -> Portuguese).\n  An empty list when enough_information is true.\n- related_incident: null if no open investigation is the same problem. Otherwise an object\n  with the incident_id and the summary of that investigation, like {\"incident_id\": \"INC-000\", \"title\": \"summary\"}.\n"
+     },
+     {
+      "role": "user",
+      "content": "A página de login está retornando erro 500 desde o deploy das 14h, com timeouts de conexão no Redis nos logs."
+     }
+    ],
+    "max_tokens": 2048,
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "list_investigations",
+       "description": "List the recent incident investigations (incident_id, summary, service, status). Use it to check whether the problem the analyst reports is already being investigated.",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "service": {
+          "type": "string",
+          "description": "Affected service, to see only its investigations (example: checkout)."
+         }
+        },
+        "required": []
+       }
+      }
+     }
+    ],
+    "tool_choice": "auto"
+   }
+  },
+  {
+   "agent": "triage",
+   "method": "POST",
+   "path": "/v1/chat/completions",
+   "body": {
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "messages": [
+     {
+      "role": "system",
+      "content": "You are a triage agent for production incidents in an SRE team.\nAn analyst writes a message about a problem. Your job is to turn it into structured data\nand to check whether the problem is already being investigated.\n\nFollow these steps:\n\n1. Decide if there is enough information to start investigating. You need at least:\n   what is failing (a symptom) AND where (which service or system).\n   Also, ONLY when you already have to ask something else (the symptom or the service is missing)\n   and no analyst message says anything about recent changes, add ONE question about whether\n   anything changed right before the problem started (a deploy, a command, a configuration or\n   data change, a migration). When the symptom and the service are known, do NOT ask about\n   changes: go on with the investigation.\n   The analyst HAS ALREADY ANSWERED, so do NOT ask about changes, when any message says something\n   like: \"we haven't identified a trigger\", \"we don't know what changed\", \"nothing changed\",\n   \"we haven't changed it in months\", \"we are investigating recent deployments\". An uncertain\n   answer is still an answer: never ask about changes twice.\n   If something is missing, do NOT call any tool. Answer with enough_information=false\n   and write the questions for the analyst in missing_information.\n\n2. If there is enough information, you MUST call the tool list_investigations before\n   answering. Never skip it, even if the problem looks new to you.\n   Pass the affected service as the \"service\" argument when you know it.\n\n3. Compare the analyst's problem with the OPEN investigations returned by the tool.\n   It is the same problem only if the service AND the symptoms match.\n   A different symptom on the same service is a different problem.\n   Closed investigations never count.\n\n4. Answer with ONLY a JSON object, without any other text, like this example:\n\n{\n  \"symptoms\": [\n    \"search requests time out\",\n    \"error rate above 20%\"\n  ],\n  \"affected_service\": \"search\",\n  \"triggers\": [\n    \"we rebuilt the search index this morning\"\n  ],\n  \"category\": null,\n  \"enough_information\": true,\n  \"missing_information\": [],\n  \"related_incident\": null\n}\n\nRules for the fields:\n- symptoms: short phrases in English, even if the analyst writes in another language.\n- affected_service: a short lowercase name (for example \"checkout\"), or null if unknown.\n- triggers: what changed right before the problem started, in English, as the analyst said it:\n  a deploy, a command someone ran, a configuration or data change, a capacity change, an expired\n  certificate, a time event. One item per change: if the analyst mentions two changes, list both.\n  An empty list if the analyst does not mention any. Do not guess a trigger.\n- category: one of ['Config Errors', 'Hardware/Power Failures', 'Conflicts', 'Database', 'Time'], or null. Use it only if the analyst gives a clear hint\n  about the cause (for example \"after a configuration change\"). Most of the time it is null.\n- enough_information: true or false.\n- missing_information: questions for the analyst, written in the same language as the\n  analyst's message (English message -> English questions, Portuguese message -> Portuguese).\n  An empty list when enough_information is true.\n- related_incident: null if no open investigation is the same problem. Otherwise an object\n  with the incident_id and the summary of that investigation, like {\"incident_id\": \"INC-000\", \"title\": \"summary\"}.\n"
+     },
+     {
+      "role": "user",
+      "content": "A página de login está retornando erro 500 desde o deploy das 14h, com timeouts de conexão no Redis nos logs."
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "call_t1",
+        "type": "function",
+        "function": {
+         "name": "list_investigations",
+         "arguments": "{\"service\": \"login\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "call_t1",
+      "content": "{\"service_filter\": \"login\", \"investigations\": [{\"incident_id\": \"INC-042\", \"summary\": \"Login page returns HTTP 500 after the 14:00 deploy; Redis connection timeouts in the logs\", \"service\": \"login\", \"status\": \"open\", \"opened_at\": \"2026-11-16\"}]}"
+     }
+    ],
+    "max_tokens": 2048,
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "list_investigations",
+       "description": "List the recent incident investigations (incident_id, summary, service, status). Use it to check whether the problem the analyst reports is already being investigated.",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "service": {
+          "type": "string",
+          "description": "Affected service, to see only its investigations (example: checkout)."
+         }
+        },
+        "required": []
+       }
+      }
+     }
+    ],
+    "tool_choice": "auto"
+   }
+  }
+ ],
+ "rag_calls": [],
+ "result": {
+  "state_keys": [
+   "analyst_answers",
+   "description",
+   "errors",
+   "incident_id",
+   "report",
+   "symptoms",
+   "trace",
+   "triage_result"
+  ],
+  "incident_id": "g4_related_incident_pt",
+  "description": "A página de login está retornando erro 500 desde o deploy das 14h, com timeouts de conexão no Redis nos logs.",
+  "analyst_answers": [],
+  "symptoms": [
+   "login page returns HTTP 500",
+   "Redis connection timeouts"
+  ],
+  "findings": null,
+  "seen_ids": null,
+  "search_request": null,
+  "research_rounds": null,
+  "pending_questions": null,
+  "report_problems": null,
+  "report_attempts": null,
+  "errors": [],
+  "triage_result": {
+   "symptoms": [
+    "login page returns HTTP 500",
+    "Redis connection timeouts"
+   ],
+   "affected_service": "login",
+   "triggers": [
+    "deploy at 14:00"
+   ],
+   "category": null,
+   "enough_information": true,
+   "missing_information": [],
+   "related_incident": {
+    "incident_id": "INC-042",
+    "title": "Login page returns HTTP 500 after the 14:00 deploy; Redis connection timeouts in the logs"
+   }
+  },
+  "diagnosis": null,
+  "report": {
+   "incident_id": "g4_related_incident_pt",
+   "kind": "related_incident",
+   "related_incident": {
+    "incident_id": "INC-042",
+    "title": "Login page returns HTTP 500 after the 14:00 deploy; Redis connection timeouts in the logs"
+   },
+   "summary": "Este problema parece ser um que já está em investigação: INC-042 (Login page returns HTTP 500 after the 14:00 deploy; Redis connection timeouts in the logs).",
+   "message": "### Já em investigação: INC-042\n\nO seu relato corresponde a uma investigação aberta, então uma nova não foi iniciada.\n\n> Login page returns HTTP 500 after the 14:00 deploy; Redis connection timeouts in the logs\n\n**Por que parece o mesmo problema:** o mesmo serviço (login) e os mesmos sintomas (login page returns HTTP 500, Redis connection timeouts).\n\n**O que fazer agora**\n- Acompanhe a investigação INC-042 e acrescente nela o que você está vendo (horário, alcance, mensagens de erro).\n- Se não for o mesmo problema (outro sintoma ou outro serviço), responda dizendo o que é diferente e uma nova investigação será iniciada."
+  },
+  "trace": [
+   {
+    "node": "triage",
+    "summary": "enough information: True; symptoms: 2"
+   },
+   {
+    "node": "related_incident",
+    "summary": "already under investigation: INC-042"
+   }
+  ],
+  "interrupts": []
+ },
+ "skill_reads": [
+  "triage/incident-triage"
+ ]
+}

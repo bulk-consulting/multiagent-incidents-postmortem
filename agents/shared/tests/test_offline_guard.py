@@ -52,13 +52,15 @@ checker.check("requests", blocked(lambda: requests.get(f"https://{UNREACHABLE}/v
 
 from agents.triage import llm  # noqa: E402
 
-saved = llm.BASE_URL, llm.WAIT_SECONDS
-llm.BASE_URL, llm.WAIT_SECONDS = f"https://{UNREACHABLE}/v1", 0
+# A made-up key, set only in this process: the client gets as far as opening the connection whether or not a .env with a real
+# key exists (NIM reads the key from the .env only, never from the process environment), and no real key is ever used here.
+saved = llm.API_KEY, llm.BASE_URL, llm.WAIT_SECONDS
+llm.API_KEY, llm.BASE_URL, llm.WAIT_SECONDS = "offline-guard-fake-key-not-a-secret", f"https://{UNREACHABLE}/v1", 0
 try:
-    checker.check("the shared LLM client (key and URL read from .env) is blocked at the first attempt",
+    checker.check("the shared LLM client (fake key, unreachable URL) is blocked at the first attempt",
                   blocked(lambda: llm.call_llm_model([{"role": "user", "content": "x"}], max_tokens=1)))
 finally:
-    llm.BASE_URL, llm.WAIT_SECONDS = saved
+    llm.API_KEY, llm.BASE_URL, llm.WAIT_SECONDS = saved
 
 
 def chat_nvidia():
