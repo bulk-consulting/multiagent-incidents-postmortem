@@ -105,3 +105,32 @@ replaces `time.sleep` and records the requested waits in `SLEEPS` without assert
 and `rag/limite_llm` are merged or moved, the wait and retry policy (`WAIT_SECONDS`, `ATTEMPTS`, the 429 waits and
 `LLM_RPM` pacing, in order) must be checked against the baseline with a simulated clock, offline. Recorded after the
 Codex review of step 0; not implemented now.
+
+## Intended contract change in step 1 (authorized by André, 2026-12-07)
+
+`agents/reporting/agent.run_reporting_agent` keeps its signature and its four return values `(report, messages_history,
+attempts, problems)`. What changes is the **content of `problems`** when the model never gives a valid report:
+
+| Case | Before (baseline) | After step 1 |
+| --- | --- | --- |
+| a rule of `reporting/validation.py` broken | the problem text sent to the model, which quotes what the model wrote (for example `cause 1: source DAN-999 is not in the findings. Use only: [...]`) | the rule broken, without the rejected value (`cause 1: a source is not in the findings`), from `validation.check_report` |
+| the answer does not fit the format (Pydantic) | `str(error)`, which quotes the rejected value shortened in the middle | location and error type (`the answer does not fit the report format: kind (literal_error)`) |
+| answer without a JSON object | the fixed text | unchanged |
+
+Why: these texts go to `report_problems`, `errors` and the logs, and a rejected value can carry a secret cut so that
+masking cannot recognize it (found by the Codex review: a link cut at a space, a Pydantic value cut in the middle).
+Unchanged: the correction messages sent to the model (same text, still in `messages_history`; `validate_report`
+returns exactly the same list, checked against the baseline on 4000 generated reports), the schemas, the rules, the
+attempts, the decisions and the fallback report (which never used `problems`).
+
+Tests: `reporting/tests/test_agent_rules.py` — the one check that asked for `DAN-999` in `problems` is now two checks:
+the rule is in `problems` (and the rejected id is not), and every correction sent to the model still quotes `DAN-999`.
+`orchestration/tests/test_error_redaction.py` covers every rule and both cases above end to end (graph and API log).
+
+Impact on the historical runner `agents/orchestration/experiments/capture_walkthrough.py` (not changed): it calls
+`run_reporting_agent` directly, bypassing `reporting_node`, and records `problems` in its walkthrough JSON
+(`inside[].problems`, `report_problems`, `errors`). A recording made with the refactored code holds the rules instead of
+the full texts there; the full texts stay in its `fix_requests` field (read from `messages_history`). The replay page
+`agents/orchestration/visual/build_replay.py` shows `problems` and would show the rules. The recordings already made
+(`experiments/results/walkthrough_*.json`, the visual replays) are not affected and stay protected by
+`baseline_artifacts_53b4c2d.json`; to reproduce them exactly, run the runner at the tag `e7-pre-refactor`.

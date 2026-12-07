@@ -14,6 +14,7 @@ import os
 from types import SimpleNamespace
 
 from agents.shared import context_trace as ct
+from agents.shared import redaction
 from agents.shared import llm_config as lc
 from agents.triage.tests.checks import Checker
 
@@ -139,31 +140,31 @@ ok, message = raises(RuntimeError, lambda: lc.use_exact_endpoint(SimpleNamespace
 checker.check("if the library has no such client attribute, it fails loudly", ok, message)
 
 print("\nProtection of secrets: DEEPINFRA_API_KEY, also exported in the environment")
-checker.check("DEEPINFRA_API_KEY is in the list of secrets", "DEEPINFRA_API_KEY" in ct._SECRET_ENV_KEYS)
+checker.check("DEEPINFRA_API_KEY is in the list of secrets", "DEEPINFRA_API_KEY" in redaction._SECRET_ENV_KEYS)
 saved_env = {k: os.environ.get(k) for k in ("DEEPINFRA_API_KEY", "NVIDIA_API_KEY")}
-saved_cache = ct._secret_values
+saved_cache = redaction._secret_values
 try:
     os.environ["DEEPINFRA_API_KEY"], os.environ["NVIDIA_API_KEY"] = FAKE_DI, FAKE_NIM
-    ct._secret_values = None  # the secrets are read once per process: read them again
+    redaction._secret_values = None  # the secrets are read once per process: read them again
     text = f"call failed for key {FAKE_DI} (and the NIM key {FAKE_NIM}) at https://api.deepinfra.com/v1/openai"
-    redacted, changed = ct.redact(text)
+    redacted, changed = redaction.redact(text)
     checker.check("an exported DeepInfra key is removed from the captured text", changed and FAKE_DI not in redacted, redacted)
     checker.check("an exported NVIDIA key is removed too (the rule covers every key of the list)", FAKE_NIM not in redacted, redacted)
     field = ct.text_field(text, "text")
     checker.check("text_field in text mode stores the redacted copy only", FAKE_DI not in json.dumps(field) and field["redacted"] is True)
     checker.check("ordinary text, the endpoint and the model name are not touched",
-                  ct.redact("model nvidia/NVIDIA-Nemotron-3.5-Super-VL at api.deepinfra.com")[1] is False)
+                  redaction.redact("model nvidia/NVIDIA-Nemotron-3.5-Super-VL at api.deepinfra.com")[1] is False)
     for name in ("DEEPINFRA_API_KEY", "NVIDIA_API_KEY"):
         os.environ[name] = "short"  # under 6 characters: never treated as a secret (it would mangle ordinary text)
-    ct._secret_values = None
-    checker.check("a very short exported value is ignored", "short" in ct.redact("a short text")[0])
+    redaction._secret_values = None
+    checker.check("a very short exported value is ignored", "short" in redaction.redact("a short text")[0])
 finally:
     for name, value in saved_env.items():
         if value is None:
             os.environ.pop(name, None)
         else:
             os.environ[name] = value
-    ct._secret_values = saved_cache
+    redaction._secret_values = saved_cache
 
 print("\nsafe_label: the only form in which a configuration value is recorded")
 
@@ -217,10 +218,10 @@ checker.check("an invalid LLM_PROVIDER that looks like a name is shown (it helps
 print("\nA key used as a model name or as LLM_PROVIDER, once exported")
 LOWER_KEY = "fake-deepinfra-key-lc-987654"
 saved_env2 = {k: os.environ.get(k) for k in ("DEEPINFRA_API_KEY",)}
-saved_cache2 = ct._secret_values
+saved_cache2 = redaction._secret_values
 try:
     os.environ["DEEPINFRA_API_KEY"] = LOWER_KEY
-    ct._secret_values = None
+    redaction._secret_values = None
     env_k = {"LLM_PROVIDER": "deepinfra", "DEEPINFRA_API_KEY": LOWER_KEY, "DEEPINFRA_MODEL": LOWER_KEY}
     checker.check("a model name that is exactly the exported key (it has the shape of a model name) is hidden by the redaction",
                   all(hidden(r["model"]) and LOWER_KEY not in json.dumps(r) for r in (lc.public_settings(env={}, environ=env_k),
@@ -233,7 +234,7 @@ finally:
         os.environ.pop("DEEPINFRA_API_KEY", None)
     else:
         os.environ["DEEPINFRA_API_KEY"] = saved_env2["DEEPINFRA_API_KEY"]
-    ct._secret_values = saved_cache2
+    redaction._secret_values = saved_cache2
 
 print("\nThe redaction rules version, and the mixed-provider guard")
 checker.check('REDACTION_VERSION is "2" (DeepInfra key and exported keys); older traces keep "1"', ct.REDACTION_VERSION == "2")

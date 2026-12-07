@@ -35,6 +35,7 @@ from agents.orchestration.experiments import run_research_scenarios as rrs  # no
 from agents.orchestration.experiments import run_selection_replay_5 as rs5  # noqa: E402
 from agents.research import agent, tools  # noqa: E402
 from agents.shared import context_trace as ct  # noqa: E402
+from agents.shared import redaction  # noqa: E402
 from agents.shared import llm_config as lc  # noqa: E402
 from agents.triage.tests.checks import Checker  # noqa: E402
 from rag import limite_llm  # noqa: E402
@@ -87,7 +88,7 @@ TMP = Path(tempfile.mkdtemp(prefix="deepinfra_provider_test_"))
 (TMP / ".env").write_text(f"NVIDIA_API_KEY={FAKE_NIM}\nNVIDIA_BASE_URL=http://{HOST}/v1\nLLM_MODEL={NIM_MODEL}\n")
 CONTROLLED = ("LLM_PROVIDER", "DEEPINFRA_API_KEY", "DEEPINFRA_BASE_URL", "DEEPINFRA_MODEL")
 saved_env = {k: os.environ.get(k) for k in CONTROLLED}
-saved_state = (lc.ENV_FILE, agent._llm, ct._secret_values)
+saved_state = (lc.ENV_FILE, agent._llm, redaction._secret_values)
 
 
 def scenario(**environ):
@@ -96,7 +97,7 @@ def scenario(**environ):
         os.environ.pop(name, None)
     os.environ.update(environ)
     agent._llm = None
-    ct._secret_values = None
+    redaction._secret_values = None
 
 
 def call(history=HISTORY):
@@ -322,7 +323,7 @@ try:
     checker.check("offline guard: nothing outside this machine was attempted", offline_guard.BLOCKED == [], str(offline_guard.BLOCKED))
 finally:
     server.shutdown()
-    lc.ENV_FILE, agent._llm, ct._secret_values = saved_state
+    lc.ENV_FILE, agent._llm, redaction._secret_values = saved_state
     for name, value in saved_env.items():
         if value is None:
             os.environ.pop(name, None)

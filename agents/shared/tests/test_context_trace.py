@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 
 from agents.shared import context_trace as ct
+from agents.shared import redaction
 from agents.triage.tests.checks import Checker
 
 checker = Checker()
@@ -50,11 +51,11 @@ checker.check("the URL keeps the user and scheme, loses the password", "postgres
 checker.check("the original message is not changed", message["content"] == original)
 checker.check("hash of the original and hash of the redacted copy are both kept and differ",
               record["content"]["sha256"] == ct.sha256(original) and record["content"]["redacted_sha256"] != ct.sha256(original))
-ct._secret_values = ["value-from-env-123"]  # a secret loaded from one of the allowed .env keys
-checker.check("a secret value from the allowed .env keys is removed", "value-from-env-123" not in ct.redact("x value-from-env-123 y")[0])
-ct._secret_values = None
-checker.check("only the listed .env keys are used (not every variable)", "LLM_MODEL" not in ct._SECRET_ENV_KEYS
-              and "DATABASE_URL" not in ct._SECRET_ENV_KEYS)
+redaction._secret_values = ["value-from-env-123"]  # a secret loaded from one of the allowed .env keys
+checker.check("a secret value from the allowed .env keys is removed", "value-from-env-123" not in redaction.redact("x value-from-env-123 y")[0])
+redaction._secret_values = None
+checker.check("only the listed .env keys are used (not every variable)", "LLM_MODEL" not in redaction._SECRET_ENV_KEYS
+              and "DATABASE_URL" not in redaction._SECRET_ENV_KEYS)
 
 print("\nPassage keys do not depend on the text")
 p1 = {"origin": "deep_search", "query_source": "cause", "query": "q", "similarity": 0.7123, "content": "A"}

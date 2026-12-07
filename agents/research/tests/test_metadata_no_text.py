@@ -18,6 +18,7 @@ from langchain_core.messages import AIMessage
 from agents.diagnosis import agent as diagnosis
 from agents.research import agent, tools
 from agents.shared import context_trace as ct
+from agents.shared import redaction
 from agents.shared import llm_config
 from agents.triage.tests.checks import Checker
 from rag import limite_llm
@@ -155,7 +156,7 @@ checker.check("every call carries the configured provider, model and endpoint ho
 checker.check("an arbitrary string with a '/' is NOT allowed by the check at any other path, or at the model path with another value",
               not allowed("some/other-model", MODEL_PATH) and not allowed(CONFIGURED_MODEL, ".llm_calls[].provider")
               and not allowed(f"{MARK}/free text", MODEL_PATH))
-real_settings, real_secrets = llm_config.public_settings, ct._secret_values
+real_settings, real_secrets = llm_config.public_settings, redaction._secret_values
 saved_key = os.environ.get("DEEPINFRA_API_KEY")
 try:
     KEY = "FAKE-DEEPINFRA-KEY-123456"
@@ -166,7 +167,7 @@ try:
         "a model name that is the exported key": {"provider": "deepinfra", "model": KEY, "endpoint_host": "api.deepinfra.com"},
     }
     for label, settings in hostile.items():
-        os.environ["DEEPINFRA_API_KEY"], ct._secret_values = KEY, None
+        os.environ["DEEPINFRA_API_KEY"], redaction._secret_values = KEY, None
         llm_config.public_settings = lambda settings=settings: settings
         hostile_research, _ = run("metadata")
         raw_h = json.dumps(hostile_research, ensure_ascii=False)
@@ -183,7 +184,7 @@ try:
     checker.check("an unreadable configuration is recorded as unknown (null) and does not break the call",
                   broken["llm_calls"] and all((c["provider"], c["model"], c["endpoint_host"]) == (None, None, None) for c in broken["llm_calls"]))
 finally:
-    llm_config.public_settings, ct._secret_values = real_settings, real_secrets
+    llm_config.public_settings, redaction._secret_values = real_settings, real_secrets
     if saved_key is None:
         os.environ.pop("DEEPINFRA_API_KEY", None)
     else:

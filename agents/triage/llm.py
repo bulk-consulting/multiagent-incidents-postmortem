@@ -20,7 +20,7 @@ from typing import Optional
 import httpx
 from dotenv import dotenv_values
 
-from agents.shared import context_trace, llm_config
+from agents.shared import context_trace, llm_config, redaction
 
 # The repository root: from this file, go up 2 folders (triage -> agents -> root).
 ROOT = Path(__file__).resolve().parents[2]
@@ -168,7 +168,7 @@ def _deepinfra_options(options: dict) -> dict:
 
 def _safe(text) -> str:
     """Text for an error message with the known secrets removed (a provider can echo what it received)."""
-    return context_trace.redact(str(text))[0]
+    return redaction.redact(str(text))[0]
 
 
 def call_llm_model(messages: list, tools: Optional[list] = None, max_tokens: int = 2048,

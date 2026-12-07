@@ -47,6 +47,7 @@ from agents.reporting.related import related_incident_node as reporting_related_
 from agents.orchestration.trace import trace_error as _error
 from agents.orchestration.trace import trace_step as _step
 from agents.research import agent as research_agent
+from agents.shared.redaction import redact
 from agents.triage.node import triage_node
 
 MAX_ANALYST_ROUNDS = 3   # answers the analyst can give in one investigation (triage + diagnosis questions)
@@ -124,9 +125,10 @@ def research_node(state: InvestigationState) -> dict:
         return {"research_rounds": rounds + 1, **_error("research", start, e)}
     findings = out.get("findings", [])
     deepened = [r["post_mortem_id"] for r in findings if r.get("deepened")]
+    # the request goes into the trace (and the API log) masked, then cut; the search itself used the original
     return {"findings": findings, "seen_ids": out.get("seen_ids", []), "research_rounds": rounds + 1,
             **_step("research", start, f"round {rounds + 1}: {len(findings)} incidents, deepened {deepened}"
-                                       + (f"; request: {request[:80]!r}" if request else ""))}
+                                       + (f"; request: {redact(request)[0][:80]!r}" if request else ""))}
 
 
 def _triage_for_diagnosis(triage_result) -> dict:
@@ -166,7 +168,8 @@ def ask_analyst_node(state: InvestigationState) -> dict:
             "pending_questions": [],
             # start again with the richer description: a fresh search, not a refinement
             "research_rounds": 0, "findings": [], "seen_ids": [], "search_request": "", "diagnosis": None,
-            "trace": [{"node": "ask_analyst", "seconds": 0, "summary": f"answer: {answer[:80]!r}"}]}
+            # trace/log only: the answer masked, then cut (the description above keeps the original)
+            "trace": [{"node": "ask_analyst", "seconds": 0, "summary": f"answer: {redact(answer)[0][:80]!r}"}]}
 
 
 def report_node(state: InvestigationState) -> dict:

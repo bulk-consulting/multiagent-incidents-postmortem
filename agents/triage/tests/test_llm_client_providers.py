@@ -41,6 +41,7 @@ from agents.orchestration.experiments import run_causal_diagnosis_4b2 as c4  # n
 from agents.orchestration.experiments import run_integrated_rag_eval as rie  # noqa: E402
 from agents.reporting import llm as reporting_llm  # noqa: E402
 from agents.shared import context_trace as ct  # noqa: E402
+from agents.shared import redaction  # noqa: E402
 from agents.shared import llm_config as lc  # noqa: E402
 from agents.triage.tests.checks import Checker  # noqa: E402
 from rag import limite_llm  # noqa: E402
@@ -93,7 +94,7 @@ CLIENT_NAMES = ("PROVIDER", "API_KEY", "BASE_URL", "MODEL", "CONFIG_ERROR", "WAI
 saved_client = {name: getattr(llm, name) for name in CLIENT_NAMES}
 CONTROLLED = ("LLM_PROVIDER", "DEEPINFRA_API_KEY", "DEEPINFRA_BASE_URL", "DEEPINFRA_MODEL", "NVIDIA_API_KEY")
 saved_env = {k: os.environ.get(k) for k in CONTROLLED}
-saved_state = (lc.ENV_FILE, ct._secret_values, diagnosis.chat)
+saved_state = (lc.ENV_FILE, redaction._secret_values, diagnosis.chat)
 ORIGINAL_CHAT = diagnosis.chat
 TMP = Path(tempfile.mkdtemp(prefix="llm_client_providers_test_"))
 (TMP / ".env").write_text(f"NVIDIA_API_KEY={FAKE_NIM}\nNVIDIA_BASE_URL=http://{HOST}/v1\nLLM_MODEL={NIM_MODEL}\n")
@@ -112,7 +113,7 @@ def environment(**environ):
     for name in CONTROLLED:
         os.environ.pop(name, None)
     os.environ.update(environ)
-    ct._secret_values = None  # the redaction list is read again
+    redaction._secret_values = None  # the redaction list is read again
 
 
 def legacy_body(model, messages, tools=None, max_tokens=2048, temperature=None, **options):
@@ -495,7 +496,7 @@ finally:
     server.shutdown()
     for name, value in saved_client.items():
         setattr(llm, name, value)
-    lc.ENV_FILE, ct._secret_values, diagnosis.chat = saved_state
+    lc.ENV_FILE, redaction._secret_values, diagnosis.chat = saved_state
     for name, value in saved_env.items():
         if value is None:
             os.environ.pop(name, None)

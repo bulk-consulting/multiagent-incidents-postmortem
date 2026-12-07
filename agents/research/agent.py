@@ -41,7 +41,7 @@ from langgraph.prebuilt import ToolNode
 from langgraph.types import RetryPolicy
 
 from agents.research import prompts, tools
-from agents.shared import context_trace, llm_config
+from agents.shared import context_trace, llm_config, redaction
 from rag import limite_llm  # calls per minute and long waits on HTTP 429
 
 ROOT = Path(__file__).resolve().parents[2]  # the repository root, where the .env is
@@ -277,7 +277,10 @@ def _call_with_retry(history: list, capture: list | None = None) -> tuple[AIMess
         # Malformed call (invalid JSON in the arguments): the bad message does not go into the history
         # (NIM would refuse a tool_call without an answer); the model gets the error and tries again.
         error = "; ".join(str(call.get("error") or "invalid arguments")[:200] for call in msg.invalid_tool_calls)
-        print(f"[agent] malformed tool call ({error}); asking again", flush=True)
+        # the printed copy without known secrets, masked before the cut (the notice to the model keeps the original text)
+        shown = "; ".join(redaction.redact(str(call.get("error") or "invalid arguments"))[0][:200]
+                          for call in msg.invalid_tool_calls)
+        print(f"[agent] malformed tool call ({shown}); asking again", flush=True)
         notice = HumanMessage(f"Your tool call was malformed ({error}). Call the tool again, with the arguments "
                               "in valid JSON, following the tool's format.")
         notices.append(notice)
@@ -303,7 +306,7 @@ def _call_llm(history: list) -> tuple[AIMessage, dict]:
     except Exception as e:
         # the message is printed with the known secrets removed (a provider error can echo what it received); the exception itself
         # is raised unchanged, so the retries and the 429 recognition do not change
-        print(f"[agent] failed ({type(e).__name__}: {context_trace.redact(str(e))[0][:120]}); the graph will try again", flush=True)
+        print(f"[agent] failed ({type(e).__name__}: {redaction.redact(str(e))[0][:120]}); the graph will try again", flush=True)
         raise
     info = {"seconds": round(time.time() - start, 1),  # with the waits for the calls-per-minute limit and HTTP 429
             "model_seconds": model_seconds.get("value"),

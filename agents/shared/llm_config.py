@@ -23,8 +23,8 @@ safe_label: the value as it is when it has the expected shape and contains no kn
 The key is held in the config object but never in its repr, never in public() and never in an error message; the repr does not
 show the full URL either (a NIM URL is not validated and could carry credentials).
 
-Credentials are read when the process starts: the key (and the secrets the trace redaction removes, see
-context_trace._secrets) are not read again, so a credential configured or changed after the first call needs the process to be
+Credentials are read when the process starts: the key (and the secrets the redaction removes, see
+redaction._secrets) are not read again, so a credential configured or changed after the first call needs the process to be
 restarted.
 
 The library workaround for DeepInfra (use_exact_endpoint): ChatNVIDIA 1.5.0 appends "/v1" to a base URL that does not end
@@ -45,7 +45,7 @@ from urllib.parse import urlparse
 
 from dotenv import dotenv_values
 
-from agents.shared import context_trace
+from agents.shared import context_trace, redaction
 
 ROOT = Path(__file__).resolve().parents[2]   # the repository root: agents/shared -> agents -> root
 ENV_FILE = ROOT / ".env"                      # tests point this to a temporary file
@@ -85,7 +85,7 @@ def safe_label(kind: str, value):
         return None
     if _is_hash_record(value):
         return {"sha256": value["sha256"], "chars": value["chars"]}
-    if isinstance(value, str) and _LABEL_PATTERNS[kind].fullmatch(value) and not context_trace.redact(value)[1]:
+    if isinstance(value, str) and _LABEL_PATTERNS[kind].fullmatch(value) and not redaction.redact(value)[1]:
         return value
     return context_trace.text_field(str(value), "metadata")
 

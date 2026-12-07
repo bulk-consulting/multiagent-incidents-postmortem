@@ -68,6 +68,12 @@ checker.check("after the last attempt, the code builds the fallback report", att
 checker.check("the fallback is an inconclusive report", report.kind == "inconclusive" and report.gaps != [])
 checker.check("the fallback keeps the incident_id", report.incident_id == state["incident_id"])
 checker.check("the fallback shows the links of the findings", all(f["url"] in report.message for f in state["findings"][:3]))
-checker.check("the problems that were left are returned", problems != [] and any("DAN-999" in p for p in problems))
+# E7 refactor, step 1 (intended change of what the 4th value holds): the problems returned (report_problems, errors, logs)
+# name the rule broken, never the value the model wrote; the correction sent to the model still quotes it.
+corrections = [m["content"] for m in messages if m["role"] == "user" and m["content"].startswith("Your report has problems")]
+checker.check("the problems that were left are returned, as the rules broken (no rejected value)",
+              "cause 1: a source is not in the findings" in problems and not any("DAN-999" in p for p in problems))
+checker.check("the corrections sent to the model still quote the made-up source DAN-999",
+              len(corrections) == agent.MAX_ATTEMPTS and all("source DAN-999 is not in the findings" in c for c in corrections))
 
 checker.finish()
