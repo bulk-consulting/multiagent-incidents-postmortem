@@ -30,7 +30,6 @@ from __future__ import annotations
 import json
 import operator
 import time
-from pathlib import Path
 from typing import Annotated, Literal, TypedDict
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
@@ -42,8 +41,6 @@ from langgraph.types import RetryPolicy
 from agents.research import prompts, tools
 from agents.shared import llm_config, redaction
 from rag import limite_llm  # calls per minute and long waits on HTTP 429
-
-ROOT = Path(__file__).resolve().parents[2]  # the repository root, where the .env is
 
 N_REFINEMENT_CANDIDATES = 10  # incidents the LLM reads in a refinement (title and summary of each one)
 MAX_FINDINGS = 8              # incidents in the output: the deepened ones first, then the most similar

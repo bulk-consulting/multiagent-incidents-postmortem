@@ -116,7 +116,7 @@ A partir da raiz do repositório:
 # sem o modelo (instantâneos)
 multiagent_env/bin/python -m agents.diagnosis.tests.test_schema        # formato e regras de decisão
 multiagent_env/bin/python -m agents.diagnosis.tests.test_agent_rules   # o laço, com um modelo falso
-multiagent_env/bin/python -m agents.diagnosis.tests.test_skills        # a skill: prompt `skill` idêntico ao `legacy` (e a variante procedural)
+multiagent_env/bin/python -m agents.diagnosis.tests.test_skills        # a skill e o prompt montado (idêntico ao do baseline da E7)
 multiagent_env/bin/python -m agents.diagnosis.tests.test_findings_budget           # o orçamento dinâmico do texto dos achados
 multiagent_env/bin/python -m agents.diagnosis.tests.test_findings_text_reference   # a regra original do texto, byte a byte
 

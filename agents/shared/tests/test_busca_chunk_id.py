@@ -16,7 +16,7 @@ checker = Checker()
 
 print("rag/busca.py: chunk_id added without changing results, order or columns")
 from agents.shared.tests import fake_busca_db  # noqa: E402
-from agents.shared.tests.fake_busca_db import CHUNKS, FakeCursor, load  # noqa: E402
+from agents.shared.tests.fake_busca_db import FakeCursor, load  # noqa: E402
 
 reference, busca = load()
 old = reference.buscar("q", 3, 2, excluir=[])

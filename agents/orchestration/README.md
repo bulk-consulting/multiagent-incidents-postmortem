@@ -11,11 +11,15 @@ em [`docs/E5_Orchestrated_Multi_Agent_System/E5_Estado_e_Formatos.md`](../../doc
 | Arquivo | O que é |
 |---|---|
 | `state.py` | o estado compartilhado (`InvestigationState`), os limites (`MAX_RESEARCH_ROUNDS = 3`, `MAX_REPORT_FIXES = 2`) e o serializador do checkpointer (`STATE_CLASSES`) |
-| `graph.py` | os nós, o roteamento e `build_graph()` |
+| `graph.py` | os nós, o roteamento e `build_graph()`; o início do arquivo tem o mapa nó → função → agente |
+| `trace.py` | as linhas de `trace` e de `errors` do estado: `trace_step` escreve só a linha de `trace` (nó que terminou); `trace_error` escreve `errors` e `trace` (nó que falhou). Cada nó decide qual usar: `errors` só aparece quando o nó registra uma falha (o Relatório também, quando houve problemas) |
 | `run.py` | a demonstração no terminal, com o estado salvo no Postgres |
+| `visual/` | o replay visual de uma investigação gravada (ver `visual/README.md`) |
 | `tests/test_state.py` | o estado passa pelo checkpointer (pausa, retomada, classes Pydantic) |
 | `tests/test_graph.py` | os 8 cenários do contrato com agentes falsos (sem modelo, sem banco) e o Relatório da Mari com um modelo falso |
-| `experiments/` | testes com o modelo real (Triagem → Pesquisa → Diagnóstico) e os relatórios em `experiments/results/` |
+| `tests/test_production_prompts.py`, `tests/test_error_redaction.py` | os prompts de produção no grafo; o mascaramento de segredos nos erros |
+| `tests/test_request_snapshots.py`, `tests/test_baseline_artifacts.py` | a equivalência com o baseline da E7 (53b4c2d) e a integridade dos artefatos históricos; ver `tests/fixtures/README.md` |
+| `experiments/` | só os **dados** dos experimentos históricos (resultados, casos, referência); os runners estão na tag `e7-pre-refactor` (ver `experiments/README.md`). A avaliação do sistema refatorado é `agents/evaluation/run_e7_eval.py` |
 
 ## Como o grafo funciona
 

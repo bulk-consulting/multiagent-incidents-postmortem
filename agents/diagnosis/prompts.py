@@ -203,8 +203,8 @@ def _findings_blocks(findings, limits=None, presented=None):
 
 
 def _triggers_line(triage):
-    """What changed right before: the list of the Triage agent (triggers), the single field of the E5 experiments
-    (trigger), or nothing when the Triage agent does not extract it."""
+    """What changed right before: the list of the Triage agent (triggers), a single `trigger` field (the older shape of the
+    Triage dict, still accepted), or nothing when the Triage agent does not extract it."""
     if "triggers" in triage:
         return "; ".join(triage["triggers"] or []) or "none mentioned"
     if "trigger" in triage:

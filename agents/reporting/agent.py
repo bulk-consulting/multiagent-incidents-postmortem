@@ -30,7 +30,7 @@ TEMPERATURE = 0
 LLM_OPTIONS = {"chat_template_kwargs": {"enable_thinking": False}}
 
 
-def fallback_report(state, problems):
+def fallback_report(state):
     """A simple inconclusive report built by code, used when the model could not write a valid one.
     It uses only data the other agents already delivered."""
     findings = state.get("findings") or []
@@ -67,7 +67,7 @@ def run_reporting_agent(state):
     findings = state.get("findings") or []
     diagnosis = state.get("diagnosis")
     if diagnosis is None:  # an agent before failed: nothing to present, no model call
-        return fallback_report(state, ["there is no diagnosis"]), [], 0, ["there is no diagnosis"]
+        return fallback_report(state), [], 0, ["there is no diagnosis"]
     diagnosis = _as_dict(diagnosis)
 
     # The messages history: this is the agent's memory during one run.
@@ -109,4 +109,4 @@ def run_reporting_agent(state):
             }
         )
 
-    return fallback_report(state, reasons), messages, MAX_ATTEMPTS, reasons
+    return fallback_report(state), messages, MAX_ATTEMPTS, reasons

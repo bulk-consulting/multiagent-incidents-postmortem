@@ -12,7 +12,6 @@ telemetry, removed with it); the same protection of the repr and of the errors i
 Run from the repository root:
     multiagent_env/bin/python -m agents.shared.offline_guard agents.shared.tests.test_llm_config
 """
-import json
 import os
 
 from agents.shared import redaction

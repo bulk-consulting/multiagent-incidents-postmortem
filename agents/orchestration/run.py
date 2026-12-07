@@ -56,7 +56,7 @@ def checkpointer(memory: bool):
         yield saver
 
 
-def show_step(node: str, update: dict) -> None:
+def show_step(update: dict) -> None:
     for t in (update or {}).get("trace", []):
         print(f"  [{t['node']}] {t['summary']}  ({t['seconds']}s)", flush=True)
 
@@ -67,7 +67,7 @@ def run_until_pause_or_end(graph, graph_input, config) -> dict | None:
         for node, update in part.items():
             if node == "__interrupt__":
                 return update[0].value
-            show_step(node, update)
+            show_step(update)
     return None
 
 

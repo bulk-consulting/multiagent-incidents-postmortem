@@ -21,7 +21,7 @@ def reporting_node(state: dict) -> dict:
     except Exception as error:  # the model call itself failed (network, key, busy server...)
         # the message can echo what the provider received: the known secrets are removed before it goes into the state
         message = redact(str(error))[0]
-        report = fallback_report(state, [message])
+        report = fallback_report(state)
         attempts, problems = 0, [f"the model call failed: {message}"]
     # what leaves the node (report_problems, errors) without known secrets; the agent's correction prompts are not changed
     problems = [redact(str(problem))[0] for problem in problems]

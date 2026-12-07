@@ -32,7 +32,7 @@ def run_agent(user_message: str) -> TriageResult:
         {"role": "user", "content": user_message},
     ]
 
-    for turn in range(1, MAX_TURNS + 1):
+    for _ in range(MAX_TURNS):
         # 1. Send the whole conversation to the model.
         model_response = call_llm_model(message_history, tools=TOOLS)
 
@@ -40,11 +40,8 @@ def run_agent(user_message: str) -> TriageResult:
         if model_response.get("tool_calls"):
             use_tool_and_update_message_history(model_response, message_history)
             continue
-        else:
-            # The model did not ask for a tool, so it is giving its final answer. We check it below.
-            pass
 
-        # 3. The model gave its final answer. "content" can be None, so we use "" in that case.
+        # 3. The model did not ask for a tool, so this is its final answer. "content" can be None, so we use "" in that case.
         answer_text = model_response.get("content") or ""
         message_history.append({"role": "assistant", "content": answer_text})
 
@@ -64,7 +61,7 @@ def run_agent(user_message: str) -> TriageResult:
 
     raise RuntimeError(f"The agent did not produce a valid answer in {MAX_TURNS} turns")
 
-# Funtion to run the tools the model asked for and update the message history with the results
+
 def use_tool_and_update_message_history(reply: dict, messages: list) -> None:
     """Runs the tools the model asked for and adds, to the end of `messages`, the request and each result.
 
@@ -89,7 +86,7 @@ def use_tool_and_update_message_history(reply: dict, messages: list) -> None:
         messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(tool_result)})
 
 
-# Function python code validator
+
 def check_final_answer(answer_text: str, messages: list) -> tuple:  # usually (TriageResult, None)
     """Checks the model's final answer and returns two values: (result, problem).
 

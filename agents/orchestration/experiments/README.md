@@ -6,7 +6,7 @@ reference) and `postmortems/` (the 12 reworded cases). Their bytes are protected
 
 The **runners** that produced the results were removed from this branch in step 2 of the E7 refactor
 (`refactor/core-cleanup`). They depended on experimental hooks of the agents (prompt modes, context capture, hidden
-incidents, findings budgets, call metadata) that the next steps remove from the production code. They are not lost:
+incidents, findings budgets, call metadata) that steps 3 to 7 removed from the production code. They are not lost:
 the code that produced every result is at the local annotated tag **`e7-pre-refactor`**, commit
 `53b4c2de5c625d24d35f382745e67e5557f86ef8` (branch `integration/e6`).
 

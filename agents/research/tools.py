@@ -32,8 +32,8 @@ MAX_QUERIES_PER_CALL = 2        # find_similar_incidents: LLM queries per call
 N_DOCS_PER_QUERY = 10           # find_similar_incidents: incidents per query (and in the description's search)
 EXTRA_FROM_LLM = 10             # first find_similar_incidents call: new incidents from the LLM queries added to
                                 # the description's N_DOCS_PER_QUERY (10 + 10). Development baseline since 2026-12-02
-                                # (E5 integrated evaluation, configuration D). 5 (10 + 5) is the historical control
-                                # (configuration A): run_diagnosis_cases.py --extras 5, or set this constant
+                                # (E5 integrated evaluation, configuration D). 5 (10 + 5) was the historical control
+                                # (configuration A); its runner is at the tag e7-pre-refactor
 # Passages per incident in the findings
 N_SIMILAR_PASSAGES = 2          # similar to the query, in every search for incidents
 N_LLM_QUERY_PASSAGES = 2        # deep search: from the LLM's query
