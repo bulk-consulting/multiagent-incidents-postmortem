@@ -136,15 +136,15 @@ def run_reporting_node(state, answer):
         reporting_sent.append(messages[0]["content"])
         return {"role": "assistant", "content": answer}
 
-    reporting_agent.chat = fake
+    reporting_agent.call_llm_model = fake
     try:
         return reporting_node_module.reporting_node(state)
     finally:
-        reporting_agent.chat = saved_reporting_chat
+        reporting_agent.call_llm_model = saved_reporting_chat
 
 
 saved_triage_call = triage_agent.call_llm_model
-saved_reporting_chat = reporting_agent.chat
+saved_reporting_chat = reporting_agent.call_llm_model
 diagnosis_state, inconclusive_state = load_fixture("gitlab_diagnosis_en"), load_fixture("inconclusive_weak_evidence")
 inconclusive_answer = json.dumps({"kind": "inconclusive", "summary": "Not enough evidence.", "message": "No cause found.",
                                   "causes": [], "gaps": ["No logs."], "suggested_checks": ["Check the logs."]})

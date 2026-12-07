@@ -67,7 +67,7 @@ def leaks(text: str) -> list[str]:
 saved_env = {k: os.environ.get(k) for k in ("NVIDIA_API_KEY", "DEEPINFRA_API_KEY")}
 saved = (redaction._secret_values, triage_node.run_agent, graph.run_research, graph.run_diagnosis, graph.run_reporting,
          reporting_node_module.run_reporting_agent, research_agent.llm_with_tools, time.sleep, limite_llm.LLM_RPM,
-         research_agent._call_llm, graph.interrupt, reporting_agent_module.chat)
+         research_agent._call_llm, graph.interrupt, reporting_agent_module.call_llm_model)
 try:
     os.environ["NVIDIA_API_KEY"], os.environ["DEEPINFRA_API_KEY"] = NIM_KEY, DI_KEY
     redaction._secret_values = None  # the secrets are read once per process: read them again
@@ -248,7 +248,7 @@ try:
             sent.append([dict(m) for m in messages])
             return {"role": "assistant", "content": answer}
 
-        reporting_agent_module.chat = reporting_model
+        reporting_agent_module.call_llm_model = reporting_model
         research_answers = iter([{"findings": findings, "seen_ids": ["DAN-001"]}])
         diagnosis_answers = iter([DiagnosisResult(hypotheses=[hypothesis], evidence_sufficient=False, gaps=["g"],
                                                   next_step="report")])
@@ -288,7 +288,7 @@ try:
         sent.append([dict(m) for m in messages])
         return {"role": "assistant", "content": answer}
 
-    reporting_agent_module.chat = link_model
+    reporting_agent_module.call_llm_model = link_model
     research_answers = iter([{"findings": findings, "seen_ids": ["DAN-001"]}])
     diagnosis_answers = iter([DiagnosisResult(hypotheses=[hypothesis], evidence_sufficient=False, gaps=["g"], next_step="report")])
     graph.run_research = lambda *_args: next(research_answers)
@@ -341,7 +341,7 @@ try:
 finally:
     (redaction._secret_values, triage_node.run_agent, graph.run_research, graph.run_diagnosis, graph.run_reporting,
      reporting_node_module.run_reporting_agent, research_agent.llm_with_tools, time.sleep, limite_llm.LLM_RPM,
-     research_agent._call_llm, graph.interrupt, reporting_agent_module.chat) = saved
+     research_agent._call_llm, graph.interrupt, reporting_agent_module.call_llm_model) = saved
     for key, value in saved_env.items():
         if value is None:
             os.environ.pop(key, None)

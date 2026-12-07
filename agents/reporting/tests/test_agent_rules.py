@@ -35,7 +35,7 @@ def run_with_answers(answers):
         calls.append(len(messages))
         return {"role": "assistant", "content": answers[min(len(calls), len(answers)) - 1]}
 
-    agent.chat = fake_chat
+    agent.call_llm_model = fake_chat
     report, messages, attempts, problems = agent.run_reporting_agent(state)
     return report, messages, attempts, problems, calls
 

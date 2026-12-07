@@ -5,7 +5,7 @@ Run from the repository root:
 """
 import time
 
-from agents.triage.llm import MODEL, call_llm_model
+from agents.shared.llm_client import MODEL, call_llm_model
 
 # This list is the "messages history" from the diagram: instructions + user message.
 messages = [

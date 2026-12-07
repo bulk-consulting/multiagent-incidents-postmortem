@@ -18,7 +18,7 @@ on HTTP 429).
 from agents.diagnosis.prompts import DEFAULT_PROMPT_MODE, system_prompt, user_message
 from agents.diagnosis.rules import check_based_on, decide, repeats
 from agents.diagnosis.schema import parse_diagnosis_answer
-from agents.triage.llm import chat
+from agents.shared.llm_client import call_llm_model
 from rag import limite_llm
 
 MAX_TURNS = 3
@@ -33,7 +33,7 @@ LLM_OPTIONS: dict = {"chat_template_kwargs": {"enable_thinking": False}}  # othe
 
 
 def _chat(messages):
-    return limite_llm.chamar(lambda: chat(messages, max_tokens=MAX_TOKENS, temperature=TEMPERATURE, **LLM_OPTIONS),
+    return limite_llm.chamar(lambda: call_llm_model(messages, max_tokens=MAX_TOKENS, temperature=TEMPERATURE, **LLM_OPTIONS),
                              aviso="diagnosis")
 
 

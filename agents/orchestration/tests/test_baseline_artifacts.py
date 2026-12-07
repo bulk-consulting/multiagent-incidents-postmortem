@@ -8,6 +8,8 @@ e7-pre-refactor): their SHA-256 in fixtures/baseline_artifacts_53b4c2d.json.
     frozen_core           files both plans keep byte for byte (the Diagnosis rules and schema)
 
 A file that is changed or removed fails the check. Files ADDED to these folders are not checked here.
+Also checked: git still ignores the folder of the experiments' context traces (they may hold full texts and are never
+versioned; the trace writer that also protected them left in step 6 of the E7 refactor, the .gitignore rule stays).
 The manifest was generated once, on the baseline (the files tracked by git there, grouped as above); this suite only
 verifies it and has no mode that writes it.
 
@@ -16,6 +18,7 @@ Run from the repository root:
 """
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 
 from agents.triage.tests.checks import Checker
@@ -37,4 +40,9 @@ for group, files in manifest["groups"].items():
     changed = [f for f in files if f not in missing and sha256(ROOT / f) != files[f]]
     checker.check(f"{group}: {len(files)} files present and unchanged", not missing and not changed,
                   f"missing {missing[:5]} (+{max(0, len(missing) - 5)}); changed {changed[:5]} (+{max(0, len(changed) - 5)})")
+TRACES = "agents/orchestration/experiments/context_traces/"
+ignored = [subprocess.run(["git", "check-ignore", "-q", "--no-index", f"{TRACES}{name}"], cwd=ROOT, capture_output=True)
+           for name in ("any_trace.jsonl", "run/x.jsonl")]
+checker.check(f"git ignores the context traces of the experiments ({TRACES})", all(r.returncode == 0 for r in ignored),
+              str(ignored))
 checker.finish()

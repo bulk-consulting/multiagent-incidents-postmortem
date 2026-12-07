@@ -78,7 +78,7 @@ E, para a investigação: `gaps`, `search_request` (sempre escrito, em palavras-
 
 ## Configuração do modelo
 
-Mesmo modelo do sistema (`LLM_MODEL` no `.env`), chamado por `agents/triage/llm.py` (só NVIDIA NIM; a DeepInfra dos
+Mesmo modelo do sistema (`LLM_MODEL` no `.env`), chamado por `agents/shared/llm_client.py` (só NVIDIA NIM; a DeepInfra dos
 experimentos da E5 foi removida na refatoração da E7, e `LLM_PROVIDER=deepinfra` dá erro, sem fallback), com **raciocínio desligado e
 temperatura 0**. Foi a configuração escolhida num teste de 7 configurações × 6 casos × 3 repetições sobre os mesmos
 achados (`experiments/results/diagnosis_config_2026-11-24_1824.json`): a mais rápida (29 s por chamada), sem

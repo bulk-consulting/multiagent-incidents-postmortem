@@ -70,7 +70,7 @@ except ValueError:
 checker.check("an unknown prompt mode is an error", unknown)
 
 print("\nThe agent with a fake model: the same messages and reports in both modes")
-ORIGINAL_CHAT = agent.chat
+ORIGINAL_CHAT = agent.call_llm_model
 DIAGNOSIS_STATE = load_fixture("gitlab_diagnosis_en")
 INCONCLUSIVE_STATE = load_fixture("inconclusive_weak_evidence")
 GOOD = good_report_for(DIAGNOSIS_STATE).model_dump_json()
@@ -86,11 +86,11 @@ def run_with(state, answers, **kwargs):
         sent.append(json.dumps(messages))
         return {"role": "assistant", "content": answers[min(len(sent), len(answers)) - 1]}
 
-    agent.chat = fake_chat
+    agent.call_llm_model = fake_chat
     try:
         return (*agent.run_reporting_agent(state, **kwargs), sent)
     finally:
-        agent.chat = ORIGINAL_CHAT
+        agent.call_llm_model = ORIGINAL_CHAT
 
 
 FLOWS = {"diagnosis": (DIAGNOSIS_STATE, [GOOD]),
@@ -119,6 +119,6 @@ try:
 except ValueError:
     refused = True
 checker.check("an unknown mode fails before any model call", refused)
-checker.check("the module's chat is restored", agent.chat is ORIGINAL_CHAT)
+checker.check("the module's call_llm_model is restored", agent.call_llm_model is ORIGINAL_CHAT)
 
 checker.finish()

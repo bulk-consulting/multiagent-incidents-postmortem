@@ -50,7 +50,7 @@ checker.check("httpx (the Triage, Diagnosis and Reporting client) fails at once,
               blocked(lambda: httpx.get(f"https://{UNREACHABLE}/v1/models", timeout=3)))
 checker.check("requests", blocked(lambda: requests.get(f"https://{UNREACHABLE}/v1/models", timeout=3)))
 
-from agents.triage import llm  # noqa: E402
+from agents.shared import llm_client as llm  # noqa: E402
 
 # A made-up key, set only in this process: the client gets as far as opening the connection whether or not a .env with a real
 # key exists (NIM reads the key from the .env only, never from the process environment), and no real key is ever used here.

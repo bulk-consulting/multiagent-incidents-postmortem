@@ -107,7 +107,7 @@ HTTP 429; `g7`: the Reporting fallback after HTTP 401), but not the waits betwee
 replaces `time.sleep` and records the requested waits in `SLEEPS` without asserting anything. Before the shared client
 and `rag/limite_llm` are merged or moved, the wait and retry policy (`WAIT_SECONDS`, `ATTEMPTS`, the 429 waits and
 `LLM_RPM` pacing, in order) must be checked against the baseline with a simulated clock, offline. Recorded after the
-Codex review of step 0; not implemented now.
+Codex review of step 0; not implemented now. **Done in step 6:** `agents/shared/tests/test_llm_retry_policy.py` (see below).
 
 ## Intended contract change in step 1 (authorized by André, 2026-12-07)
 
@@ -257,3 +257,49 @@ Tests, compared check by check (1,114 checks in 44 suites → 988 in 41, all pas
 Unchanged: the snapshots (135 of 135, the Research messages, searches, findings and `n_llm_calls` included, the demo
 output too), the manifest, prompts, skills, `rag/busca.py`, the graph, the API, the E7 runner. `context_trace.py` stays:
 `triage/llm.py` and `llm_config.py` still use it.
+
+## Step 6: one HTTP client in agents/shared, the remaining instrumentation removed (2026-12-07)
+
+The HTTP client of Triage, Diagnosis and Reporting moved from `agents/triage/llm.py` (237 lines) to
+`agents/shared/llm_client.py` (131 lines). The three agents import `call_llm_model` from it; the alias `chat` and the
+re-export `agents/reporting/llm.py` are gone, and no Diagnosis or Reporting module imports from `agents.triage`. Same
+request body, headers, URL, `TIMEOUT` (15 s / 300 s read), `ATTEMPTS` (3), `WAIT_SECONDS` (15), error policy (network
+errors, 429, 5xx and a 200 without `choices` retried; any other 4xx at once), redacted error texts, `CONFIG_ERROR` and
+the missing key reported at the call, configuration read at import. The reply is the model's message as a plain dict:
+`Reply` (a dict subclass whose `.meta` no production code read) left, with `call_meta`, `summarize_calls`,
+`USAGE_FIELDS`, `public()`, `use_config` and `PROVIDER`. `rag/limite_llm.py`, ChatNVIDIA and the Research subgraph are
+unchanged.
+
+`agents/shared/llm_config.py` (152 -> 125 lines): `safe_label`, `label_text`, `LABEL_KINDS`, `LLMConfig.public()` and
+`public_settings` (the telemetry labels) left; the repr of the configuration and the `LLM_PROVIDER` error still hide a
+value that is not a plain label (`_shown`). Their texts were compared with the code before the step on 20,000 random
+configurations and provider values (keys, URLs with credentials, free text, None): identical. The precedence of
+`LLM_PROVIDER` (process, then `.env`), the refusal of `deepinfra` and the NIM values are unchanged.
+
+`agents/shared/context_trace.py` (434 lines, `TraceWriter` included) was removed: after steps 4 and 5 its only users
+were the call metadata and the labels above. `redaction.py` and the step 1 protections stay. The operational trace of
+the graph (`agents/orchestration/trace.py`) is another module and is unchanged. The `.gitignore` rule of
+`agents/orchestration/experiments/context_traces/` stays and is now checked by `test_baseline_artifacts`.
+
+The open item of step 0 is closed: `agents/shared/tests/test_llm_retry_policy.py` (38 checks, simulated clock) was
+written and run against the client BEFORE it moved, then after; its output is identical line by line. It covers the
+HTTP client (constants, timeout object passed, which statuses and errors are retried, the 15 s waits and when they
+happen), `rag/limite_llm` (the 60 s window with `LLM_RPM`, the 429 waits 30/60/120/120/120 x uniform(0.9, 1.2), other
+errors at once) and the paths: Diagnosis (limite_llm around the HTTP client, 18 requests under a lasting 429 with the
+exact waits), Triage and Reporting (the client alone), Research (limite_llm around ChatNVIDIA, its `RetryPolicy`).
+
+Tests, compared check by check (1,026 checks in 42 suites, with the new retry suite, -> 954 in 42; all passing):
+
+| Suite | Change | Why |
+| --- | --- | --- |
+| `triage/tests/test_llm_client_providers` -> `shared/tests/test_llm_client` | 43 -> 29 | moved with the client; out: `Reply` (copy, pickle, `call_meta`), the call metadata (tokens, cost, finish reason, times, labels), `summarize_calls`, `public()`, the hostile label, the reply-with-metadata Diagnosis run; in: the reply is a plain dict, the removed names absent, no `agents.triage` import in Diagnosis or Reporting; every request-body, retry, error, Diagnosis, no-fallback and redaction check kept |
+| `shared/tests/test_llm_config` | 56 -> 50 | out: `public_settings`/`public()` outputs, the hash record (twice, look-alike), `text_field`, `REDACTION_VERSION`; the label checks now on `_shown` and the repr; in: the labels absent |
+| `shared/tests/test_context_trace` | removed (28) -> `test_redaction` (4) + `test_busca_chunk_id` (6) | the capture checks left with the module; the redaction checks run on `redaction.redact`; the `rag/busca.py` checks are unchanged |
+| `shared/tests/test_trace_writer` | removed (35) | `TraceWriter` left; the git rule it relied on is checked in `test_baseline_artifacts` |
+| `orchestration/tests/test_baseline_artifacts` | 4 -> 5 | + git ignores the context traces folder |
+| `shared/tests/test_llm_retry_policy` | new (38) | the open item of step 0 |
+| `test_graph`, `test_error_redaction`, `test_production_prompt_modes`, `reporting/tests/test_skills`, `reporting/tests/test_agent_rules`, `shared/tests/test_offline_guard`, `triage/tests/test_llm` (real LLM, not run) | same checks | the monkeypatch `<module>.chat` is now `<module>.call_llm_model`, and the import path of the client |
+
+Unchanged: the snapshots (135 of 135; `snapshot_harness.py` and the fixtures untouched: it points the client at its
+fake server through `llm_config.ENV_FILE`, whatever the module path), the manifest, prompts, skills, schemas,
+`rag/` (`limite_llm.py` and `busca.py` included), the API, the graph, the demo, the E7 runner.

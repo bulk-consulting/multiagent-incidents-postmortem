@@ -78,10 +78,9 @@ corrigido, o agente deve dizer isso e não inventar.
 | `validation.py` | as regras em código |
 | `prompts.py` | as instruções do agente (`SYSTEM_PROMPT`), a montagem delas com as skills (`system_prompt(mode)`, `DEFAULT_PROMPT_MODE = "modular_all"`) e a montagem do texto que o modelo lê |
 | `skills/diagnostic-report/SKILL.md` e `skills/inconclusive-report/SKILL.md` | os passos 1 e 2 do prompt (um relatório de cada tipo) como Agent Skills. O prompt de produção é montado com as duas, sempre, na ordem original (`prompt_mode="modular_all"`, o padrão), idêntico byte a byte ao `SYSTEM_PROMPT`; o tipo do relatório continua decidido pelo código (`expected_kind`). `legacy` continua disponível |
-| `agent.py` | `run_reporting_agent`: o laço com validação |
+| `agent.py` | `run_reporting_agent`: o laço com validação. O modelo é chamado por `agents/shared/llm_client.py` (o cliente HTTP compartilhado com o Triagem e o Diagnóstico; o modelo vem de `LLM_MODEL` no `.env`); até a etapa 6 da refatoração da E7, por `llm.py`, que só reexportava o cliente do Triagem |
 | `node.py` | `reporting_node`: o agente como nó do LangGraph |
 | `related.py` | `related_incident_node`: a resposta para um incidente já em investigação (código) |
-| `llm.py` | o cliente do modelo (o mesmo do Triagem; o modelo vem de `LLM_MODEL` no `.env`) |
 | `tests/` | testes e entradas simuladas |
 
 ### Como usar como nó do grafo

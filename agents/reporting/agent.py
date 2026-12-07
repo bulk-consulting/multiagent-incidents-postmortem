@@ -14,7 +14,7 @@ Run (from the repository root):
 """
 from pydantic import ValidationError
 
-from agents.reporting.llm import chat
+from agents.shared.llm_client import call_llm_model
 from agents.reporting.prompts import DEFAULT_PROMPT_MODE, SYSTEM_PROMPT, build_user_message, system_prompt
 from agents.reporting.schema import Report, parse_report_answer
 from agents.reporting.validation import _as_dict, check_report
@@ -80,7 +80,7 @@ def run_reporting_agent(state, prompt_mode=DEFAULT_PROMPT_MODE):
 
     problems, reasons = [], []
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        reply = chat(messages, max_tokens=MAX_TOKENS, temperature=TEMPERATURE, **LLM_OPTIONS)
+        reply = call_llm_model(messages, max_tokens=MAX_TOKENS, temperature=TEMPERATURE, **LLM_OPTIONS)
         text = reply.get("content") or ""
         messages.append({"role": "assistant", "content": text})
 

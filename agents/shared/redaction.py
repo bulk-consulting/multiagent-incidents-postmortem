@@ -1,5 +1,6 @@
-"""Removing secrets from a text before it is shown, logged or stored (error messages, logs, the trace of the graph, the
-experimental context capture). Moved from agents/shared/context_trace.py in step 1 of the E7 refactor, unchanged.
+"""Removing secrets from a text before it is shown, logged or stored (error messages, logs, the trace of the graph). Moved
+from agents/shared/context_trace.py in step 1 of the E7 refactor, unchanged (that module, the experimental context capture,
+was removed in step 6).
 
 Only copies are changed: the caller keeps the original (an exception is raised unchanged, so the retry policies and the
 recognition of HTTP 429 still read the original text).
@@ -14,7 +15,7 @@ import re
 import threading
 from pathlib import Path
 
-# Known secret shapes (redaction rule set version context_trace.REDACTION_VERSION)
+# Known secret shapes (rule set "2", 2026-12-02: with DEEPINFRA_API_KEY and the keys exported in the process environment)
 _PATTERNS = [
     re.compile(r"nvapi-[A-Za-z0-9_\-]{8,}"),
     re.compile(r"\bsk-[A-Za-z0-9_\-]{16,}"),

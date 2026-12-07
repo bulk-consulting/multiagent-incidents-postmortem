@@ -11,7 +11,7 @@ run_agent(user_message) returns the TriageResult (the checked answer).
 """
 import json
 
-from agents.triage.llm import call_llm_model
+from agents.shared.llm_client import call_llm_model
 from agents.triage.prompts import DEFAULT_PROMPT_MODE, SYSTEM_PROMPT, system_prompt
 from agents.triage.schema import TriageResult, parse_triage_answer
 from agents.triage.tools import TOOLS, clean_tool_name, run_tool
