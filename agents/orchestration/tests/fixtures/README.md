@@ -216,3 +216,44 @@ the same checks):
 
 Unchanged: the snapshots (135 of 135, the Diagnosis user messages and requests included), the manifest, prompts, skills,
 rules, schemas, the graph, the API, RAG, the E7 runner.
+
+## Step 5: the Research agent without instrumentation (2026-12-07)
+
+`agents/research/agent.py` (651 → 438 lines) and `agents/research/tools.py` (418 → 244 lines) keep the algorithm: the
+subgraph (4 nodes, `RetryPolicy` on `agent`, `ToolNode` with `InjectedState`, `recursion_limit` 20), the client and its
+settings, the retry of an empty or malformed answer, `fill_missing_arguments`, the `DEEPEN_NOW` reminder, the automatic
+deepening, `refinement_search`, the 10 + 10 consolidation and every limit, `plan["deepen"]` and the order it gives the
+findings, the prompt modes (step 7) and how often the prompt is built: once per run of the `agent` node (the skills
+read again each time); a retry of the graph (`RetryPolicy`) runs the node again and so builds the prompt again; the
+second try after an empty or malformed answer, inside the node, reuses the prompt already built.
+
+Removed: `trace_config` and the state keys `context_trace_cfg`, `context_events`, `context_trace` and `timings`;
+`_add_events`, `_refinement_trace`, `_llm_call_events`, `_assemble_trace`, `_estimated_cost`, `_provider_fields`, `_chars`;
+the `capture`, `trace`, `mode` and `groups` parameters; in `tools.py`, `HIDDEN_IDS`, `_meta_kw`, `source_record`,
+`_find_similar_trace`, `deep_provenance` and every `meta`/`metas`/`record`/`trace` parameter. `llm_calls` keeps one entry
+per LLM answer (the second try inside a node included), now `{"seconds", "tool_calls"}`: its length is the counter of
+`MAX_LLM_CALLS` in `after_tools`, and `demo.py` shows both fields. `search_post_mortems` still passes
+`sorted(set(exclude))` to `rag.busca`.
+
+Checked besides the suites: the Research of the commit before the step against the new one on 5,000 random scenarios (fake
+`rag.busca` and fake model; empty, malformed and unknown answers, lists sent as text, unknown and repeated IDs, more than 3
+incidents, overlapping and short chunks, ties, the 4 prompt modes, refinements): the messages sent to the model, the calls
+to `rag.busca` with their arguments, the final state, the number of `llm_calls`, their tool calls and the printed output
+are identical. A negative control (one limit changed on the new side) gives 82 differences in 300 scenarios.
+
+Tests, compared check by check (1,114 checks in 44 suites → 988 in 41, all passing; the other 35 suites are unchanged):
+
+| Suite | Change | Why |
+| --- | --- | --- |
+| `research/tests/test_context_trace_equivalence` | removed (60) | it tested only the Research capture; the functional equivalence is in the snapshots |
+| `research/tests/test_metadata_no_text` | removed (19) | it tested only the content of the capture record |
+| `research/tests/test_passage_key_collision` | removed (36) | the provenance of the capture (`source_record`, `deep_provenance`, `_assemble_trace`); `context_trace.py` itself is still checked in `shared/tests/test_context_trace` |
+| `research/tests/test_agent_flow` | 47 → 43 | out: tokens, `finish_reason`, `model_seconds`, prompt and message sizes; in: the entry has only `seconds` and `tool_calls`, and the tool calls of each answer |
+| `research/tests/test_prompt_modes` | 30 → 29 | the skills of each call are read from the system prompt the fake model received, and the mode from `state["prompt_mode"]`; out: the per-call metrics check. Fix of the fake: the token `refine-empty` contained `empty` (an earlier run), so that run took the wrong script; now `refine-blank` |
+| `research/tests/test_procedural_mode` | 31 → 30 | the same reading of the skills (both skill folders); out: the per-call metrics check; "same skills per call" now names the expected skills |
+| `research/tests/test_nim_provider` | 15 → 11 | out: provider, model, host and `estimated_cost` in the call log and the trace event; in: the log has only `seconds` and the tool call, no key in it |
+| `research/tests/test_consolidation_10_10` | 13 → 12 | out: the capture check of the cut extras |
+
+Unchanged: the snapshots (135 of 135, the Research messages, searches, findings and `n_llm_calls` included, the demo
+output too), the manifest, prompts, skills, `rag/busca.py`, the graph, the API, the E7 runner. `context_trace.py` stays:
+`triage/llm.py` and `llm_config.py` still use it.

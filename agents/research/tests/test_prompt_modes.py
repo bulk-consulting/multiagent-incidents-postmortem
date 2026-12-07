@@ -7,9 +7,9 @@ Postgres. What the fake model receives is exactly what ChatNVIDIA would send to 
 Run from the repository root:
     python -m agents.research.tests.test_prompt_modes
 """
-import hashlib
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from itertools import combinations
 
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 
@@ -107,8 +107,15 @@ def run(token, answers, mode=None, request="", previous=None, description="Stora
     return state, systems
 
 
-def logged(state, field):
-    return [call.get(field) for call in state["llm_calls"]]
+# Every combination of skills, in the order of SKILL_ORDER, by the prompt it builds. The skills of a call are read from
+# the system prompt the fake model really received (the agent no longer logs them in llm_calls, step 5 of the E7
+# refactor). The three skills build the SYSTEM_PROMPT text, so a legacy prompt also reads as the three.
+BUILT_BY = {expected_prompt(*names): list(names)
+            for size in range(len(prompts.SKILL_ORDER) + 1) for names in combinations(prompts.SKILL_ORDER, size)}
+
+
+def skills_sent(systems):
+    return [BUILT_BY.get(system) for system in systems]
 
 
 # ---------------------------------------------------------------- the selection, alone
@@ -156,13 +163,9 @@ checker.check("1st call (nothing found yet): only incident-search", systems[0] =
 checker.check("2nd call (after a search that found incidents): + incident-selection",
               systems[1] == expected_prompt(SEARCH, SELECTION))
 checker.check("research-refinement never, in a first round", all("5. If there is a REQUEST" not in s for s in systems))
-checker.check("logged per call: mode, skills and the hash of the prompt really sent",
-              logged(state, "prompt_mode") == ["conditional"] * 2
-              and logged(state, "skills") == [[SEARCH], [SEARCH, SELECTION]]
-              and logged(state, "system_prompt_sha256") == [hashlib.sha256(s.encode()).hexdigest() for s in systems]
-              and logged(state, "system_prompt_chars") == [len(s) for s in systems])
-checker.check("the Phase 0A metrics are still logged", all(k in state["llm_calls"][0] for k in
-              ("seconds", "model_seconds", "usage", "finish_reason", "messages_chars", "tool_calls", "invalid", "fields_filled")))
+checker.check("the mode and the stage stay in the state of the run; the skills of each prompt sent",
+              state["prompt_mode"] == "conditional" and state["stage"] == "first_round"
+              and skills_sent(systems) == [[SEARCH], [SEARCH, SELECTION]])
 checker.check("the findings are built as before", state["findings"][0]["post_mortem_id"] == "DAN-012")
 
 print("\nAn empty search result is not a candidate")
@@ -170,27 +173,27 @@ state, systems = run("empty", [find("nothing a"), find("nothing b"), "No inciden
                      description="NOTHING matches here")
 empty_results = [m for m in state["messages"] if isinstance(m, ToolMessage) and m.name == "find_similar_incidents"]
 checker.check("the searches really came back empty", empty_results and all(not m.artifact["post_mortems"] for m in empty_results))
-checker.check("so incident-selection never comes in", logged(state, "skills") == [[SEARCH]] * 3)
+checker.check("so incident-selection never comes in", skills_sent(systems) == [[SEARCH]] * 3)
 state, systems = run("transition", [find("nothing a"), find("b"), deepen("DAN-011")], mode="conditional",
                      description="NOTHING matches here")
 checker.check("an empty search, then one with incidents: selection comes in only after the second",
-              logged(state, "skills") == [[SEARCH], [SEARCH], [SEARCH, SELECTION]])
+              skills_sent(systems) == [[SEARCH], [SEARCH], [SEARCH, SELECTION]])
 
 print("\nRefinement: the stage comes from run_agent (previous round), not from the candidates")
 first_state, _ = run("round1", [find("a"), deepen("DAN-012", "DAN-003")], mode="conditional")
 state, systems = run("refine-cands", [deepen("DAN-021")], mode="conditional", request="REQ metadata", previous=first_state)
 checker.check("with new candidates from refinement_search: the three skills from the 1st call",
-              logged(state, "skills") == [[SEARCH, SELECTION, REFINEMENT]]
+              skills_sent(systems) == [[SEARCH, SELECTION, REFINEMENT]]
               and systems[0] == expected_prompt(SEARCH, SELECTION, REFINEMENT))
 state, systems = run("refine-none", [find("b"), deepen("DAN-011")], mode="conditional", request="nothing req",
                      previous=first_state, description="NOTHING matches here")
 checker.check("previous findings, but refinement_search finds nothing new: search + refinement, then selection after "
               "a search with incidents", not state.get("refinement_candidates")
-              and logged(state, "skills") == [[SEARCH, REFINEMENT], [SEARCH, SELECTION, REFINEMENT]])
-state, systems = run("refine-empty", [find("b"), deepen("DAN-011")], mode="conditional", request="REQ x",
+              and skills_sent(systems) == [[SEARCH, REFINEMENT], [SEARCH, SELECTION, REFINEMENT]])
+state, systems = run("refine-blank", [find("b"), deepen("DAN-011")], mode="conditional", request="REQ x",
                      previous={"findings": [], "seen_ids": []})
 checker.check("a refinement whose earlier round found nothing is still a refinement",
-              state["stage"] == "refinement" and logged(state, "skills")[0] == [SEARCH, REFINEMENT])
+              state["stage"] == "refinement" and skills_sent(systems)[0] == [SEARCH, REFINEMENT])
 
 # ---------------------------------------------------------------- legacy and modular_all
 
@@ -199,9 +202,8 @@ legacy_state, legacy_systems = run("mode-legacy", [find("a"), find("b"), deepen(
 all_state, all_systems = run("mode-all", [find("a"), find("b"), deepen("DAN-012")], mode="modular_all")
 checker.check("legacy: SYSTEM_PROMPT in every call", legacy_systems == [prompts.SYSTEM_PROMPT] * 3)
 checker.check("modular_all: the same text in every call", all_systems == legacy_systems)
-checker.check("the same hash logged; the skills say how it was built",
-              logged(all_state, "system_prompt_sha256") == logged(legacy_state, "system_prompt_sha256")
-              and logged(legacy_state, "skills") == [[]] * 3 and logged(all_state, "skills") == [list(prompts.SKILL_ORDER)] * 3)
+checker.check("each run keeps its own mode in its state",
+              legacy_state["prompt_mode"] == "legacy" and all_state["prompt_mode"] == "modular_all")
 checker.check("the rest of the messages is the same too (the reminder included)",
               [[m.content for m in h[1:]] for h in FAKE.sent["mode-all"]]
               == [[m.content.replace("mode-legacy", "mode-all") for m in h[1:]] for h in FAKE.sent["mode-legacy"]])
@@ -209,8 +211,8 @@ checker.check("the rest of the messages is the same too (the reminder included)"
 print("\nDefault behavior")
 state, systems = run("default", [find("a"), deepen("DAN-012")])
 checker.check("without prompt_mode: modular_all (production), the SYSTEM_PROMPT text, the three skills",
-              logged(state, "prompt_mode") == ["modular_all"] * 2 and systems == [prompts.SYSTEM_PROMPT] * 2
-              and logged(state, "skills") == [list(prompts.SKILL_ORDER)] * 2)
+              state["prompt_mode"] == "modular_all" and systems == [prompts.SYSTEM_PROMPT] * 2
+              and skills_sent(systems) == [list(prompts.SKILL_ORDER)] * 2)
 try:
     agent.run_agent("x", [], prompt_mode="skills")
     ok = False
@@ -226,7 +228,7 @@ with ThreadPoolExecutor(max_workers=4) as pool:
 expected = {"legacy": [prompts.SYSTEM_PROMPT] * 2, "modular_all": [prompts.SYSTEM_PROMPT] * 2,
             "conditional": [expected_prompt(SEARCH), expected_prompt(SEARCH, SELECTION)]}
 checker.check("12 runs in 4 threads: each one sent the prompts of its own mode",
-              all(systems == expected[mode] and logged(state, "prompt_mode") == [mode] * 2
+              all(systems == expected[mode] and state["prompt_mode"] == mode
                   for (token, mode), (state, systems) in results))
 
 checker.finish()

@@ -195,7 +195,7 @@ checker.check("the malformed message does not stay in the history",
 checker.check("the tools ran normally after the second try",
               sum(isinstance(m, ToolMessage) for m in state["messages"]) == 2)
 
-print("\nMetrics of each LLM call (state['llm_calls'])")
+print("\nThe entry of each LLM call (state['llm_calls'])")
 
 
 def answer_with_usage(call, usage, finish_reason):
@@ -210,17 +210,13 @@ def answer_with_usage(call, usage, finish_reason):
 USAGE = {"input_tokens": 1200, "output_tokens": 85, "total_tokens": 1285}
 state, fake = run([answer_with_usage(find("storage outage"), USAGE, "tool_calls"), deepen("DAN-012")])
 first_call, second_call = state["llm_calls"]
-checker.check("the provider's token counts are kept", first_call["usage"] == USAGE)
-checker.check("finish_reason is kept", first_call["finish_reason"] == "tool_calls")
-checker.check("no usage from the provider: None, not zeros",
-              second_call["usage"] is None and second_call["finish_reason"] is None)
-checker.check("system prompt size = the prompt sent", first_call["system_prompt_chars"] == len(prompts.SYSTEM_PROMPT))
+checker.check("one entry per call, with only the seconds and the tool calls (the counter of MAX_LLM_CALLS; demo.py "
+              "shows both)", all(set(call) == {"seconds", "tool_calls"} and isinstance(call["seconds"], float)
+                                 for call in (first_call, second_call)))
+checker.check("the tool calls of each answer, name and arguments",
+              first_call["tool_calls"] == [{"name": "find_similar_incidents", "args": {"queries": ["storage outage"]}}]
+              and [c["name"] for c in second_call["tool_calls"]] == ["search_inside_incidents"])
 sent = fake.histories[1]
-checker.check("messages size = the text of every non-system message sent",
-              second_call["messages_chars"] == sum(len(m.content) for m in sent[1:])
-              and second_call["messages_chars"] > first_call["messages_chars"])
-checker.check("the time of the model call is logged apart from the total",
-              first_call["model_seconds"] is not None and first_call["seconds"] >= first_call["model_seconds"])
 checker.check("the log stays out of the messages", all("llm_calls" not in m.additional_kwargs for m in state["messages"]))
 
 print("\nThe token counts are not sent back to the provider")

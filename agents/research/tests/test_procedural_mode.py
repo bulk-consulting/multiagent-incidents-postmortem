@@ -11,6 +11,7 @@ import hashlib
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from itertools import combinations
 
 from langchain_core.messages import AIMessage
 
@@ -158,24 +159,27 @@ def run(token, answers, mode="conditional_procedural", request="", previous=None
     return state, [history[0].content for history in FAKE.sent[token]]
 
 
-def logged(state, field):
-    return [call.get(field) for call in state["llm_calls"]]
+# Every combination of skills, by the prompt it builds, in each folder. The skills of a call are read from the system
+# prompt the fake model really received (the agent no longer logs them in llm_calls, step 5 of the E7 refactor).
+COMBINATIONS = [names for size in range(len(prompts.SKILL_ORDER) + 1) for names in combinations(prompts.SKILL_ORDER, size)]
+BUILT_BY = {**{prompts.BASE_HEAD + "".join(ORIGINAL[n].body for n in names) + prompts.BASE_TAIL: list(names)
+               for names in COMBINATIONS},
+            **{procedural_prompt(*names): list(names) for names in COMBINATIONS}}
+
+
+def skills_sent(systems):
+    return [BUILT_BY.get(system) for system in systems]
 
 
 print("\nD in the flow: the skills follow the state, with the procedural text")
 state, systems = run("d-first", [find("a"), deepen("DAN-012")])
 checker.check("1st call: procedural incident-search only; 2nd: + procedural incident-selection",
               systems == [procedural_prompt(SEARCH), procedural_prompt(SEARCH, SELECTION)])
-checker.check("logged per call: mode, skills, hash and size of the prompt really sent",
-              logged(state, "prompt_mode") == ["conditional_procedural"] * 2
-              and logged(state, "skills") == [[SEARCH], [SEARCH, SELECTION]]
-              and logged(state, "system_prompt_sha256") == [sha(s) for s in systems]
-              and logged(state, "system_prompt_chars") == [len(s) for s in systems])
-checker.check("the Phase 0A metrics are still logged", all(k in state["llm_calls"][0] for k in
-              ("seconds", "model_seconds", "usage", "finish_reason", "messages_chars", "tool_calls", "invalid", "fields_filled")))
+checker.check("the mode stays in the state of the run; the skills of each prompt sent",
+              state["prompt_mode"] == "conditional_procedural" and skills_sent(systems) == [[SEARCH], [SEARCH, SELECTION]])
 state, systems = run("d-empty", [find("nothing a"), find("b"), deepen("DAN-011")], description="NOTHING matches here")
 checker.check("an empty search is not a candidate; selection comes in after a search with incidents",
-              logged(state, "skills") == [[SEARCH], [SEARCH], [SEARCH, SELECTION]] and systems[2] == procedural_prompt(SEARCH, SELECTION))
+              skills_sent(systems) == [[SEARCH], [SEARCH], [SEARCH, SELECTION]] and systems[2] == procedural_prompt(SEARCH, SELECTION))
 
 print("\nD in a refinement")
 first_state, _ = run("d-round1", [find("a"), deepen("DAN-012", "DAN-003")])
@@ -185,14 +189,14 @@ state, systems = run("d-ref-none", [find("b"), deepen("DAN-011")], request="noth
                      description="NOTHING matches here")
 checker.check("without new candidates: search + refinement, then selection after a search with incidents",
               systems == [procedural_prompt(SEARCH, REFINEMENT), procedural_prompt(SEARCH, SELECTION, REFINEMENT)])
-state, _ = run("d-ref-empty", [find("b"), deepen("DAN-011")], request="REQ x", previous={"findings": [], "seen_ids": []})
+state, systems = run("d-ref-empty", [find("b"), deepen("DAN-011")], request="REQ x", previous={"findings": [], "seen_ids": []})
 checker.check("a refinement whose earlier round found nothing is still a refinement",
-              logged(state, "skills")[0] == [SEARCH, REFINEMENT])
+              state["stage"] == "refinement" and skills_sent(systems)[0] == [SEARCH, REFINEMENT])
 
 print("\nD and C send the same messages; only the system prompt differs")
 c_state, c_systems = run("cmp-c", [find("a"), find("b"), deepen("DAN-012")], mode="conditional")
 d_state, d_systems = run("cmp-d", [find("a"), find("b"), deepen("DAN-012")])
-checker.check("same skills per call", logged(c_state, "skills") == logged(d_state, "skills"))
+checker.check("same skills per call", skills_sent(c_systems) == skills_sent(d_systems) == [[SEARCH], [SEARCH, SELECTION], [SEARCH, SELECTION]])
 checker.check("same non-system messages (the reminder included)",
               [[m.content.replace("cmp-c", "x") for m in h[1:]] for h in FAKE.sent["cmp-c"]]
               == [[m.content.replace("cmp-d", "x") for m in h[1:]] for h in FAKE.sent["cmp-d"]])
@@ -201,7 +205,8 @@ checker.check("different system prompts", all(c != d for c, d in zip(c_systems, 
 print("\nDefault behavior")
 state, systems = run("d-default", [find("a"), deepen("DAN-012")], mode=None)
 checker.check("without prompt_mode: modular_all (production), the same text as legacy, with the three skills",
-              systems == [prompts.SYSTEM_PROMPT] * 2 and logged(state, "skills") == [list(prompts.SKILL_ORDER)] * 2)
+              state["prompt_mode"] == "modular_all" and systems == [prompts.SYSTEM_PROMPT] * 2
+              and skills_sent(systems) == [list(prompts.SKILL_ORDER)] * 2)
 print("\nRuns with the 4 modes in parallel do not mix")
 modes = ["legacy", "modular_all", "conditional", "conditional_procedural"] * 3
 plan = [(f"par-{k}-{mode}", mode) for k, mode in enumerate(modes)]
@@ -211,7 +216,7 @@ expected = {"legacy": [prompts.SYSTEM_PROMPT] * 2, "modular_all": [prompts.SYSTE
             "conditional": [prompts.system_prompt("conditional", "first_round", c)[0] for c in (False, True)],
             "conditional_procedural": [procedural_prompt(SEARCH), procedural_prompt(SEARCH, SELECTION)]}
 checker.check("12 runs in 4 threads: each one sent the prompts of its own mode",
-              all(systems == expected[mode] and logged(state, "prompt_mode") == [mode] * 2
+              all(systems == expected[mode] and state["prompt_mode"] == mode
                   for (_, mode), (state, systems) in results))
 
 checker.finish()

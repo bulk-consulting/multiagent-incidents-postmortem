@@ -20,11 +20,9 @@ SIM = {  # query -> [(id, similarity)]: overlaps between the description and the
 }
 
 
-def fake_search(query, n_docs, n_passages, exclude=None, meta=None):
+def fake_search(query, n_docs, n_passages, exclude=None):
     rows = [(i, s) for i, s in SIM[query] if i not in set(exclude or [])]
     rows.sort(key=lambda r: (-r[1], r[0]))
-    if meta is not None:  # context capture on: one raw record per incident, as tools.search_post_mortems does
-        meta.extend({"post_mortem_id": i, "similarity": s, "best_chunk": {}, "passages": []} for i, s in rows[:n_docs])
     return [{"post_mortem_id": i, "company": "c", "title": "t", "summary": "s", "similarity": s,
              "best_chunk": {"type": "text", "section": "", "content": ""}, "passages": []} for i, s in rows[:n_docs]]
 
@@ -66,14 +64,6 @@ try:
             best_query_sim[i] = max(sim, best_query_sim.get(i, -1))
     checker.check("scores unchanged: description candidates keep the description score, extras their best query score",
                   all(sims[i] == desc_sim[i] for i in desc10) and all(sims[i] == best_query_sim[i] for i in extras))
-
-    from agents.shared import context_trace as ct
-    tools.EXTRA_FROM_LLM = 10
-    _, traced = tools.find_similar_incidents.func(["q1", "q2", "q3"], {"description": DESC, "messages": [],
-                                                                       "context_trace_cfg": ct.experiment_config("metadata").to_state()})
-    cut = traced["context_trace"]["cut"]
-    checker.check("context trace: the extras beyond the limit are cut with the current limit (10)",
-                  cut and all(c["reason"] == "extras_limit" and c["limit"] == 10 and c["position_in_extras"] > 10 for c in cut))
 
     print("\nLater calls and refinement are not affected")
     prior = [ToolMessage("", tool_call_id="t1", name="find_similar_incidents", artifact=old)]

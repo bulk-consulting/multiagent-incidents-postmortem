@@ -1,14 +1,13 @@
 """Test: the Research agent with the shared LLM configuration (agents/shared/llm_config.py, NVIDIA NIM only), end to end
-against a FAKE HTTP server on loopback that plays NIM. Real code under test: agent.llm_with_tools(), agent._call_llm(), the
-call log and the trace events. Offline: nothing leaves this machine (run under offline_guard), no real key, no corpus, no
-database, no LLM.
+against a FAKE HTTP server on loopback that plays NIM. Real code under test: agent.llm_with_tools(), agent._call_llm() and
+the call log. Offline: nothing leaves this machine (run under offline_guard), no real key, no corpus, no database, no LLM.
 
-Covers: NIM unchanged (same request as the pre-integration client, byte for byte), provider / model / endpoint host /
-estimated_cost in the call log and the trace events (null when absent), the key nowhere in the records, no fallback:
-LLM_PROVIDER=deepinfra (removed in step 3 of the E7 refactor) or an unknown provider is an error with no request, a provider
-error that echoes a key is printed redacted. Until step 3 this suite was test_deepinfra_provider.py and also checked the
-DeepInfra path and the whole-pipeline guard; until step 2, the manifests of the historical runners (both at the tag
-e7-pre-refactor). The settings functions are checked in agents/shared/tests/test_llm_config.py.
+Covers: NIM unchanged (same request as the pre-integration client, byte for byte), the call log (seconds and tool calls),
+the key nowhere in it, no fallback: LLM_PROVIDER=deepinfra (removed in step 3 of the E7 refactor) or an unknown provider is
+an error with no request, a provider error that echoes a key is printed redacted. Until step 3 this suite was
+test_deepinfra_provider.py and also checked the DeepInfra path and the whole-pipeline guard; until step 2, the manifests of
+the historical runners; until step 5, provider / model / endpoint host / estimated_cost in the call log and the trace
+events (all at the tag e7-pre-refactor). The settings functions are checked in agents/shared/tests/test_llm_config.py.
 
 Run from the repository root:
     multiagent_env/bin/python -m agents.shared.offline_guard agents.research.tests.test_nim_provider
@@ -24,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 
 for _var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
     os.environ.pop(_var, None)
@@ -33,7 +32,6 @@ os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
 from langchain_nvidia_ai_endpoints import ChatNVIDIA  # noqa: E402
 
 from agents.research import agent, tools  # noqa: E402
-from agents.shared import context_trace as ct  # noqa: E402
 from agents.shared import redaction  # noqa: E402
 from agents.shared import llm_config as lc  # noqa: E402
 from agents.triage.tests.checks import Checker  # noqa: E402
@@ -70,10 +68,8 @@ PORT = server.server_address[1]
 HOST = f"127.0.0.1:{PORT}"
 
 
-def answer(message, finish="stop", cost=None):
+def answer(message, finish="stop"):
     usage = {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}
-    if cost is not None:
-        usage["estimated_cost"] = cost
     return 200, {"id": "x", "object": "chat.completion", "created": 0, "model": "m",
                  "choices": [{"index": 0, "message": {"role": "assistant", **message}, "finish_reason": finish}], "usage": usage}
 
@@ -129,33 +125,10 @@ try:
     checker.check("the request is IDENTICAL to the one of the client built the old way (body, path and headers)",
                   req_nim["body"] == old["body"] and req_nim["path"] == old["path"] and same_headers,
                   f"{req_nim['body'] == old['body']} {req_nim['path'] == old['path']} {same_headers}")
-    checker.check("the call log: provider nim, the model, the endpoint host, tokens, finish_reason; estimated_cost null (NIM sends none)",
-                  (info_nim["provider"], info_nim["model"], info_nim["endpoint_host"]) == ("nim", NIM_MODEL, HOST)
-                  and info_nim["usage"]["total_tokens"] == 120 and info_nim["finish_reason"] == "tool_calls"
-                  and info_nim["estimated_cost"] is None and info_nim["tool_calls"][0]["name"] == "find_similar_incidents")
-
-    print("\nestimated_cost: kept when a number, null when absent")
-    cases = {"absent": None, "zero": 0, "number": 0.5, "text": "n/a", "bool": True, "no token_usage": "skip"}
-    got = {}
-    for label, value in cases.items():
-        meta = {} if value == "skip" else {"token_usage": {"estimated_cost": value}} if value is not None else {"token_usage": {}}
-        got[label] = agent._estimated_cost(AIMessage(content="", response_metadata=meta))
-    checker.check("a number (including 0) is kept; absent, text, a boolean and a missing token_usage are null",
-                  got == {"absent": None, "zero": 0, "number": 0.5, "text": None, "bool": None, "no token_usage": None}, str(got))
-    checker.check("a message without response_metadata gives null", agent._estimated_cost(AIMessage(content="")) is None)
-    scenario()
-    SCRIPT.append(answer({"content": "ok"}, cost=0.00123))
-    info_cost, _, _ = call()
-    checker.check("an answer that does carry estimated_cost: the number in the log", info_cost["estimated_cost"] == 0.00123)
-
-    print("\nTrace events and the run log")
-    cfg = ct.experiment_config("metadata")
-    event = agent._llm_call_events(cfg, [(HISTORY, AIMessage(content="ok"), None)], [info_cost], 0, "legacy", ())[0]
-    checker.check("the trace event of the call has provider, model, endpoint host and estimated_cost next to the usage",
-                  (event["provider"], event["model"], event["endpoint_host"], event["estimated_cost"])
-                  == ("nim", NIM_MODEL, HOST, 0.00123) and event["usage"] == info_cost["usage"])
-    checker.check("no key in the trace event or in the call log",
-                  FAKE_NIM not in json.dumps([event, info_cost, info_nim], default=str))
+    checker.check("the call log: the seconds and the tool call asked for, nothing else",
+                  set(info_nim) == {"seconds", "tool_calls"}
+                  and info_nim["tool_calls"] == [{"name": "find_similar_incidents", "args": {"queries": ["disk full"]}}])
+    checker.check("no key in the call log", FAKE_NIM not in json.dumps(info_nim, default=str))
 
     print("\nNo fallback")
     scenario(LLM_PROVIDER="deepinfra", DEEPINFRA_API_KEY=FAKE_DI)  # a valid NIM key IS in the .env
