@@ -3,11 +3,12 @@ on loopback. Offline: nothing leaves this machine (run under offline_guard), no 
 
 Covers: NIM requests byte for byte equal to the pre-integration client; Reply(dict) (the metadata is an attribute, never a
 key: JSON, equality, copies, the history); the capture of tokens, reasoning tokens, cost, finish reason, times,
-provider/model/host (null when the provider did not send them); the Diagnosis agent's per-call, per-round and per-execution
-totals and its trace; compatibility with fake clients that return a plain dict; keys never in an error or a record; no
-fallback: a missing key, an unreadable configuration or LLM_PROVIDER=deepinfra (removed in step 3 of the E7 refactor) make the
-call fail before any request, and the import does not break. (The DeepInfra path and the mixed-provider guard were checked
-here until step 3; the manifests of the historical runners until step 2; both at the tag e7-pre-refactor.)
+provider/model/host (null when the provider did not send them); the Diagnosis agent through the client (retries of
+invalid answers, the same result with a Reply or a plain dict); compatibility with fake clients that return a plain dict;
+keys never in an error or a record; no fallback: a missing key, an unreadable configuration or LLM_PROVIDER=deepinfra
+(removed in step 3 of the E7 refactor) make the call fail before any request, and the import does not break. (The
+DeepInfra path and the mixed-provider guard were checked here until step 3; the Diagnosis telemetry and trace until step
+4; the manifests of the historical runners until step 2; all at the tag e7-pre-refactor.)
 
 Run from the repository root:
     multiagent_env/bin/python -m agents.shared.offline_guard agents.triage.tests.test_llm_client_providers
@@ -40,7 +41,6 @@ TRIAGE_CLIENT_AT_IMPORT = triage_agent.call_llm_model
 
 from agents.diagnosis import agent as diagnosis  # noqa: E402
 from agents.reporting import llm as reporting_llm  # noqa: E402
-from agents.shared import context_trace as ct  # noqa: E402
 from agents.shared import redaction  # noqa: E402
 from agents.shared import llm_config as lc  # noqa: E402
 from agents.triage.tests.checks import Checker  # noqa: E402
@@ -266,7 +266,7 @@ try:
                   empty["calls"] == 0 and nothing["calls"] == 2 and nothing["calls_without_metadata"] == 2
                   and all(x[f]["total"] is None and x[f]["known"] is None for x in (empty, nothing) for f in llm.USAGE_FIELDS))
 
-    print("\nThe Diagnosis agent: calls, rounds and traces")
+    print("\nThe Diagnosis agent through the client")
     FIXTURE = json.loads((Path(__file__).resolve().parents[2] / "diagnosis" / "tests" / "fixtures" / "findings_text_reference.json").read_text())
     FINDINGS = FIXTURE["global_limit"]["findings"]
     VALID = json.dumps({"hypotheses": [{"cause": "c", "based_on": ["DAN-020"], "matches": "m", "differs": "d", "same_trigger": "yes",
@@ -278,15 +278,8 @@ try:
     U2 = {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60, "completion_tokens_details": {"reasoning_tokens": 3},
           "estimated_cost": 0.002}
 
-    def run_diagnosis(trace="off", telemetry=True):
-        out, tel = {}, {}
-        kwargs = {}
-        if trace != "off":
-            kwargs.update(trace_config=ct.experiment_config(trace, allow_text=True, case="X", agent="diagnosis"), trace_out=out)
-        if telemetry:
-            kwargs["telemetry_out"] = tel
-        result, messages = diagnosis.run_agent("Current incident.", {"affected_service": "db"}, FINDINGS, 1, 3, [], **kwargs)
-        return result, messages, out, tel
+    def run_diagnosis():
+        return diagnosis.run_agent("Current incident.", {"affected_service": "db"}, FINDINGS, 1, 3, [])
 
     use_nim()
     diagnosis.chat = ORIGINAL_CHAT
@@ -297,65 +290,27 @@ try:
         return {"role": "assistant", "content": [INVALID, VALID][len(sent_fake) - 1]}
 
     diagnosis.chat = fake_dict_chat
-    plain = run_diagnosis("metadata")
+    plain = run_diagnosis()
     diagnosis.chat = ORIGINAL_CHAT
     SCRIPT.extend([answer({"content": INVALID}, usage=U1), answer({"content": VALID}, finish="stop", usage=U2)])
     before = len(REQUESTS)
-    real = run_diagnosis("metadata")
-    checker.check("an invalid answer costs a second call, and both are recorded (2 requests, 2 entries)",
-                  len(REQUESTS) - before == 2 and len(real[3]["llm_calls"]) == 2 and real[3]["usage"]["calls"] == 2)
+    real = run_diagnosis()
+    checker.check("an invalid answer costs a second call (2 requests)", len(REQUESTS) - before == 2)
     checker.check("the functional result is the same with a real Reply and with a fake plain dict: result, history and messages sent",
                   real[0].model_dump() == plain[0].model_dump() and real[1] == plain[1]
                   and [json.dumps(r["body"]["messages"]) for r in REQUESTS[before:]] == sent_fake)
-    u = real[3]["usage"]
-    checker.check("totals of the round: tokens, reasoning tokens and cost, all known",
-                  u["input_tokens"]["total"] == 150 and u["output_tokens"]["total"] == 30 and u["total_tokens"]["total"] == 180
-                  and u["reasoning_tokens"]["total"] == 10 and abs(u["estimated_cost"]["total"] - 0.003) < 1e-12
-                  and u["calls_without_metadata"] == 0)
-    turns = real[2]["turns"]
-    checker.check("the trace of each turn carries that call's usage, finish reason, reasoning tokens, cost, provider and host (reusing the "
-                  "existing fields), and the totals",
-                  [t["usage"]["total_tokens"] for t in turns] == [120, 60] and [t["reasoning_tokens"] for t in turns] == [7, 3]
-                  and [t["estimated_cost"] for t in turns] == [0.001, 0.002] and all(t["finish_reason"] == "stop" for t in turns)
-                  and all((t["provider"], t["endpoint_host"]) == ("nim", HOST) for t in turns)
-                  and real[2]["usage_total"]["total_tokens"]["total"] == 180 and real[2]["status"] == "complete")
-    checker.check("a fake client without metadata: the trace keeps null usage with the old note, and the totals are unknown",
-                  all(t["usage"] is None and "call_llm_model" in t["usage_note"] for t in plain[2]["turns"])
-                  and plain[3]["usage"]["calls_without_metadata"] == 2 and plain[3]["usage"]["total_tokens"]["total"] is None
-                  and plain[3]["llm_calls"] == [None, None])
-    SCRIPT.extend([answer({"content": INVALID}, usage=U1), answer({"content": VALID}, usage=None)])
-    partial = run_diagnosis()
-    p = partial[3]["usage"]
-    checker.check("a call without usage: the round total is unknown (null) but the known consumption is kept",
-                  p["total_tokens"] == {"total": None, "known": 120, "calls_known": 1, "calls_unknown": 1})
-    SCRIPT.extend([answer({"content": INVALID}, usage=U1), answer({"content": VALID}, usage=U2)])
-    silent = run_diagnosis(telemetry=False)
-    checker.check("without trace_config the telemetry is still filled (and nothing is traced); without telemetry_out the result is the same",
-                  partial[2] == {} and partial[3]["usage"]["calls"] == 2 and silent[3] == {} and silent[0].model_dump() == real[0].model_dump()
-                  and silent[1] == real[1])
     SCRIPT.extend([answer({"content": INVALID}, usage=U1) for _ in range(3)])
-    tel_failed = {}
-    ok, _ = raises(RuntimeError, lambda: diagnosis.run_agent("Current incident.", {"affected_service": "db"}, FINDINGS, 1, 3, [],
-                                                            telemetry_out=tel_failed))
-    checker.check("a round that fails after 3 invalid answers still records its 3 calls",
-                  ok and tel_failed["usage"]["calls"] == 3 and tel_failed["usage"]["total_tokens"]["total"] == 360)
-    SCRIPT.extend([answer({"content": INVALID}, usage=U1), answer({"content": VALID}, usage=U2)])
-    original_summarize = diagnosis.summarize_calls
-    diagnosis.summarize_calls = lambda metas: (_ for _ in ()).throw(RuntimeError("boom"))
-    try:
-        broken = run_diagnosis("metadata")
-    finally:
-        diagnosis.summarize_calls = original_summarize
-    checker.check("a failure of the telemetry changes nothing (same result and history, the capture is still complete)",
-                  broken[0].model_dump() == real[0].model_dump() and broken[1] == real[1] and broken[2]["status"] == "complete")
+    before = len(REQUESTS)
+    ok, message = raises(RuntimeError, run_diagnosis)
+    checker.check("a round that fails after 3 invalid answers: 3 requests, then the agent's error",
+                  ok and len(REQUESTS) - before == 3 and "did not produce a valid answer in 3 turns" in message, message)
     mix_replies = iter([llm.Reply({"role": "assistant", "content": INVALID}, {**a, "usage": {"input_tokens": 100, "output_tokens": 20, "total_tokens": 120}, "provider": "nim"}),
                         {"role": "assistant", "content": VALID}])
     diagnosis.chat = lambda messages, **kw: next(mix_replies)
-    mixed_run = run_diagnosis("metadata")
+    mixed_run = run_diagnosis()
     diagnosis.chat = ORIGINAL_CHAT
-    checker.check("one reply with metadata and one plain dict: both work, the total is unknown and the known part is that of the first",
-                  mixed_run[3]["usage"]["total_tokens"] == {"total": None, "known": 120, "calls_known": 1, "calls_unknown": 1}
-                  and [t["usage"] is None for t in mixed_run[2]["turns"]] == [False, True])
+    checker.check("one reply with metadata and one plain dict: both work, the same result and history",
+                  mixed_run[0].model_dump() == real[0].model_dump() and mixed_run[1] == real[1])
 
     print("\nSecurity: no fallback, and no key in an error or a record")
     use_nim(NVIDIA_API_KEY="")
@@ -416,8 +371,8 @@ try:
     checker.check("a network failure is retried and reported without the keys", ok and "failed 3 times" in message
                   and FAKE_DI not in message and FAKE_NIM not in message, message)
     use_nim()
-    records = json.dumps([llm.public(), real[2], real[3], reply.meta], default=str)
-    checker.check("provider records (public, traces, telemetry) hold no key", FAKE_DI not in records and FAKE_NIM not in records)
+    records = json.dumps([llm.public(), reply.meta], default=str)
+    checker.check("provider records (public, call metadata) hold no key", FAKE_DI not in records and FAKE_NIM not in records)
     checker.check("llm.public(): provider, model and host of NIM; the manifest fields are gone with the historical runners",
                   llm.public() == {"provider": "nim", "model": NIM_MODEL, "endpoint_host": HOST} and not hasattr(llm, "manifest_fields")
                   and not hasattr(llm, "_deepinfra_options"))

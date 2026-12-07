@@ -125,20 +125,25 @@ ORIGINAL_CHAT = agent._chat
 
 
 def run_with(answers, **kwargs):
-    """Run the agent with a fake model that returns `answers` in order. Returns (result, messages, calls, telemetry)."""
+    """Run the agent with a fake model that returns `answers` in order. Returns (result, messages, calls, prompt modes used)."""
     replies = iter(answers)
-    calls, telemetry = [], {}
+    calls, modes = [], []
+    original_system_prompt = agent.system_prompt
+
+    def spy_system_prompt(mode):
+        modes.append(mode)
+        return original_system_prompt(mode)
 
     def fake_chat(messages):
         calls.append(json.dumps(messages))
         return {"content": next(replies)}
 
-    agent._chat = fake_chat
+    agent._chat, agent.system_prompt = fake_chat, spy_system_prompt
     try:
-        result, messages = agent.run_agent("Our object store is down.", TRIAGE, FINDINGS, 1, 3, [], telemetry_out=telemetry, **kwargs)
+        result, messages = agent.run_agent("Our object store is down.", TRIAGE, FINDINGS, 1, 3, [], **kwargs)
     finally:
-        agent._chat = ORIGINAL_CHAT
-    return result, messages, calls, telemetry
+        agent._chat, agent.system_prompt = ORIGINAL_CHAT, original_system_prompt
+    return result, messages, calls, modes
 
 
 SCRIPTS = {"good": [json.dumps(GOOD)], "retry then good": ["not JSON", json.dumps(GOOD)], "weak": [json.dumps(WEAK)]}
@@ -152,13 +157,12 @@ explicit = run_with(SCRIPTS["good"], prompt_mode="legacy")
 checker.check("existing calls (no prompt_mode) use the skill mode, and send exactly what the legacy mode sends",
               default[2] == explicit[2] and default[1][0]["content"] == legacy)
 checker.check("the system message of the skill mode is the legacy prompt", run_with(SCRIPTS["good"], prompt_mode="skill")[1][0]["content"] == legacy)
-checker.check("the telemetry says which mode and skills were used (nothing else is added)",
-              default[3]["prompt_mode"] == "skill" and default[3]["skills"] == ["causal-diagnosis"]
-              and explicit[3]["prompt_mode"] == "legacy" and explicit[3]["skills"] == [])
-checker.check("the signature keeps the old parameters, in the same order, and adds prompt_mode at the end",
+checker.check("the prompt is built in the mode asked for: skill by default, legacy when passed",
+              default[3] == ["skill"] and explicit[3] == ["legacy"])
+checker.check("the signature keeps the functional parameters, in the same order, and prompt_mode at the end (the "
+              "capture and telemetry parameters left in step 4 of the E7 refactor)",
               list(inspect.signature(agent.run_agent).parameters) == [
-                  "description", "triage", "findings", "research_round", "max_rounds", "previous_requests",
-                  "trace_config", "trace_out", "telemetry_out", "prompt_mode"])
+                  "description", "triage", "findings", "research_round", "max_rounds", "previous_requests", "prompt_mode"])
 try:
     run_with(SCRIPTS["good"], prompt_mode="conditional")
     refused = False
@@ -168,7 +172,7 @@ checker.check("an unknown mode fails before any model call", refused)
 proc = run_with(SCRIPTS["good"], prompt_mode="procedural")
 checker.check("the procedural mode changes only the system message (the user message, the history after it and the result are the same)",
               proc[1][0]["content"] == prompts.system_prompt("procedural")[0] != legacy and proc[1][1:] == default[1][1:]
-              and proc[0].model_dump() == default[0].model_dump() and proc[3]["prompt_mode"] == "procedural")
+              and proc[0].model_dump() == default[0].model_dump() and proc[3] == ["procedural"])
 
 print("\nThe rules in code are unchanged")
 checker.check("rules.py and schema.py are the files of the baseline (same sha256)",

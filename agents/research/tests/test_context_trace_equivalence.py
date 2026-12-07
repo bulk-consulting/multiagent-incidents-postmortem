@@ -15,17 +15,15 @@ from concurrent.futures import ThreadPoolExecutor
 
 from langchain_core.messages import AIMessage, ToolMessage
 
-from agents.diagnosis import agent as diagnosis
 from agents.research import agent, prompts, tools
 from agents.shared import context_trace as ct
 from agents.triage.tests.checks import Checker
 from rag import limite_llm
 
-# Historical control (configuration A): the checks below assume the 10 + 5 consolidation and the 900-character cut of the
-# legacy findings text; the production defaults are 10 + 10 and "dynamic" since 2026-12-02, so the control is explicit.
+# Historical control (configuration A): the checks below assume the 10 + 5 consolidation; the production default is 10 + 10
+# since 2026-12-02, so the control is explicit. (Until step 4 of the E7 refactor this suite also checked the Diagnosis
+# capture, with the legacy findings text; both left the Diagnosis in that step.)
 tools.EXTRA_FROM_LLM = 5
-from agents.diagnosis import prompts as diagnosis_prompts  # noqa: E402
-diagnosis_prompts.FINDINGS_BUDGET = "legacy"
 
 checker = Checker()
 limite_llm.LLM_RPM = 10_000
@@ -250,18 +248,6 @@ checker.check("...and every one is resolved to a single chunk (no false ambiguit
 excluded = [f for f in trace["findings"] if not f["included"]]
 checker.check("findings beyond MAX_FINDINGS are listed as excluded, with the reason",
               excluded and all(f["excluded_reason"] == "max_findings" for f in excluded) and len(trace["findings"]) - len(excluded) == agent.MAX_FINDINGS)
-
-d_cfg = ct.experiment_config("text", allow_text=True, run_id="t", case="search-then-deepen", agent="diagnosis")
-diag_answer = json.dumps({"hypotheses": [{"cause": "c", "based_on": ["DAN-012"], "matches": "m", "differs": "d",
-                                          "same_trigger": "yes", "same_component": "yes", "same_mechanism": "yes",
-                                          "confidence": "high"}], "gaps": [], "search_request": "x", "questions_for_analyst": []})
-diagnosis.chat = lambda messages, **kw: {"role": "assistant", "content": diag_answer}
-d_out = {}
-diagnosis.run_agent("desc", {}, text_state["findings"], 1, 3, [], trace_config=d_cfg, trace_out=d_out)
-part = next(p for f in d_out["findings_text"]["findings"] if f["post_mortem_id"] == "DAN-012" for p in f["parts"]
-            if p["kind"] == "passage" and trace["provenance"].get(p.get("key"), {}).get("chunk_id") == "DAN-012-010")
-checker.check("in the Diagnosis the same passage key resolves to DAN-012-010 and shows the 900-character cut",
-              part["truncated"] and part["limit"] == 900 and part["normalized_chars"] > 900)
 
 print("\nProvenance across rounds and the automatic deepening")
 auto = results["auto-deepen"]["metadata"][0]["context_trace"]

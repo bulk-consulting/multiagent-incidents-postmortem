@@ -12,15 +12,12 @@ from agents.diagnosis.schema import MAX_HYPOTHESES
 
 MAX_PASSAGE_CHARS = 900       # each passage of a deepened incident (the starting limit of the dynamic budget)
 MAX_TOTAL_CHARS = 30000       # the whole findings text (the Research output can pass 60,000 characters)
-# How the findings text uses its budget:
-#   "legacy"   every passage cut at MAX_PASSAGE_CHARS and the block-sum rule below (the historical text, the control
-#              of the E5 integrated evaluation, configuration A; select it with budget="legacy",
-#              run_diagnosis_cases.py --findings-budget legacy, or this constant)
-#   "dynamic"  variant C of E5 benchmark 4B.1 (2026-12-02), the development baseline since the integrated evaluation
-#              (configuration D): the legacy text first (same findings, summaries, why and passages, same order);
-#              then the room left up to MAX_TOTAL_CHARS rendered characters goes to the passages cut at
-#              MAX_PASSAGE_CHARS, in equal passes
-FINDINGS_BUDGET = "dynamic"
+# How the findings text uses its budget (the dynamic budget, variant C of E5 benchmark 4B.1, 2026-12-02; configuration D
+# of the integrated evaluation): first the text of the original rule (every passage cut at MAX_PASSAGE_CHARS, the findings
+# kept while the sum of their blocks fits MAX_TOTAL_CHARS); then the room left up to MAX_TOTAL_CHARS rendered characters
+# goes to the passages cut at MAX_PASSAGE_CHARS, in equal passes (_layout). The original rule alone was the "legacy"
+# budget, the control of the E5 experiments; its selector was removed in step 4 of the E7 refactor (it is at the tag
+# e7-pre-refactor), and the rule itself is still the first step of the dynamic budget (_findings_blocks, presented=None).
 
 # A made-up example (DAN-000 does not exist): it must not describe any real incident of the corpus, so that it
 # does not hint at the answer of a test case.
@@ -153,44 +150,26 @@ def _cut(text, n):
     return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + " …"
 
 
-def findings_text(findings, budget=None):
+def findings_text(findings):
     """The past incidents as the LLM reads them: deepened ones with their passages, the others only with title and
-    summary, within MAX_TOTAL_CHARS. budget: "dynamic" or "legacy" (default FINDINGS_BUDGET = "dynamic", see above)."""
-    limits, presented = _layout(findings, budget)
+    summary, within MAX_TOTAL_CHARS (the dynamic budget, see above)."""
+    limits, presented = _layout(findings)
     return _join(_findings_blocks(findings, limits=limits, presented=presented))
-
-
-def findings_text_trace(findings, mode="metadata", budget=None):
-    """Experimental context capture (agents/shared/context_trace.py): what findings_text kept, cut and left out, for
-    the same findings. It runs the same code as findings_text, so the text sent to the model does not change."""
-    trace = []
-    limits, presented = _layout(findings, budget)
-    text = _join(_findings_blocks(findings, trace=trace, mode=mode, limits=limits, presented=presented))
-    return {"findings": trace, "included": [r["post_mortem_id"] for r in trace if r["included"]],
-            "excluded_by_global_limit": [r["post_mortem_id"] for r in trace if not r["included"]],
-            "limits": {"summary": 600, "why": 300, "passage": MAX_PASSAGE_CHARS, "total": MAX_TOTAL_CHARS,
-                       "budget": budget or FINDINGS_BUDGET},
-            "rendered": _context_trace().text_field(text, mode)}  # the findings text: hash/size (text only in text mode)
 
 
 def _join(blocks):
     return "\n\n".join(blocks) if blocks else "(the research agent found no past incident)"
 
 
-def _layout(findings, budget=None):
-    """(passage limits, number of findings presented) for findings_text. legacy: (None, None), the old rule.
-    dynamic:
-      1. the findings the legacy rule presents, with the legacy cuts;
-      2. boundary case: the legacy rule counts only the blocks, not the separators and the "left out" note, so its
+def _layout(findings):
+    """(passage limits, number of findings presented) for findings_text:
+      1. the findings the original rule presents, with its cuts (_findings_blocks with presented=None);
+      2. boundary case: the original rule counts only the blocks, not the separators and the "left out" note, so its
          text can pass MAX_TOTAL_CHARS by a few characters; then the last presented findings are moved to the note
-         until the rendered text fits (the limit wins over keeping all the legacy text; it did not happen in the 10
-         frozen rounds of benchmark 4B.1, whose largest legacy text had 25,625 characters);
+         until the rendered text fits (the limit wins over keeping all the original text; it did not happen in the 10
+         frozen rounds of benchmark 4B.1, whose largest original text had 25,625 characters);
       3. the room left up to MAX_TOTAL_CHARS rendered characters is shared among the cut passages (_share_room).
     Summaries and why keep their limits; findings, chunks and order never change."""
-    if (budget or FINDINGS_BUDGET) == "legacy":
-        return None, None
-    if (budget or FINDINGS_BUDGET) != "dynamic":
-        raise ValueError(f"unknown findings budget {budget!r}")
     presented = sum(1 for block in _findings_blocks(findings) if block.startswith("### "))
     while presented > 0 and len(_join(_findings_blocks(findings, presented=presented))) > MAX_TOTAL_CHARS:
         presented -= 1
@@ -241,65 +220,34 @@ def _share_room(findings, presented):
     return limits
 
 
-def _context_trace():
-    from agents.shared import context_trace  # imported only when the capture is used
-    return context_trace
-
-
-def _findings_blocks(findings, trace=None, mode="metadata", limits=None, presented=None):
+def _findings_blocks(findings, limits=None, presented=None):
     """The text block of each finding, until MAX_TOTAL_CHARS (then a note says how many were left out).
     limits: {(finding index, passage index): characters} (default MAX_PASSAGE_CHARS for every passage).
-    presented: None applies the legacy rule (the sum of the blocks within MAX_TOTAL_CHARS); a number keeps exactly that
-    many findings and puts the others in the same note (dynamic budget).
-    trace (context capture only): per finding, whether it was included and the original/shown size of each cut part."""
+    presented: None applies the original rule (the sum of the blocks within MAX_TOTAL_CHARS: the first step of _layout);
+    a number keeps exactly that many findings and puts the others in the same note (dynamic budget)."""
     limits = limits or {}
     blocks, total = [], 0
     for k, r in enumerate(findings, 1):
         head = f"### {k}. [{r['post_mortem_id']}] {r.get('company', '')} — {r.get('title', '')}"
         lines = [head, f"Summary: {_cut(r.get('summary'), 600) or '(no summary)'}"]
-        parts = [] if trace is not None else None
-        if trace is not None:
-            parts.append(_cut_record("summary", r.get("summary"), 600, mode))
         if r.get("deepened"):
             if r.get("why"):
                 lines.append(f"Why the research agent chose it: {_cut(r['why'], 300)}")
-                if trace is not None:
-                    parts.append(_cut_record("why", r["why"], 300, mode))
             for j, d in enumerate(r.get("passages", [])):
                 limit = limits.get((k - 1, j), MAX_PASSAGE_CHARS)
                 label = {"cause": "about the cause", "fix": "about the fix", "llm": "found by a query"}.get(
                     d.get("query_source"), "similar to the incident")
                 lines.append(f"- Passage ({label}; section: {d.get('section') or 'none'}): "
                              f"{_cut(d.get('content'), limit)}")
-                if trace is not None:
-                    record = _cut_record("passage", d.get("content"), limit, mode)
-                    record["key"] = _context_trace().passage_key(r["post_mortem_id"], d)
-                    parts.append(record)
         else:
             lines.append("(not deepened: no passages)")
         block = "\n".join(lines)
         if (presented is None and total + len(block) > MAX_TOTAL_CHARS) or (presented is not None and k > presented):
             blocks.append(f"({len(findings) - k + 1} more past incidents left out for length)")
-            if trace is not None:
-                trace += [{"post_mortem_id": f["post_mortem_id"], "position": n, "included": False,
-                           "excluded_reason": "max_total_chars"} for n, f in enumerate(findings[k - 1:], k)]
             break
         blocks.append(block)
         total += len(block)
-        if trace is not None:
-            trace.append({"post_mortem_id": r["post_mortem_id"], "position": k, "included": True,
-                          "deepened": bool(r.get("deepened")), "block_chars": len(block), "parts": parts})
     return blocks
-
-
-def _cut_record(kind, original, limit, mode):
-    """Original vs shown size of one cut part (after the whitespace normalization of _cut)."""
-    ct = _context_trace()
-    shown = _cut(original, limit)
-    normalized = " ".join((original or "").split())
-    out = {"kind": kind, "original": ct.text_field(original, mode), "normalized_chars": len(normalized),
-           "shown": ct.text_field(shown, mode), "truncated": len(normalized) > limit, "limit": limit}
-    return out
 
 
 def _triggers_line(triage):

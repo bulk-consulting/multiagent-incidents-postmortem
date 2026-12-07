@@ -106,8 +106,7 @@ O agente, o grafo principal inclusive, usa `prompt_mode="skill"`. O prompt tem t
 `BASE_TAIL`, cortados do `SYSTEM_PROMPT`) e a skill `causal-diagnosis` no meio (o "como comparar": passos 1–4). Juntas dão o **mesmo
 texto** do `SYSTEM_PROMPT`; o Diagnóstico não tem ferramentas, então há uma skill só, sempre carregada. O `legacy` (o próprio `SYSTEM_PROMPT`)
 continua disponível, e os experimentos históricos o passam explicitamente. As regras de decisão ficam em `rules.py`, nunca na skill.
-`telemetry_out` e o trace registram `prompt_mode` e `skills`. Se mudar o texto do prompt ou `MAX_HYPOTHESES`, o teste `test_skills` falha
-até a skill ser atualizada junto.
+Se mudar o texto do prompt ou `MAX_HYPOTHESES`, o teste `test_skills` falha até a skill ser atualizada junto.
 
 ## Como rodar os testes
 
@@ -118,6 +117,8 @@ A partir da raiz do repositório:
 multiagent_env/bin/python -m agents.diagnosis.tests.test_schema        # formato e regras de decisão
 multiagent_env/bin/python -m agents.diagnosis.tests.test_agent_rules   # o laço, com um modelo falso
 multiagent_env/bin/python -m agents.diagnosis.tests.test_skills        # a skill: prompt `skill` idêntico ao `legacy` (e a variante procedural)
+multiagent_env/bin/python -m agents.diagnosis.tests.test_findings_budget           # o orçamento dinâmico do texto dos achados
+multiagent_env/bin/python -m agents.diagnosis.tests.test_findings_text_reference   # a regra original do texto, byte a byte
 
 # com o modelo: o sistema inteiro nos 12 casos reescritos (avaliação da E7; banco no ar, só com autorização)
 multiagent_env/bin/python -I agents/evaluation/run_e7_eval.py
@@ -146,10 +147,10 @@ Separar as evidências do incidente atual das históricas; calibrar a confiança
 analista. Detalhes na seção 23.2 de `docs/E5_Orchestrated_Multi_Agent_System/E5_Agent_Skills_Implementation_Plan.md`. Os experimentos de
 otimização do Diagnóstico estão encerrados.
 
-## Telemetria
+## Telemetria e captura de contexto (removidas)
 
-`run_agent(..., telemetry_out=dict)` registra os metadados de cada chamada ao modelo (tokens de entrada/saída/total, reasoning,
-custo, `finish_reason`, tempos, provedor), as extras por resposta inválida incluídas, e os totais da rodada (`null` quando algum
-valor é indisponível; `known` é a soma do que se conhece). Não altera o resultado, e clientes falsos que devolvem dict simples
-funcionam (metadados `null`). O grafo principal ainda não guarda esses dados; o `run_diagnosis_cases.py` grava os totais por
-rodada e por execução. Detalhes: `docs/E5_Orchestrated_Multi_Agent_System/E5_DeepInfra_Integration.md`, seção 11.
+Até a etapa 4 da refatoração da E7, `run_agent` aceitava `trace_config`/`trace_out` (captura experimental do contexto) e
+`telemetry_out` (metadados e totais de cada chamada ao modelo), usados pelos experimentos da E5, e `prompts.py` tinha o seletor
+`FINDINGS_BUDGET` (`legacy` ou `dynamic`). Saíram os três: o agente devolve só `(DiagnosisResult, mensagens)`, e o texto dos achados
+usa sempre o orçamento dinâmico (a regra original continua sendo o seu primeiro passo). A versão anterior está na tag
+`e7-pre-refactor`; detalhes em `docs/E5_Orchestrated_Multi_Agent_System/E5_DeepInfra_Integration.md`, seção 11.

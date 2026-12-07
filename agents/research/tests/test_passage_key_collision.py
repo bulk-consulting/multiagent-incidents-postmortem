@@ -8,9 +8,11 @@ between different embeddings; it is unlikely, not impossible. When it happens, t
 resolve it with evidence), never pick one of the chunks without saying so.
 
 Also checked: the same chunk in two rounds, the same chunk found by two queries, identical contents, the identity of
-the passages that survive the deduplication, the keys the Diagnosis records, every provenance status (resolved,
-resolved_by_content, ambiguous with no or several content matches, content_mismatch, chunk_id_missing, absent), the
-merge of maps already marked ambiguous, and the Research <-> Diagnosis join (incident, round, position, key).
+the passages that survive the deduplication, every provenance status (resolved, resolved_by_content, ambiguous with
+no or several content matches, content_mismatch, chunk_id_missing, absent), the merge of maps already marked ambiguous,
+and the Research <-> Diagnosis join (incident, round, position, key). Until step 4 of the E7 refactor the Diagnosis
+recorded the keys of the passages it received (section 5 checked them); that capture was removed, so the Diagnosis side
+of the join is built here in the shape it had (findings_received).
 
 Only the capture functions run (no agent graph). No LLM, no database.
 
@@ -21,7 +23,6 @@ import json
 
 from langchain_core.messages import AIMessage, ToolMessage
 
-from agents.diagnosis import agent as diagnosis
 from agents.research import agent, tools
 from agents.shared import context_trace as ct
 from agents.triage.tests.checks import Checker
@@ -161,23 +162,16 @@ checker.check("same key with another chunk in an earlier round: not overwritten 
               attribution_ok(record["findings"][0]["passages"][0], h["chunk_id"])
               and record["provenance"][k1].get("ambiguous") is True)
 
-# ---------------------------------------------------------------- 5. the Diagnosis records the same keys
+# ---------------------------------------------------------------- 5. the findings given to the Diagnosis (used in section 8)
 
-print("\n5. The Diagnosis records the keys of the passages it received")
 findings = [{"post_mortem_id": PM, "company": "Co", "title": "T", "summary": "s", "deepened": True,
              "passages": [similar_passage(a), similar_passage(b), *llm_passages]}]
-answer = json.dumps({"hypotheses": [], "gaps": [], "search_request": "", "questions_for_analyst": []})
-diagnosis.chat = lambda messages, **kw: {"role": "assistant", "content": answer}
-out = {}
-diagnosis.run_agent("Current incident.", {}, findings, 1, 3, [], trace_config=ct.experiment_config("metadata"), trace_out=out)
-received = out["findings_received"][0]["passage_keys"]
+# the Diagnosis side of the join, in the shape its capture recorded until step 4 (findings_received)
+out = {"findings_received": [{"post_mortem_id": f["post_mortem_id"], "deepened": bool(f.get("deepened")),
+                              "passage_keys": [ct.passage_key(f["post_mortem_id"], d) for d in f.get("passages", [])]}
+                             for f in findings]}
 provenance_ab = {}
 tools.source_record("description", None, QUERY, [incident([a, b])], "metadata", provenance_ab)
-research = assemble(findings[0]["passages"], [provenance_ab], auto_trace=trace)
-checker.check("the Diagnosis keys are the Research keys, passage by passage (the join is by key and position)",
-              received == [p["key"] for p in research["findings"][0]["passages"]])
-checker.check("the Diagnosis record has no chunk_id of its own (it cannot pick a chunk for an ambiguous key)",
-              "chunk_id" not in json.dumps(out))
 
 # ---------------------------------------------------------------- 6. provenance statuses (a key is not an identity)
 

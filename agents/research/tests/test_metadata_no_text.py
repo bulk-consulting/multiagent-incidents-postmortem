@@ -1,9 +1,10 @@
-"""Test: metadata capture has no free text from the corpus or the model, in the Research and Diagnosis records.
+"""Test: metadata capture has no free text from the corpus or the model, in the Research record.
 
 The fakes put recognizable free text everywhere the model or the corpus can write: queries, why, an incident id that
-is not an id, an invalid tool call (name and arguments), section titles, summaries, passages, answers, a rejected
-Diagnosis answer and its validation error. Every string of the metadata record must be a hash, an id, an enum-like
-token without spaces, or one of the fixed notes of the code. In text mode the same texts are there, redacted.
+is not an id, an invalid tool call (name and arguments), section titles, summaries, passages and answers. Every string
+of the metadata record must be a hash, an id, an enum-like token without spaces, or one of the fixed notes of the code.
+In text mode the same texts are there, redacted. (The Diagnosis record, with a rejected answer and its validation error,
+was checked here until step 4 of the E7 refactor, which removed the Diagnosis capture; at the tag e7-pre-refactor.)
 No LLM, no database.
 
 Run from the repository root:
@@ -15,7 +16,6 @@ import re
 
 from langchain_core.messages import AIMessage
 
-from agents.diagnosis import agent as diagnosis
 from agents.research import agent, tools
 from agents.shared import context_trace as ct
 from agents.shared import redaction
@@ -77,15 +77,9 @@ class FakeLLM:
         return AIMessage(f"{MARK} final words {SECRET}")
 
 
-VALID = json.dumps({"hypotheses": [{"cause": f"{MARK} cause", "based_on": ["DAN-001"], "matches": f"{MARK} m",
-                                    "differs": f"{MARK} d", "same_trigger": "yes", "same_component": "yes",
-                                    "same_mechanism": "yes", "confidence": "medium"}],
-                    "gaps": [f"{MARK} gap"], "search_request": f"{MARK} request", "questions_for_analyst": []})
 # fixed notes written by the code (not corpus or model text)
 NOTES = {"messages passed to the LangChain client, before its serialization",
-         "the candidates go into the first message of the round (see llm_calls)",
-         "messages passed to call_llm_model, before the HTTP request",
-         "HTTP retries inside call_llm_model and waits of rag/limite_llm are not visible here", diagnosis.TOKENS_NOTE}
+         "the candidates go into the first message of the round (see llm_calls)"}
 
 
 def run(mode):
@@ -93,12 +87,7 @@ def run(mode):
     cfg = ct.experiment_config(mode, allow_text=True, run_id="r", case="DAN-001", agent="research", research_round=1)
     description = f"{MARK} description of the incident {SECRET}"
     state = agent.run_agent(description, [f"{MARK} symptom"], trace_config=cfg)
-    answers = [f"{MARK} not JSON at all", VALID]
-    diagnosis.chat = lambda messages, **kw: {"role": "assistant", "content": answers.pop(0)}
-    out = {}
-    diagnosis.run_agent(description, {"affected_service": f"{MARK} service"}, state["findings"], 1, 3, [],
-                        trace_config=ct.experiment_config(mode, allow_text=True, agent="diagnosis"), trace_out=out)
-    return state["context_trace"], out
+    return state["context_trace"]
 
 
 def strings(value, path=""):
@@ -124,9 +113,9 @@ def allowed(text, path=""):
             or (path == MODEL_PATH and text == CONFIGURED_MODEL))
 
 
-research, diag = run("metadata")
+research = run("metadata")
 print("Metadata: no free text")
-for name, record in (("research", research), ("diagnosis", diag)):
+for name, record in (("research", research),):
     raw = json.dumps(record, ensure_ascii=False)
     checker.check(f"{name}: the record is complete", record.get("status") == "complete")
     checker.check(f"{name}: no free text of the fakes anywhere (queries, why, ids, tool names, sections, passages, answers, errors)",
@@ -145,8 +134,6 @@ checker.check("an invalid tool call: name, arguments and error as hash and size"
               invalid and all(isinstance(invalid[0][k], dict) and invalid[0][k]["sha256"] for k in ("name", "args", "error")))
 sections = [p["section"] for e in research["tool_results"] for s in e.get("sources") or [] for r in s["results"] for p in r["passages"]]
 checker.check("section titles of the chunks: hash and size", sections and all(set(x) == {"sha256", "chars"} for x in sections))
-checker.check("the Diagnosis validation error message: hash and size, with the error type",
-              diag["turns"][0]["validation"]["error_type"] and set(diag["turns"][0]["validation"]["message"]) == {"sha256", "chars"})
 
 print("\nConfiguration labels (provider, model, endpoint host): from the configuration, never free text")
 calls = research["llm_calls"]
@@ -169,7 +156,7 @@ try:
     for label, settings in hostile.items():
         os.environ["DEEPINFRA_API_KEY"], redaction._secret_values = KEY, None
         llm_config.public_settings = lambda settings=settings: settings
-        hostile_research, _ = run("metadata")
+        hostile_research = run("metadata")
         raw_h = json.dumps(hostile_research, ensure_ascii=False)
         calls_h = hostile_research["llm_calls"]
         checker.check(f"{label}: neither the text, the secret nor the key is in the record", MARK not in raw_h and SECRET not in raw_h and KEY not in raw_h)
@@ -180,7 +167,7 @@ try:
         checker.check(f"{label}: the leftovers check still passes (no unexpected string anywhere)",
                       not [(p, s[:40]) for p, s in strings(hostile_research) if not allowed(s, p)])
     llm_config.public_settings = lambda: (_ for _ in ()).throw(RuntimeError("unreadable configuration"))
-    broken, _ = run("metadata")
+    broken = run("metadata")
     checker.check("an unreadable configuration is recorded as unknown (null) and does not break the call",
                   broken["llm_calls"] and all((c["provider"], c["model"], c["endpoint_host"]) == (None, None, None) for c in broken["llm_calls"]))
 finally:
@@ -190,11 +177,10 @@ finally:
     else:
         os.environ["DEEPINFRA_API_KEY"] = saved_key
 
-research_text, diag_text = run("text")
+research_text = run("text")
 print("\nText mode: the texts are there, redacted")
-raw = json.dumps([research_text, diag_text], ensure_ascii=False)
-checker.check("the free texts are recorded", f"{MARK} heading" in raw and f"{MARK} because" in raw and f"{MARK} the storage one" in raw
-              and f"{MARK} not JSON at all" in raw)
+raw = json.dumps(research_text, ensure_ascii=False)
+checker.check("the free texts are recorded", f"{MARK} heading" in raw and f"{MARK} because" in raw and f"{MARK} the storage one" in raw)
 checker.check("the secret is redacted everywhere", SECRET not in raw and "[REDACTED]" in raw)
 text_sections = [p["section"] for e in research_text["tool_results"] for s in e.get("sources") or [] for r in s["results"] for p in r["passages"]]
 checker.check("section titles in text mode: the (redacted) text with its hash", all(x["text"].startswith(MARK) and x["sha256"] for x in text_sections))

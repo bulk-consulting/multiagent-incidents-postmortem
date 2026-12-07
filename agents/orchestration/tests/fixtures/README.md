@@ -184,3 +184,35 @@ Tests, compared check by check (1,195 checks in 45 suites before this step, the 
 
 A silent fallback to NIM (mutation of `provider_name`) fails 6 + 2 + 1 of the new checks. Unchanged: prompts, skills,
 schemas, API, RAG, snapshots (135 of 135), the manifest of protected files, the historical results and docs.
+
+## Step 4: the Diagnosis agent without instrumentation (2026-12-07)
+
+`agents/diagnosis/agent.py` (180 → 71 lines) builds the messages, calls the model, parses, checks, decides and returns
+`(DiagnosisResult, messages)`, as before. Removed: `trace_config`, `trace_out` and `telemetry_out` (and with them
+`_capture_step`, `_start_trace`, `_record_usage`, `_trace_turn`, `_end_turn`, `TOKENS_NOTE`, the per-call metadata list and
+`error.messages`, which nothing read). Kept: the signature up to `previous_requests`, `prompt_mode` (the prompt modes leave
+in step 7), the local history with the correction messages, `MAX_TURNS`, the client and its settings, the exceptions and
+the rules (`rules.py`, `schema.py`: same SHA-256). `graph.py` is unchanged: `_run_diagnosis` still takes the result.
+
+`agents/diagnosis/prompts.py` (328 → 276 lines): removed `FINDINGS_BUDGET`, the `budget` parameter of `findings_text` and
+`_layout`, `findings_text_trace`, `_cut_record`, `_context_trace` and the capture branches of `_findings_blocks`. The dynamic
+budget is the only path: `_layout`, `_share_room` and the `presented=None` branch (the original rule, its first step) are
+unchanged. Checked against the code before the step on 3,000 random sets of findings (empty, missing fields, odd spacing,
+global limit): `findings_text`, the `presented=None` text, `_layout` and `user_message` identical.
+
+Tests, compared check by check (1,149 checks in 45 suites → 1,114 in 44, all passing; the other 37 suites have exactly
+the same checks):
+
+| Suite | Change | Why |
+| --- | --- | --- |
+| `diagnosis/tests/test_diagnosis_context_trace` | removed (18) | it tested only the Diagnosis capture; the correction messages and the retries it also showed are checked in `test_agent_rules` |
+| `diagnosis/tests/test_findings_budget` | 19 → 16 | the legacy text is computed from the `presented=None` rule instead of the selector; every dynamic-vs-legacy comparison stays; out: the selector and the capture checks; in: no selector, the per-passage limits of `_layout`, the 900 cut of the original rule |
+| `diagnosis/tests/test_findings_text_reference` | 11 → 11 | the fixture (recorded with the original rule) is now checked against `presented=None` byte for byte; the user message byte for byte with the dynamic findings text in its place |
+| `diagnosis/tests/test_skills` | 38 → 38 | the mode used is seen by a spy on `system_prompt` instead of the telemetry; the signature without the capture and telemetry parameters |
+| `triage/tests/test_llm_client_providers` | 49 → 43 | out: the Diagnosis telemetry totals and trace turns; kept: the second call after an invalid answer, the same result with a Reply or a plain dict, the failure after 3 invalid answers (now by requests and the error) |
+| `research/tests/test_metadata_no_text` | 24 → 19 | the Diagnosis record (4 checks for it, 1 on its validation error); the Research record keeps every check |
+| `research/tests/test_passage_key_collision` | 38 → 36 | the 2 checks of the keys the Diagnosis recorded; the Research <-> Diagnosis join (`context_trace.link_passages`, Research capture, step 5) keeps its 5 checks with the Diagnosis side built in the shape it had |
+| `research/tests/test_context_trace_equivalence` | 61 → 60 | the check of the Diagnosis capture (and the legacy budget it needed) |
+
+Unchanged: the snapshots (135 of 135, the Diagnosis user messages and requests included), the manifest, prompts, skills,
+rules, schemas, the graph, the API, RAG, the E7 runner.
