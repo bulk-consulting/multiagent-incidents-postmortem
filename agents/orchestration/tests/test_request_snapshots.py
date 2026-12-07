@@ -14,7 +14,8 @@ Boundaries (see snapshot_harness.py), chosen because the refactor does not move 
     - the public entry points: graph.build_graph (with the same checkpointer and serializer as the demo) and
       research_agent.run_agent; the Research demo (agents/research/demo.py) through its main();
     - how many times each SKILL.md is read (agents.shared.skill_loader.load_skill), so the frequency of the prompt assembly
-      is frozen too (the Research agent reads its three skills at every call of its agent node).
+      is frozen too (the Research agent reads its three skills at every call of its agent node). The one declared exception is
+      the Research demo (see DECLARED_SKILL_READ_CHANGE): it used the legacy prompt (no skill read) and now uses the production one.
 
 Scenarios: a new incident with a sufficient diagnosis; refinement up to the last round (Triage correction, Diagnosis
 invalid JSON and repeated request, Reporting correction); pause for the analyst with two resumes (Triage asks, then the
@@ -86,6 +87,25 @@ SKILL_FILE_SHA256 = {
     "agents/reporting/skills/diagnostic-report/SKILL.md": "4cc0b480eaa62d3b86ea1324b1fd0716936d6c39ddaffcbce9f1e8bc4bc45a13",
     "agents/reporting/skills/inconclusive-report/SKILL.md": "084132f2710e0bfa17e676eba8e198cd799efc8aec4c2e77623659877996f1d3",
 }
+
+# The ONE declared difference from the baseline in the skill reads (step 7 of the refactor, authorized by André on 2026-12-07).
+# At the baseline the Research demo built the legacy prompt (no prompt_mode in its entry state, and the agent defaulted to
+# "legacy"), which reads no skill: the golden has no reads for this scenario. The demo now uses the same prompt as the system
+# (the three skills, read each time the agent node runs). The text sent to the model is the same: the requests, the RAG calls
+# and the demo output are still compared with the golden, untouched. Only the expected reads of this scenario change: the
+# golden's own list (empty), plus the three skills in order for each of the 2 runs of the agent node in this scenario (the demo
+# script has two scripted model answers and no retry). The number of runs is fixed here, not inferred from the HTTP requests.
+# Every other scenario is compared with the golden as is.
+RESEARCH_SKILL_READS = ["research/incident-search", "research/incident-selection", "research/research-refinement"]
+DECLARED_SKILL_READ_CHANGE = {"demo_research_stream"}
+DEMO_NODE_RUNS = 2  # two cycles of three skill reads
+
+
+def expected_skill_reads(scenario_name, golden):
+    if scenario_name not in DECLARED_SKILL_READ_CHANGE:
+        return golden["skill_reads"]
+    return golden["skill_reads"] + RESEARCH_SKILL_READS * DEMO_NODE_RUNS
+
 
 # ---------------------------------------------------------------- scripted model answers
 
@@ -471,7 +491,14 @@ try:
                 golden["rag_calls"], snapshot["rag_calls"])
         compare("result identical to the baseline (state / findings / report / demo output)",
                 golden["result"], snapshot["result"])
-        compare("skill files read the same number of times, in the same order", golden["skill_reads"], snapshot["skill_reads"])
+        if scenario["name"] in DECLARED_SKILL_READ_CHANGE:
+            compare("skill files read: the baseline's (none) + the three Research skills, in order, at each run of the agent node "
+                    "(declared change of step 7: the demo uses the production prompt)",
+                    expected_skill_reads(scenario["name"], golden), snapshot["skill_reads"])
+            checker.check("that change is exactly two cycles of the three skills, in order (2 runs of the node x 3 reads)",
+                          golden["skill_reads"] == [] and snapshot["skill_reads"] == RESEARCH_SKILL_READS * 2)
+        else:
+            compare("skill files read the same number of times, in the same order", golden["skill_reads"], snapshot["skill_reads"])
 
     print("\nDiagnosis user message (dynamic findings budget), edge cases")
     big = []

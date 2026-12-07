@@ -4,11 +4,14 @@ The agent reads the current incident (the analyst's own words), the Triage summa
 the Research agent, and writes a DiagnosisDraft (schema.py): the most likely causes, each with three comparisons
 (same kind of trigger? of component? same mechanism?), what is missing, a search request and questions for the analyst.
 Code turns it into the DiagnosisResult (rules.decide).
+
+system_prompt() joins BASE_HEAD, the skill (skills/causal-diagnosis) and BASE_TAIL; user_message() writes what the agent reads.
 """
 import json
 from pathlib import Path
 
-from agents.diagnosis.schema import MAX_HYPOTHESES
+from agents.shared import skill_loader
+from agents.shared.prompt_builder import build_system_prompt
 
 MAX_PASSAGE_CHARS = 900       # each passage of a deepened incident (the starting limit of the dynamic budget)
 MAX_TOTAL_CHARS = 30000       # the whole findings text (the Research output can pass 60,000 characters)
@@ -45,7 +48,7 @@ EXAMPLE_ANSWER = json.dumps(
     indent=2,
 )
 
-SYSTEM_PROMPT = f"""You are the diagnosis agent of a system that investigates production incidents.
+BASE_HEAD = """You are the diagnosis agent of a system that investigates production incidents.
 You receive:
 - CURRENT INCIDENT: what the on-call analyst wrote, in their own words (all their messages);
 - TRIAGE: a structured summary of it (affected service, what changed right before, symptoms, category);
@@ -56,30 +59,9 @@ Your job: find the most likely causes of the CURRENT incident, using the past in
 write the final report and you do not talk to the analyst directly.
 
 How to work:
-1. Compare the current incident with each past incident: the kind of trigger, the kind of component, the
-   symptoms, the timing and how far it spread. The past incidents come from other companies: match the KIND of
-   failure, not the names.
-   If the analyst mentions more than one change before the problem (TRIAGE may list several triggers), consider
-   each one as a possible trigger: do not assume that the most recent change is the cause. When the past
-   incidents support different changes, write one hypothesis per change, and say in "matches" which change the
-   hypothesis blames.
-2. Write up to {MAX_HYPOTHESES} hypotheses, from the most to the least likely. Each one says the probable cause of
-   the CURRENT incident in 1 or 2 sentences, lists the past incidents it is based on (only IDs from PAST
-   INCIDENTS), what matches and what differs.
-3. For each hypothesis, answer three questions about the past incident(s) it is based on, strictly:
-   - same_trigger: was the past trigger the same KIND as the current one (for example both a routine capacity
-     command, both a deploy of a new version, both a provider API change)? "yes", "no", or "unknown" if the
-     current trigger is not known;
-   - same_component: is the failing component the same KIND (for example both a relational database, both an
-     edge/CDN network, both a coordination cluster, both a web frontend)? "yes" or "no". A different technology
-     of the same kind (PostgreSQL vs. MySQL) counts as "yes" only if the failure mechanism is the same;
-   - same_mechanism: would what broke in the past incident, and how it spread, explain the CURRENT symptoms in the
-     same way? "yes" only if a passage describes a mechanism that fits what the analyst reports; "no" if only
-     the general kind matches (for example both are "a backend change", but one corrupted tokens and the other
-     flooded a service with requests).
-4. Confidence: high = same kind of trigger, component and symptoms, and a passage states the cause; medium = the
-   cause fits but part of the picture differs or is unknown; low = only a loose resemblance.
-5. Always write search_request: if a new search were needed, what kind of incident to look for, as keywords in
+"""
+
+BASE_TAIL = f"""5. Always write search_request: if a new search were needed, what kind of incident to look for, as keywords in
    English that describe the CURRENT incident's trigger, component and symptoms (for example "configuration
    change rolled out globally crashed edge servers"). Do not use the names of the past incidents already found.
    If the input lists SEARCHES ALREADY REQUESTED, do not repeat them: ask for another angle (another kind of
@@ -100,49 +82,19 @@ Rules:
 
 {EXAMPLE_ANSWER}
 """
-
-
-# ---------------------------------------------------------------- modular prompt (skill)
-# SYSTEM_PROMPT above is the legacy prompt, the default. The same text, cut in three parts: BASE_HEAD, the body of the
-# skill in skills/causal-diagnosis (steps 1-4 of "How to work": how to compare and write the hypotheses) and BASE_TAIL
-# (steps 5-7, the rules and the example). The head and the tail are cut from SYSTEM_PROMPT itself, so they cannot differ
-# from it; skills/causal-diagnosis/SKILL.md is a text file, so it says "3" where SYSTEM_PROMPT has {MAX_HYPOTHESES}:
-# tests/test_skills.py checks that the skill body is equal to that part of SYSTEM_PROMPT (a change of MAX_HYPOTHESES
-# or of the instructions fails the test until the skill is updated).
-# The agent has no tools, so there is only one skill and it is always loaded (no selection).
+# ---------------------------------------------------------------- the system prompt
+# The prompt the model reads is BASE_HEAD + the body of the skill in skills/causal-diagnosis (steps 1-4 of "How to work": how to
+# compare and write the hypotheses) + BASE_TAIL (steps 5-7, the rules and the example), joined with nothing in between. The agent
+# has no tools, so there is one skill and it is always loaded. The skill is a text file, so it says "3" where it means MAX_HYPOTHESES
+# (schema.py): tests/test_skills.py checks that they agree.
 
 SKILLS_DIR = Path(__file__).resolve().parent / "skills"
-# The procedural variant (layer 2 of the skills plan): same name and same place in the prompt, other text, in its own folder.
-PROCEDURAL_SKILLS_DIR = Path(__file__).resolve().parent / "skills_procedural"
 SKILL_NAME = "causal-diagnosis"
-PROMPT_MODES = ("legacy", "skill", "procedural")
-# The mode of production (the agent and the main graph): the skill. Its prompt is identical to the legacy one, byte for byte; the other
-# modes stay for the experiments (legacy: the historical baseline; procedural: the layer 2 evaluation, not adopted). The experiment
-# runners pass "legacy" explicitly, so that a baseline never follows this constant.
-DEFAULT_PROMPT_MODE = "skill"
-
-BASE_HEAD = SYSTEM_PROMPT[:SYSTEM_PROMPT.index("1. Compare the current incident")]
-BASE_TAIL = SYSTEM_PROMPT[SYSTEM_PROMPT.index("5. Always write"):]
 
 
-def modular_system_prompt(skills_dir=SKILLS_DIR):
-    """BASE_HEAD + the body of the skill + BASE_TAIL, with nothing in between: with the default folder, identical to
-    SYSTEM_PROMPT. The skill is read here (not when this module is imported): the legacy mode does not use it."""
-    from agents.shared.prompt_builder import build_system_prompt
-    from agents.shared.skill_loader import load_skill
-    return build_system_prompt(BASE_HEAD, [load_skill(skills_dir, SKILL_NAME)], BASE_TAIL)
-
-
-def system_prompt(mode=DEFAULT_PROMPT_MODE):
-    """(the system prompt, the names of the skills in it) for a prompt mode: "legacy" (SYSTEM_PROMPT, no skill), "skill"
-    (the modular prompt with causal-diagnosis, the same text as legacy) or "procedural" (the same prompt with the
-    procedural causal-diagnosis of skills_procedural/, another text)."""
-    if mode == "legacy":
-        return SYSTEM_PROMPT, ()
-    if mode in ("skill", "procedural"):
-        built = modular_system_prompt(SKILLS_DIR if mode == "skill" else PROCEDURAL_SKILLS_DIR)
-        return built.text, tuple(name for name, _ in built.skills)
-    raise ValueError(f"unknown prompt mode {mode!r}; expected one of {PROMPT_MODES}")
+def system_prompt() -> str:
+    """The system prompt of the agent. The skill is read at every call (no cache): a missing or invalid skill is an error here."""
+    return build_system_prompt(BASE_HEAD, [skill_loader.load_skill(SKILLS_DIR, SKILL_NAME)], BASE_TAIL).text
 
 
 def _cut(text, n):

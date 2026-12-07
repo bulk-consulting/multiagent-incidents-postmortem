@@ -15,7 +15,7 @@ Run (from the repository root):
 from pydantic import ValidationError
 
 from agents.shared.llm_client import call_llm_model
-from agents.reporting.prompts import DEFAULT_PROMPT_MODE, SYSTEM_PROMPT, build_user_message, system_prompt
+from agents.reporting.prompts import build_user_message, system_prompt
 from agents.reporting.schema import Report, parse_report_answer
 from agents.reporting.validation import _as_dict, check_report
 
@@ -53,7 +53,7 @@ def fallback_report(state, problems):
     )
 
 
-def run_reporting_agent(state, prompt_mode=DEFAULT_PROMPT_MODE):
+def run_reporting_agent(state):
     """Write the report for one investigation.
 
     `state` is the shared state: incident_id, description, triage_result, findings, diagnosis.
@@ -62,10 +62,8 @@ def run_reporting_agent(state, prompt_mode=DEFAULT_PROMPT_MODE):
     format, `problems` says where and which rule (Pydantic's location and error type); for a report that breaks a rule of
     validation.py, the rule (check_report). Never the rejected value: the correction message to the model keeps the full
     text (Pydantic's, validate_report's), as before.
-    prompt_mode: "modular_all" (default, production: the prompt built with the two report skills, identical to the legacy one) or
-    "legacy" (the SYSTEM_PROMPT, the historical baseline; the experiment runners that need it pass it explicitly).
     """
-    system_text = SYSTEM_PROMPT if prompt_mode == "legacy" else system_prompt(prompt_mode)[0]
+    system_text = system_prompt()  # BASE_HEAD + the two report skills + BASE_TAIL (prompts.py)
     findings = state.get("findings") or []
     diagnosis = state.get("diagnosis")
     if diagnosis is None:  # an agent before failed: nothing to present, no model call

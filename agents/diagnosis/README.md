@@ -90,9 +90,8 @@ vezes acabavam antes da resposta.
 | Arquivo | O que tem |
 |---|---|
 | `agent.py` | `run_agent`: o laço modelo → validação → regras, com até 3 tentativas |
-| `prompts.py` | o prompt de sistema (`SYSTEM_PROMPT`, com um exemplo inventado de resposta), a montagem dele com a skill (`system_prompt(mode)`, `DEFAULT_PROMPT_MODE = "skill"`) e o texto dos achados que o modelo lê |
-| `skills/causal-diagnosis/SKILL.md` | os passos 1–4 do prompt (como comparar e escrever as hipóteses) como Agent Skill. **O prompt de produção é montado com ela** (`prompt_mode="skill"`, o padrão): `BASE_HEAD` + a skill + `BASE_TAIL`, idêntico byte a byte ao `SYSTEM_PROMPT` |
-| `skills_procedural/causal-diagnosis/SKILL.md` | a variante procedural da skill (`prompt_mode="procedural"`). **Avaliada e não adotada** (0 de 10 rodadas melhores; `docs/E5_Orchestrated_Multi_Agent_System/E5_Diagnosis_Skills_Evaluation_Protocol.md`, seções 8 e 9); fica só para reproduzir o experimento |
+| `prompts.py` | o prompt de sistema (`BASE_HEAD` e `BASE_TAIL`, com um exemplo inventado de resposta, e `system_prompt()`, que os junta à skill) e o texto dos achados que o modelo lê |
+| `skills/causal-diagnosis/SKILL.md` | os passos 1–4 do prompt (como comparar e escrever as hipóteses) como Agent Skill. **O prompt de produção é montado com ela**: `BASE_HEAD` + a skill + `BASE_TAIL` (`prompts.system_prompt()`) |
 | `schema.py` | o formato da resposta: `Hypothesis`, `DiagnosisDraft` (o que o modelo escreve) e `DiagnosisResult` (o que o agente devolve) |
 | `rules.py` | as regras em código: `decide`, `check_based_on`, `repeats` |
 | `tests/` | testes sem o modelo |
@@ -100,13 +99,14 @@ vezes acabavam antes da resposta.
 
 No grafo, o agente é chamado pelo nó `diagnosis` (`agents/orchestration/graph.py`, função `_run_diagnosis`).
 
-## Skill e modos do prompt
+## Skill e prompt
 
-O agente, o grafo principal inclusive, usa `prompt_mode="skill"`. O prompt tem três partes: o papel e as regras (`BASE_HEAD` e
-`BASE_TAIL`, cortados do `SYSTEM_PROMPT`) e a skill `causal-diagnosis` no meio (o "como comparar": passos 1–4). Juntas dão o **mesmo
-texto** do `SYSTEM_PROMPT`; o Diagnóstico não tem ferramentas, então há uma skill só, sempre carregada. O `legacy` (o próprio `SYSTEM_PROMPT`)
-continua disponível, e os experimentos históricos o passam explicitamente. As regras de decisão ficam em `rules.py`, nunca na skill.
-Se mudar o texto do prompt ou `MAX_HYPOTHESES`, o teste `test_skills` falha até a skill ser atualizada junto.
+Há um só caminho para montar o prompt. Ele tem três partes: o papel e as regras (`BASE_HEAD` e `BASE_TAIL`, texto literal em `prompts.py`)
+e a skill `causal-diagnosis` no meio (o "como comparar": passos 1–4). O Diagnóstico não tem ferramentas, então há uma skill só, sempre
+carregada; ela é lida a cada execução de `run_agent` (sem cache). O texto final é o mesmo do baseline da E7 (53b4c2d), byte a byte
+(`test_skills` confere tamanho e SHA-256). As regras de decisão ficam em `rules.py`, nunca na skill. A skill é um arquivo de texto e
+escreve o número de hipóteses por extenso; o teste `test_skills` confere que ele é o `MAX_HYPOTHESES` de `schema.py`. Os modos `legacy` e
+`procedural` (e a pasta `skills_procedural/`) saíram na etapa 7 da refatoração da E7; o baseline e os experimentos estão na tag `e7-pre-refactor`.
 
 ## Como rodar os testes
 

@@ -12,7 +12,7 @@ run_agent(user_message) returns the TriageResult (the checked answer).
 import json
 
 from agents.shared.llm_client import call_llm_model
-from agents.triage.prompts import DEFAULT_PROMPT_MODE, SYSTEM_PROMPT, system_prompt
+from agents.triage.prompts import system_prompt
 from agents.triage.schema import TriageResult, parse_triage_answer
 from agents.triage.tools import TOOLS, clean_tool_name, run_tool
 from agents.triage.validation import check_related_incident, check_tool_was_used
@@ -22,11 +22,8 @@ from agents.triage.validation import check_related_incident, check_tool_was_used
 MAX_TURNS = 5
 
 
-def run_agent(user_message: str, prompt_mode: str = DEFAULT_PROMPT_MODE) -> TriageResult:
-    # prompt_mode: "skill" (default, production: the prompt built with the incident-triage skill, identical to the legacy one) or
-    # "legacy" (the SYSTEM_PROMPT of this module, the historical baseline: the experiment runners pass it explicitly, and some of
-    # them replace this module's SYSTEM_PROMPT while they run, so the legacy mode reads it here, not from prompts.py).
-    system_text = SYSTEM_PROMPT if prompt_mode == "legacy" else system_prompt(prompt_mode)[0]
+def run_agent(user_message: str) -> TriageResult:
+    system_text = system_prompt()  # BASE_HEAD + the incident-triage skill + BASE_TAIL (prompts.py)
 
     # The messages history is the agent's memory during one run. It starts with the instructions and the
     # analyst's message; every turn adds more messages to the end of the list.

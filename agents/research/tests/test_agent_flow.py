@@ -107,7 +107,7 @@ print("First round: the LLM searches, then deepens")
 state, fake = run([find("storage outage", "cluster failure"), deepen("DAN-012", "DAN-003")])
 first = fake.histories[0]
 checker.check("2 LLM calls", len(fake.histories) == 2)
-checker.check("the system prompt goes first", first[0].content == prompts.SYSTEM_PROMPT)
+checker.check("the system prompt goes first", first[0].content == prompts.system_prompt())
 checker.check("the first message starts the search", "Start searching with find_similar_incidents" in first[1].content
               and "reads fail" in first[1].content)
 checker.check("the first search also uses the description (in code)", SEARCHES[0][0] == DESCRIPTION)

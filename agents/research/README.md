@@ -134,17 +134,19 @@ explícito, sem fallback para o NIM (os experimentos estão na tag `e7-pre-refac
 
 No grafo, o agente é chamado pelo nó `research` (`agents/orchestration/graph.py`, função `_run_research`).
 
-## Skills e modos do prompt
+## Skills e prompt
 
-O prompt de sistema de produção é montado com as 3 skills de `skills/` (`incident-search`, `incident-selection`,
-`research-refinement`): `BASE_HEAD` + as skills + `BASE_TAIL`, no modo **`modular_all`** (`prompts.DEFAULT_PROMPT_MODE`, o padrão de
-`run_agent` e do grafo principal). O texto é **idêntico, byte a byte, ao `SYSTEM_PROMPT`** (`legacy`); o que muda é a organização. Os outros modos existem só para reproduzir experimentos: `legacy` (o baseline histórico, que
-os runners passam explicitamente), `conditional` e `conditional_procedural` (avaliados e **não adotados**; ver
-`docs/E5_Orchestrated_Multi_Agent_System/E5_Research_Skills_Evaluation_Results.md`).
+O prompt de sistema é montado com as 3 skills de `skills/` (`incident-search`, `incident-selection`, `research-refinement`):
+`BASE_HEAD` + as skills + `BASE_TAIL` (`prompts.system_prompt()`), sempre as três, nessa ordem. Há um só caminho, o do grafo principal e
+o da demo (`demo.py`). O texto é o mesmo do baseline da E7 (53b4c2d), byte a byte (`test_skills` confere tamanho e SHA-256). Os modos
+`legacy`, `modular_all`, `conditional` e `conditional_procedural`, a seleção de skills por etapa e a pasta `skills_procedural/` saíram na
+etapa 7 da refatoração da E7 (avaliados e não adotados; ver `docs/E5_Orchestrated_Multi_Agent_System/E5_Research_Skills_Evaluation_Results.md`);
+o baseline e os experimentos estão na tag `e7-pre-refactor`.
 
 **Quando o prompt é montado.** Uma vez por execução do nó `agent` (as skills são lidas de novo a cada vez, sem cache).
 A retentativa do grafo (`RetryPolicy`, em erro da chamada) executa o nó de novo e, portanto, monta o prompt de novo. A
-segunda tentativa por resposta vazia ou malformada acontece dentro do mesmo nó e reutiliza o prompt já montado.
+segunda tentativa por resposta vazia ou malformada acontece dentro do mesmo nó e reutiliza o prompt já montado. A demo lê as três skills
+da mesma forma (até a etapa 7 ela usava o prompt `legacy` e não lia nenhuma).
 
 ## Como rodar os testes
 

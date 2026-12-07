@@ -59,8 +59,9 @@ real credential. The assertion is the same (the call must raise `ExternalCallBlo
   longer equal to the tool artifacts, `enable_thinking` sent as `0` instead of `false` in the 2nd Diagnosis request
   of `g6_diagnosis_429_always` (the case found by the Codex review; before the type-sensitive deduplication it
   passed unnoticed).
-- Known variation already frozen: the Research demo runs without `prompt_mode` and uses the legacy constant (same bytes,
+- Known variation frozen at the baseline: the Research demo runs without `prompt_mode` and uses the legacy constant (same bytes,
   0 skill reads); the graph path reads the 3 Research skills at every execution of the agent node (node retries included).
+  Step 7 ended this variation on purpose (the demo now reads the 3 skills too): see "Step 7" below.
 
 ## Content and size of the fixtures
 
@@ -303,3 +304,50 @@ Tests, compared check by check (1,026 checks in 42 suites, with the new retry su
 Unchanged: the snapshots (135 of 135; `snapshot_harness.py` and the fixtures untouched: it points the client at its
 fake server through `llm_config.ENV_FILE`, whatever the module path), the manifest, prompts, skills, schemas,
 `rag/` (`limite_llm.py` and `busca.py` included), the API, the graph, the demo, the E7 runner.
+
+## Step 7: one way to build each prompt (2026-12-07)
+
+What went out of production code: the legacy `SYSTEM_PROMPT` of the four agents (a second copy of the text, from which `BASE_HEAD`
+and `BASE_TAIL` were cut), `PROMPT_MODES`, `DEFAULT_PROMPT_MODE`, `modular_system_prompt`, the `prompt_mode` parameter of the four
+`run_agent`/`run_reporting_agent` (and the checks of it), the Research `select_skills`, `STAGES`, `_has_candidates`, the `prompt_mode`
+and `stage` keys of `ResearchState` and of the entry state, `PROCEDURAL_SKILLS_DIR` and the folders `research/skills_procedural/` (3
+files) and `diagnosis/skills_procedural/` (1 file). What stayed: `shared/skill_loader.py` and `shared/prompt_builder.py` (code
+untouched: two docstrings only, which described the legacy cut), the 7 production skills (not opened), the `user_message` builders.
+Each `prompts.py` now has `BASE_HEAD`, `BASE_TAIL` (literal text; f-string where `EXAMPLE_ANSWER`, `CATEGORIES` go in), `SKILLS_DIR`,
+the skill name(s) and `system_prompt() -> str`, which joins them with `build_system_prompt(...).text`. The skills are read at every
+call (no cache): Triage, Diagnosis and Reporting once per run of the agent (Reporting before the "no diagnosis" return, as before);
+Research once each time the node `agent` runs (graph retry: again; second try for an empty or malformed answer: reuses the history).
+
+Equivalence, shown not assumed: the four system prompts of the new code are byte-identical to the ones the HEAD (`abca473`) built
+(`cmp` of the four texts) and to the baseline hashes (3448 / 1968 / 5005 / 6865 characters; sha256 in `test_request_snapshots`
+`SYSTEM_PROMPT_SHA256`); the 7 SKILL.md hashes did not change; the snapshots compare every wire request, RAG call and result
+with the goldens (untouched: no fixture, no `snapshot_harness.py`, no comparator changed).
+
+**The one declared change (authorized by André, 2026-12-07): the Research demo.** At the baseline, `demo.py` built the entry state without
+`prompt_mode` and `agent()` defaulted to `"legacy"` (the `SYSTEM_PROMPT` constant, no skill read). It now uses the same
+`system_prompt()` as the graph. The text sent to the model is identical (the golden `demo_research_stream` requests, RAG calls and
+output pass unchanged); the only difference is how many times skill files are read: from 0 to 3 per run of the node `agent`
+(2 runs in this scenario: 6 reads). `test_request_snapshots.py` declares it explicitly (`DECLARED_SKILL_READ_CHANGE`,
+`expected_skill_reads`): for this one scenario the expected reads are the golden's own list (empty) plus the three Research skills,
+in order, for each of the 2 runs of the node of the scenario (a fixed number in the test, not inferred from the HTTP requests), and a second check pins the list to exactly two cycles of the three skills. Every other
+scenario still compares its reads with the golden as is. The suite went 135 -> 136 checks (the pinned count). The golden was not
+regenerated.
+
+Suites (HEAD -> now; every removed check is justified):
+
+| Suite | Checks | What left / what is new |
+|---|---|---|
+| `research/tests/test_prompt_modes` | removed (29) | all of it was about the modes `legacy`/`modular_all`/`conditional`, `select_skills`, `STAGES`, `state["prompt_mode"]`, runs of different modes in parallel. The production part (the three skills and the baseline prompt in every call, also in a refinement) is in `test_skills` |
+| `research/tests/test_procedural_mode` | removed (30) | the modes `conditional_procedural`, the procedural skill folder and its text/wording checks (the folder left; the experiment is in the tag) |
+| `research/tests/test_skills` | 13 -> 20 | out: the legacy constant, the mode default, `built.skills` hashes (the builder keeps its own test), the repeated "same bytes" (the sha256 is over the bytes). New: prompt in every call of a first round and of a refinement (with/without new candidates), one system message per history, 3 reads per node run, graph retry = 6 reads, empty / malformed answer reuse the same system message (identity), empty then failed call, no mode/stage in the signature and the state, a missing skill is `SkillError` before any model call |
+| `diagnosis/tests/test_skills` | 38 -> 16 | out: 12 procedural-variant checks (folder removed), 13 about the legacy constant, the modes, "same in both modes", the mode default, `built.skills`, the unknown mode. Kept: skill/blocks structure, hash 5005/430f7e35, head+skill+tail, the 3 fake-model flows (now: baseline prompt in every call, 1 skill read per run), signature, `rules.py`/`schema.py` hashes, confidence limit, `MAX_HYPOTHESES` agreement (skill body only: the legacy f-string that tied them is gone; the frozen hash of the whole prompt pins the "3"). New: a missing skill is `SkillError` before any model call |
+| `reporting/tests/test_skills` | 23 -> 17 | out: the same legacy/mode/"both modes" checks. Kept: skills/blocks structure, hash 6865/4ed84ac7, order, the three flows, no-diagnosis path (now also pins that the two skills are still read before the early return), signature. New: reads once per run, missing skill |
+| `triage/tests/test_skills` | 25 -> 21 | out: the legacy/mode checks and the three that exercised a replaced `agent.SYSTEM_PROMPT` (the constant does not exist; the production prompt never followed it). Kept: skill/blocks structure, hash 3448/ff1994b0, head+skill+tail, the 4 flows with the tool, signature. New: one read per run however many calls, a missing skill |
+| `orchestration/tests/test_production_prompt_modes` -> `test_production_prompts` (renamed) | 11 -> 9 | out: the defaults of the modes, "the other modes still exist", the spies on the mode, the replaced-constant check. Kept: the four prompts equal the baseline hashes, the graph's Research and Diagnosis runs and the Triage and Reporting nodes send them, the graph results. New: no agent signature has a prompt mode |
+| `orchestration/tests/test_request_snapshots` | 135 -> 136 | the declared demo change above |
+| `reporting/tests/test_prompt`, `research/tests/test_agent_flow` | same checks | `SYSTEM_PROMPT` -> `system_prompt()` |
+
+Totals: 42 suites / 968 checks -> 40 suites / 883 checks (-2 suites, -85 checks; every suite not listed above has the same count).
+Unchanged: API, frontend, RAG, database, datasets, ingestion, the graph, the nodes' contracts, `rules.py`/`schema.py`, `llm_client`, the
+E7 runner and its test (29), the manifest of baseline artifacts (the removed `skills_procedural/` files are not in it: they are code
+of the experiments, kept in the tag `e7-pre-refactor`), the historical results in `experiments/results/`.

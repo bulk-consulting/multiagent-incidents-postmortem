@@ -15,7 +15,7 @@ The agent has no tool: when the evidence is not enough, it asks the graph for a 
 data from the analyst (ask_analyst). Every model call goes through rag/limite_llm.py (calls per minute + long waits
 on HTTP 429).
 """
-from agents.diagnosis.prompts import DEFAULT_PROMPT_MODE, system_prompt, user_message
+from agents.diagnosis.prompts import system_prompt, user_message
 from agents.diagnosis.rules import check_based_on, decide, repeats
 from agents.diagnosis.schema import parse_diagnosis_answer
 from agents.shared.llm_client import call_llm_model
@@ -37,13 +37,9 @@ def _chat(messages):
                              aviso="diagnosis")
 
 
-def run_agent(description, triage, findings, research_round=1, max_rounds=3, previous_requests=None,
-              prompt_mode=DEFAULT_PROMPT_MODE):
-    """previous_requests: the search requests already made in this investigation (a new one must not repeat them).
-    prompt_mode: "skill" (default, production: the prompt built with the causal-diagnosis skill, identical to the legacy one),
-    "legacy" (the SYSTEM_PROMPT, the historical baseline) or "procedural" (the procedural variant of the skill, another
-    text, not adopted; prompts.system_prompt)."""
-    system_text, _skills = system_prompt(prompt_mode)
+def run_agent(description, triage, findings, research_round=1, max_rounds=3, previous_requests=None):
+    """previous_requests: the search requests already made in this investigation (a new one must not repeat them)."""
+    system_text = system_prompt()  # BASE_HEAD + the causal-diagnosis skill + BASE_TAIL (prompts.py)
     messages = [
         {"role": "system", "content": system_text},
         {"role": "user", "content": user_message(description, triage, findings, research_round, max_rounds,

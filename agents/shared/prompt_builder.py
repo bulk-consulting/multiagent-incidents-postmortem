@@ -3,10 +3,10 @@
     build_system_prompt(base_head, skills, base_tail="", separator="") -> BuiltPrompt
 
 The text is base_head, then the body of each skill in the order given, then base_tail, joined by separator (empty
-parts are skipped). Nothing else is added: no headings, no blank lines, no stripping. So with the right cut of the
-legacy prompt into head, skill bodies and tail, and separator="", the result is identical to it, byte for byte
-(configuration B of the plan). The base_head/base_tail pair exists because, in the legacy prompts, the procedures
-are in the middle: rules and the output format come after them.
+parts are skipped). Nothing else is added: no headings, no blank lines, no stripping. So the text of each agent's prompt
+(prompts.py: BASE_HEAD, the skill bodies, BASE_TAIL, with separator="") is exactly the text written in those blocks, byte for
+byte. The base_head/base_tail pair exists because the procedures are in the middle of the prompts: rules and the output format
+come after them.
 
 BuiltPrompt also says which skills went in (name and sha256 of each SKILL.md) and the size, for the logs.
 Which skills to use is decided by the agent's code, not here.

@@ -44,11 +44,11 @@ report ──► END   (o Relatório valida e corrige o próprio texto)
 
 ## Skills dos agentes
 
-O grafo chama os quatro agentes sem escolher modo de prompt: valem os padrões deles, **`modular_all`** (Pesquisa e Relatório) e
-**`skill`** (Diagnóstico e Triagem), que montam o prompt com as skills e dão o mesmo texto do prompt original. Os runners de
-`experiments/` dos baselines históricos (inclusive os que substituem o prompt da Triagem) passam `legacy` explicitamente; os que rodam o
-fluxo de produção (`capture_walkthrough.py`, `run_trigger_policy.py`) usam os padrões. As skills da Triagem e do Relatório foram
-implementadas e validadas em 02/12/2026 (offline e no NIM); as sete skills de produção estão concluídas. Teste: `agents/orchestration/tests/test_production_prompt_modes.py`.
+Cada agente monta o prompt de um só jeito (`system_prompt()` em `prompts.py`: `BASE_HEAD` + as skills + `BASE_TAIL`); o grafo e a demo da
+Pesquisa usam o mesmo caminho. O texto de cada prompt é o do baseline da E7 (53b4c2d), byte a byte. Os modos de prompt dos experimentos
+(`legacy`, `conditional`, `procedural` etc.) e as pastas `skills_procedural/` saíram na etapa 7 da refatoração; estão na tag
+`e7-pre-refactor`. As skills da Triagem e do Relatório foram implementadas e validadas em 02/12/2026 (offline e no NIM); as sete skills de
+produção estão concluídas. Teste: `agents/orchestration/tests/test_production_prompts.py`.
 
 ## Rodar a demonstração
 
@@ -83,7 +83,7 @@ Exemplos (25/11):
 ```bash
 PYTHONPATH=. multiagent_env/bin/python -m agents.orchestration.tests.test_graph   # 40 verificações, segundos
 PYTHONPATH=. multiagent_env/bin/python -m agents.orchestration.tests.test_state   # 10 verificações
-PYTHONPATH=. multiagent_env/bin/python -m agents.orchestration.tests.test_production_prompt_modes   # o grafo usa as skills
+PYTHONPATH=. multiagent_env/bin/python -m agents.orchestration.tests.test_production_prompts   # o grafo usa as skills
 ```
 
 O nó do Triagem é o de `agents/triage/node.py`, colocado no grafo como está. Os outros agentes são chamados

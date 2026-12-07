@@ -14,8 +14,8 @@ Checks (an error is raised when the skill is loaded, never ignored):
   - the body is not empty (a warning above 500 lines, the specification's recommendation);
   - paths: the skill folder and its SKILL.md must be inside root, and neither may be a symbolic link.
 
-The body is kept exactly as written after the closing "---" line (no stripping), because the Research agent's
-modular prompt must be identical, byte for byte, to the legacy one. The file is read with universal newlines,
+The body is kept exactly as written after the closing "---" line (no stripping), because the agents' prompts must keep the
+text of the baseline, byte for byte. The file is read with universal newlines,
 so a Windows checkout (CRLF) gives the same text.
 
 Not here on purpose (not used yet): reference files, scripts, discovery by the model.
