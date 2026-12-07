@@ -10,7 +10,6 @@ Run from the repository root:
 import copy
 import json
 import re
-import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -312,22 +311,5 @@ with ThreadPoolExecutor(max_workers=3) as pool:
 checker.check("each run has its own record (or none when off), with its own case id",
               all(("context_trace" not in st) if mode == "off" else st["context_trace"]["ids"]["case"] == token
                   for (token, mode), (st, _, _) in par))
-
-print("\nThe runner writes the record outside git and references it in the row")
-from agents.orchestration.experiments import run_research_scenarios as scenarios  # noqa: E402
-with tempfile.TemporaryDirectory() as tmp:
-    writer = ct.TraceWriter(tmp, "runner-test")
-    FAKE.script("runner", [find("a"), deepen("DAN-012")])
-    row = scenarios.run_one({"case": "DAN-012", "round": 1, "symptoms": ["s"], "trigger": None, "input": "concat",
-                             "text": "[runner] Storage incident: reads fail."}, "legacy", "metadata", writer, "runner-test")
-    line = json.loads(writer.path.read_text().splitlines()[0])
-    checker.check("row: reference to the file and line, status complete; file: the record with its ids",
-                  row["context_trace"]["line"] == 1 and row["context_trace"]["status"] == "complete"
-                  and line["record"]["agent"] == "research" and line["case"] == "DAN-012")
-    checker.check("the trace directory protects itself from git", (writer.directory / ".gitignore").read_text().strip().endswith("*"))
-FAKE.script("runner-off", [find("a"), deepen("DAN-012")])
-row_off = scenarios.run_one({"case": "DAN-012", "round": 1, "symptoms": ["s"], "trigger": None, "input": "concat",
-                             "text": "[runner-off] Storage incident: reads fail."})
-checker.check("without the option the row has no capture field", "context_trace" not in row_off)
 
 checker.finish()

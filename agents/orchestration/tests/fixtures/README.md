@@ -19,7 +19,7 @@ The 4 system prompts and the 7 `SKILL.md` files are checked against the hashes o
 
 ## How to reproduce (from the repository root, offline)
 
-    # the whole offline regression (54 suites; the 5 real-LLM suites are excluded)
+    # the whole offline regression (45 suites since step 2; the 5 real-LLM suites are excluded)
     DATABASE_URL=postgresql://offline:offline@127.0.0.1:9/offline_dummy multiagent_env/bin/python agents/run_offline_tests.py
 
     # only the step-0 suites
@@ -81,7 +81,7 @@ About 1.9 MB on disk, about 0.4 MB compressed (git stores objects compressed). W
   request bodies are stored once.
 - `baseline_artifacts_53b4c2d.json`: one path and one SHA-256 per protected file (1456 files).
 
-## Decision recorded at step 0: a minimal evaluation runner (not implemented yet)
+## Decision recorded at step 0: a minimal evaluation runner (implemented in step 2)
 
 Decision of André (2026-12-07): the refactored branch keeps **one minimal evaluation runner**, compatible with the
 refactored code, to serve deliverables 7.2 and 7.3 of E7 (their text is not in this repository). It is **not**
@@ -96,6 +96,9 @@ What this already constrains:
 - removing the historical runners (step 2 of the plan) keeps the inputs it may need: the datasets and results under
   `experiments/` are protected by `baseline_artifacts_53b4c2d.json`;
 - a run calls the real model, so it runs only with authorization.
+
+Implemented in step 2 as `agents/evaluation/run_e7_eval.py` (metrics and usage in its docstring; offline test
+`agents/evaluation/tests/test_e7_eval.py`).
 
 ## Open item for the step that centralizes the LLM client (not done in step 0)
 
@@ -127,10 +130,31 @@ Tests: `reporting/tests/test_agent_rules.py` — the one check that asked for `D
 the rule is in `problems` (and the rejected id is not), and every correction sent to the model still quotes `DAN-999`.
 `orchestration/tests/test_error_redaction.py` covers every rule and both cases above end to end (graph and API log).
 
-Impact on the historical runner `agents/orchestration/experiments/capture_walkthrough.py` (not changed): it calls
+Impact on the historical runner `capture_walkthrough.py` (removed from this branch in step 2, kept at the tag): it calls
 `run_reporting_agent` directly, bypassing `reporting_node`, and records `problems` in its walkthrough JSON
 (`inside[].problems`, `report_problems`, `errors`). A recording made with the refactored code holds the rules instead of
 the full texts there; the full texts stay in its `fix_requests` field (read from `messages_history`). The replay page
 `agents/orchestration/visual/build_replay.py` shows `problems` and would show the rules. The recordings already made
 (`experiments/results/walkthrough_*.json`, the visual replays) are not affected and stay protected by
 `baseline_artifacts_53b4c2d.json`; to reproduce them exactly, run the runner at the tag `e7-pre-refactor`.
+
+## Step 2: experiments separated (2026-12-07)
+
+The 21 runners of `agents/orchestration/experiments/` were removed (5,594 lines); the folder keeps only its data and a
+`README.md` with the index and how to reproduce each experiment at the tag `e7-pre-refactor`. No production module imported
+them. The experimental hooks they used stay in the agents until the steps that remove them (see the step-2 report).
+
+Tests, compared check by check before and after (1,450 checks in 55 suites → 1,186 in 45, all passing):
+
+| Suites | Change | Why |
+| --- | --- | --- |
+| `test_causal_coverage`, `test_causal_diagnosis_4b2`, `test_causal_format_4b1`, `test_causal_selection_4b3`, `test_diagnosis_skills_eval`, `test_findings_budget_4b1_reproduction`, `test_integrated_rag_eval`, `test_rag_benchmark`, `test_runner_capture`, `test_selection_replay_5`, `test_skills_eval` | removed (242 checks) | they test the runners, the benchmark evaluators or reproductions that read local traces; the production code they touch is covered by `test_consolidation_10_10`, `test_findings_budget`, `test_prompt_modes`, `test_production_prompt_modes` |
+| `research/tests/test_agent_flow` | −6 | the section on `run_research_scenarios.call_details`/`usage_total` |
+| `research/tests/test_context_trace_equivalence` | −3 | the runner's row and trace reference (the `.gitignore` of the trace directory: `shared/tests/test_trace_writer`) |
+| `research/tests/test_prompt_modes`, `test_procedural_mode` | −3, −1 | `run_research_scenarios.run_one` with a prompt mode |
+| `orchestration/tests/test_production_prompt_modes` | −6 | the runners' source and their replaced Triage prompt; the protection itself (production ignores a replaced `SYSTEM_PROMPT`) is kept: the test replaces the constant itself |
+| `research/tests/test_deepinfra_provider` | −20, +1 | the settings, manifests, dry runs and mixed-run refusal of the evaluation runners; the settings functions are covered in `shared/tests/test_llm_config`, the guard stays here |
+| `triage/tests/test_llm_client_providers` | −6, +2 | the historical manifests and settings hashes; the mixed-provider guard stays, without the runners |
+| `evaluation/tests/test_e7_eval` | new (20) | the minimal E7 evaluation, offline |
+
+Unchanged in this step: production code, prompts, skills, snapshots (135 of 135), the manifest of protected files.

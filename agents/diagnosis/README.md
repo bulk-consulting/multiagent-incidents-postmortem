@@ -120,9 +120,10 @@ multiagent_env/bin/python -m agents.diagnosis.tests.test_schema        # formato
 multiagent_env/bin/python -m agents.diagnosis.tests.test_agent_rules   # o laço, com um modelo falso
 multiagent_env/bin/python -m agents.diagnosis.tests.test_skills        # a skill: prompt `skill` idêntico ao `legacy` (e a variante procedural)
 
-# com o modelo, nos 12 casos reescritos (banco no ar e NVIDIA_API_KEY no .env)
-multiagent_env/bin/python -I agents/orchestration/experiments/run_diagnosis_cases.py --loop
-multiagent_env/bin/python -I agents/orchestration/experiments/run_diagnosis_cases.py --loop --hide-right   # post-mortem certo escondido
+# com o modelo: o sistema inteiro nos 12 casos reescritos (avaliação da E7; banco no ar, só com autorização)
+multiagent_env/bin/python -I agents/evaluation/run_e7_eval.py
+# os experimentos históricos (run_diagnosis_cases.py --loop [--hide-right]) estão na tag e7-pre-refactor:
+# ver agents/orchestration/experiments/README.md
 ```
 
 ## Resultados (24/11, configuração final)

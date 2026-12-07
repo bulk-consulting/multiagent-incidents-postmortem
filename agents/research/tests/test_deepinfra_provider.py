@@ -5,8 +5,9 @@ no database, no LLM.
 
 Covers: NIM unchanged (same request as the pre-integration client, byte for byte), DeepInfra on exactly <base>/chat/completions
 with its own key and model and the same inference parameters, no fallback, provider / model / endpoint host / estimated_cost
-in the call log and the trace events (null when absent), the key nowhere in the records, and the manifests: the historical
-settings for NIM, provider fields only for another provider.
+in the call log and the trace events (null when absent), the key nowhere in the records, the whole-pipeline guard for NIM.
+(The manifests of the historical runners, removed in step 2 of the E7 refactor, were checked here; they are reproduced at
+the tag e7-pre-refactor. The settings functions they used are checked in agents/shared/tests/test_llm_config.py.)
 
 Run from the repository root:
     multiagent_env/bin/python -m agents.shared.offline_guard agents.research.tests.test_deepinfra_provider
@@ -30,9 +31,6 @@ os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
 
 from langchain_nvidia_ai_endpoints import ChatNVIDIA  # noqa: E402
 
-from agents.orchestration.experiments import run_integrated_rag_eval as rie  # noqa: E402
-from agents.orchestration.experiments import run_research_scenarios as rrs  # noqa: E402
-from agents.orchestration.experiments import run_selection_replay_5 as rs5  # noqa: E402
 from agents.research import agent, tools  # noqa: E402
 from agents.shared import context_trace as ct  # noqa: E402
 from agents.shared import redaction  # noqa: E402
@@ -183,10 +181,6 @@ try:
                   (event["provider"], event["model"], event["endpoint_host"], event["estimated_cost"])
                   == ("deepinfra", DI_MODEL, HOST, 0.00123) and event["usage"] == info_di["usage"])
     checker.check("no key in the trace event", FAKE_DI not in json.dumps(event, default=str))
-    checker.check("run_research_scenarios saves the new fields of each call (null for an older log)",
-                  {"estimated_cost", "provider", "model", "endpoint_host"} <= set(rrs.CALL_FIELDS)
-                  and rrs.call_details({"llm_calls": [{"usage": None}]})[0]["estimated_cost"] is None
-                  and rrs.call_details({"llm_calls": [info_di]})[0]["provider"] == "deepinfra")
 
     print("\nNo fallback")
     scenario(LLM_PROVIDER="deepinfra", DEEPINFRA_BASE_URL=DI_ENV["DEEPINFRA_BASE_URL"])  # no key; a valid NIM key IS in the .env
@@ -219,88 +213,9 @@ try:
     checker.check("a failing DeepInfra call is not retried on NIM: every request went to the DeepInfra path",
                   all(r["path"] == "/v1/openai/chat/completions" for r in REQUESTS[before:]) and len(REQUESTS) - before == 1)
 
-    print("\nManifests")
-    HISTORICAL_RESEARCH = ["model", "temperature", "max_tokens", "timeout", "max_llm_calls", "max_find_similar", "prompt_mode",
-                           "n_refinement_candidates", "max_findings", "max_queries_per_call", "n_docs_per_query",
-                           "max_post_mortems_per_call"]
+    print("\nThe whole-pipeline guard")
     scenario()
-    nim_settings, nim_replay = rie.settings(), rs5.settings()
-    checker.check("NIM: the settings of the integrated evaluation have exactly the historical Research keys (the hashes of the "
-                  "historical runs still match)", list(nim_settings["research"]) == HISTORICAL_RESEARCH, str(list(nim_settings["research"])))
-    checker.check("NIM: the selection replay settings have no provider fields",
-                  not ({"provider", "endpoint_host"} & set(nim_replay)) and list(nim_replay)[0] == "model")
-    scenario(**DI_ENV)
-    di_settings, di_replay = rie.settings(), rs5.settings()
-    expect = {"provider": "deepinfra", "model": DI_MODEL, "endpoint_host": HOST}
-    checker.check("DeepInfra: provider, model and endpoint host are in the Research settings, and the model is DeepInfra's",
-                  all(di_settings["research"].get(k) == v for k, v in expect.items()), str(di_settings["research"]))
-    checker.check("DeepInfra: the same in the selection replay settings", all(di_replay.get(k) == v for k, v in expect.items()))
-    checker.check("a DeepInfra run cannot match a NIM manifest (different settings hash)",
-                  rie.sha(json.dumps(di_settings, sort_keys=True, default=str)) != rie.sha(json.dumps(nim_settings, sort_keys=True, default=str)))
-    checker.check("no key in any manifest", FAKE_DI not in json.dumps([di_settings, di_replay], default=str)
-                  and FAKE_NIM not in json.dumps([nim_settings, nim_replay], default=str))
-
-    print("\nManifests: hostile configuration values are hidden, in every settings function")
-    for label, model in (("free text", f"free text {FAKE_DI}"), ("a URL with credentials", "https://user:SECRETPW@evil.example/model"),
-                         ("the exported key itself", FAKE_DI)):
-        scenario(**{**DI_ENV, "DEEPINFRA_MODEL": model})
-        h_settings, h_replay = rie.settings(), rs5.settings()
-        shown = json.dumps([h_settings, h_replay], default=str)
-        records = [h_settings["research"]["model"], h_replay["model"], h_settings["providers"]["research"]["model"]]
-        checker.check(f"DEEPINFRA_MODEL = {label}: hash and size in the integrated evaluation and in the selection replay settings, "
-                      "and the key and the text are nowhere",
-                      all(isinstance(r, dict) and set(r) == {"sha256", "chars"} for r in records)
-                      and FAKE_DI not in shown and "SECRETPW" not in shown and "evil.example" not in shown and "free text" not in shown)
-    scenario(**{**DI_ENV, "DEEPINFRA_BASE_URL": "https://user:SECRETPW@evil.example/v1/openai"})
-    try:
-        rie.settings()
-        outcome = "no error"
-    except ValueError as error:
-        outcome = str(error)
-    checker.check("a DeepInfra address with credentials stops the settings, and the error repeats neither the address nor the password",
-                  "DEEPINFRA_BASE_URL" in outcome and "SECRETPW" not in outcome and "evil.example" not in outcome, outcome)
-    scenario()
-    from agents.triage import llm as http_client
-    HISTORICAL_DIAGNOSIS = ["model", "temperature", "max_tokens", "options", "max_turns", "llm_attempts", "max_passage_chars", "max_total_chars"]
-    pure = rie.settings()
-    checker.check("pure NIM: no provider block and the Diagnosis settings have exactly the historical keys",
-                  "providers" not in pure and list(pure["diagnosis"]) == HISTORICAL_DIAGNOSIS, str(list(pure["diagnosis"])))
-    scenario(**DI_ENV)
-    mixed = rie.settings()
-    split = mixed["providers"]
-    checker.check("Research DeepInfra + Diagnosis NIM: the settings say so, with both providers, models and hosts and mixed = True",
-                  split["mixed"] is True and split["research"] == {"provider": "deepinfra", "model": DI_MODEL, "endpoint_host": HOST}
-                  and split["diagnosis"] == {"provider": "nim", "model": http_client.MODEL,
-                                             "endpoint_host": http_client.BASE_URL.split("//")[1].split("/")[0]}, str(split))
-    checker.check("...and the Diagnosis block carries its own provider and host (not only the absence of one)",
-                  mixed["diagnosis"]["provider"] == "nim" and mixed["diagnosis"]["endpoint_host"] == split["diagnosis"]["endpoint_host"]
-                  and mixed["diagnosis"]["model"] == http_client.MODEL)
-
-    print("\nMixed providers: no real run and no resume; dry runs and reading still work")
-    res, tr = TMP / "guard_results", TMP / "guard_traces"
-    res.mkdir()
-    for label, call_run in (("the integrated evaluation", lambda: rie.run(rie.plan_jobs(), "integrated_rag_eval_guard", res, tr)),
-                            ("the skills evaluation", lambda: rie.run(rie.plan_skills_jobs(), "integrated_rag_eval_skills_guard", res, tr))):
-        try:
-            call_run()
-            outcome = "no error"
-        except RuntimeError as error:
-            outcome = str(error)
-        checker.check(f"{label}: a real run (and so a resume) is refused with a clear message, before any file is written",
-                      "mixed run" in outcome and "Diagnosis" in outcome and "dry run" in outcome and FAKE_DI not in outcome
-                      and list(res.iterdir()) == [] and not tr.exists(), outcome)
-    rag_dry = rie.dry_run(results_dir=res)
-    skills_dry = rie.dry_run_skills(results_dir=res)
-    checker.check("the dry runs still work and show the mixed providers and that a real run is blocked",
-                  rag_dry["providers"]["mixed"] is True and skills_dry["providers"]["mixed"] is True
-                  and "blocked" in rag_dry["real_run"] and "blocked" in skills_dry["real_run"])
-    checker.check("the dry-run manifests carry the provider block",
-                  all(json.loads(f.read_text())["settings"]["providers"]["mixed"] for f in res.glob("*dryrun_manifest*.json")) and len(list(res.glob("*dryrun*"))) == 2)
-    checker.check("reading results works: the control status and the manifest reader do not raise",
-                  rie.control_status(res)["available"] is False and rie.read_manifest("integrated_rag_eval_nothing", res) == {})
-    scenario()
-    checker.check("pure NIM: the guard does nothing and the dry runs have no provider fields",
-                  llm_config_guard() is None and "providers" not in rie.dry_run(results_dir=res) and "providers" not in rie.dry_run_skills(results_dir=res))
+    checker.check("pure NIM: the guard does nothing", llm_config_guard() is None)
 
     print("\nA provider error that echoes the key: printed redacted, raised unchanged")
     scenario(**DI_ENV)

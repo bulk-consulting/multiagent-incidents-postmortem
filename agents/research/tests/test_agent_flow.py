@@ -4,8 +4,8 @@
 What it checks: the first round (the LLM searches, the description's search is added in code, then it deepens),
 the reminder after 2 searches without deepening, the safety net when nothing is deepened, the limit of LLM calls,
 the refinement (a new round asked by the Diagnosis agent), the tool's validation of IDs, the fixes of the
-arguments' format, the second try after a malformed or empty answer, the metrics logged for each LLM call (and
-saved by run_research_scenarios.py), and that the token counts are not sent back to the provider.
+arguments' format, the second try after a malformed or empty answer, the metrics logged for each LLM call, and
+that the token counts are not sent back to the provider.
 
 Run from the repository root:
     python -m agents.research.tests.test_agent_flow
@@ -222,29 +222,6 @@ checker.check("messages size = the text of every non-system message sent",
 checker.check("the time of the model call is logged apart from the total",
               first_call["model_seconds"] is not None and first_call["seconds"] >= first_call["model_seconds"])
 checker.check("the log stays out of the messages", all("llm_calls" not in m.additional_kwargs for m in state["messages"]))
-
-print("\nMetrics saved by run_research_scenarios.py")
-from agents.orchestration.experiments import run_research_scenarios as scenarios  # noqa: E402
-
-details = scenarios.call_details(state)
-checker.check("one detail per call, in order", [d["call"] for d in details] == [1, 2])
-checker.check("each detail has usage, times, sizes, tool calls, invalid and fixed fields",
-              set(scenarios.CALL_FIELDS) <= set(details[0])
-              and details[0]["tool_calls"][0]["name"] == "find_similar_incidents" and details[0]["invalid"] == []
-              and details[0]["fields_filled"] == 0)
-checker.check("the details can be saved as JSON", json.loads(json.dumps(details)) == details)
-total = scenarios.usage_total(state)
-checker.check("a run with a call without usage: totals unknown (None), and it says how many calls",
-              total["input_tokens"] is None and total["calls_without_usage"] == 1)
-state_both, _ = run([answer_with_usage(find("a"), USAGE, "tool_calls"),
-                     answer_with_usage(deepen("DAN-012"), USAGE, "tool_calls")])
-total = scenarios.usage_total(state_both)
-checker.check("every call with usage: the totals are the sums",
-              total == {"input_tokens": 2400, "output_tokens": 170, "total_tokens": 2570, "calls_without_usage": 0})
-old_log = {"llm_calls": [{"seconds": 3.0, "tool_calls": [], "invalid": [], "text": "", "usage": {}, "fields_filled": 0}]}
-checker.check("a log without the new fields (older agent): those fields are None",
-              scenarios.call_details(old_log)[0]["finish_reason"] is None
-              and scenarios.usage_total(old_log)["total_tokens"] is None)
 
 print("\nThe token counts are not sent back to the provider")
 from langchain_nvidia_ai_endpoints import ChatNVIDIA  # noqa: E402

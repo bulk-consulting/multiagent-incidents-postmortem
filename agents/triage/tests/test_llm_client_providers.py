@@ -6,8 +6,8 @@ and model and the reasoning switch translated (chat_template_kwargs.enable_think
 fallback; Reply(dict) (the metadata is an attribute, never a key: JSON, equality, copies, the history); the capture of tokens,
 reasoning tokens, cost, finish reason, times, provider/model/host (null when the provider did not send them); the Diagnosis
 agent's per-call, per-round and per-execution totals and its trace; compatibility with fake clients that return a plain dict;
-keys never in an error or a record; the manifests (historical settings kept for NIM, provider fields otherwise, the mixed
-provider guard only when the two clients differ).
+keys never in an error or a record; the mixed-provider guard only when the two clients differ. (The manifests of the
+historical runners, removed in step 2 of the E7 refactor, were checked here; they are reproduced at the tag e7-pre-refactor.)
 
 Run from the repository root:
     multiagent_env/bin/python -m agents.shared.offline_guard agents.triage.tests.test_llm_client_providers
@@ -32,13 +32,11 @@ import httpx  # noqa: E402
 from agents.triage import agent as triage_agent  # noqa: E402
 from agents.triage import llm  # noqa: E402
 
-# Importing the experiment runners below (run_triage_scenarios) wraps triage_agent.call_llm_model with the rate limiter, on
-# purpose and for the experiments only; the identity of the production binding is therefore read BEFORE those imports.
+# The identity of the production binding, read before anything else is imported (the historical runners, removed in step 2 of
+# the E7 refactor, wrapped triage_agent.call_llm_model on import; nothing in this branch does).
 TRIAGE_CLIENT_AT_IMPORT = triage_agent.call_llm_model
 
 from agents.diagnosis import agent as diagnosis  # noqa: E402
-from agents.orchestration.experiments import run_causal_diagnosis_4b2 as c4  # noqa: E402
-from agents.orchestration.experiments import run_integrated_rag_eval as rie  # noqa: E402
 from agents.reporting import llm as reporting_llm  # noqa: E402
 from agents.shared import context_trace as ct  # noqa: E402
 from agents.shared import redaction  # noqa: E402
@@ -448,45 +446,21 @@ try:
     checker.check("a hostile model value is recorded as hash and size, never as the text or the key",
                   isinstance(pub["model"], dict) and set(pub["model"]) == {"sha256", "chars"} and FAKE_DI not in json.dumps(pub))
 
-    print("\nManifests")
-    stored_4b2 = json.loads((rie.RESULTS / "causal_diagnosis_4b2_2026-12-02.manifest.json").read_text())
-    stored_rie = rie.read_manifest("integrated_rag_eval_2026-12-02")
+    print("\nThe mixed-provider guard")
     use_nim()
     environment()
-    nim_settings = rie.settings()
-    checker.check("pure NIM: no provider block, and the Diagnosis settings keep exactly the historical keys",
-                  rie.provider_split() is None and "providers" not in nim_settings
-                  and list(nim_settings["diagnosis"]) == list(stored_rie["settings"]["diagnosis"]))
-    checker.check("pure NIM: the 4B.2 settings are exactly those of its historical manifest (so its hashes are unchanged)",
-                  c4.settings() == stored_4b2["settings"], f"{c4.settings()} {stored_4b2['settings']}")
-    checker.check("the historical manifest is read as before and its settings hash still matches its settings",
-                  stored_rie["settings_sha256"] == rie.sha(json.dumps(stored_rie["settings"], sort_keys=True, default=str))
-                  and "providers" not in stored_rie["settings"] and rie.providers_note({"settings": nim_settings}) == {})
+    checker.check("pure NIM: the guard does nothing", lc.ensure_whole_pipeline_supported() is None)
     environment(**DI_ENVIRON)
     use_deepinfra()
-    split_settings = rie.settings()
-    split = split_settings["providers"]
-    checker.check("both clients on DeepInfra: each agent is identified, and it is not mixed",
-                  split["mixed"] is False and split["research"] == {"provider": "deepinfra", "model": DI_MODEL, "endpoint_host": HOST}
-                  and split["diagnosis"] == {"provider": "deepinfra", "model": DI_MODEL, "endpoint_host": HOST}
-                  and split_settings["diagnosis"]["provider"] == "deepinfra" and split_settings["research"]["provider"] == "deepinfra")
-    checker.check("the settings hash differs from the NIM one, and the 4B.2 settings carry the provider",
-                  rie.sha(json.dumps(split_settings, sort_keys=True, default=str)) != rie.sha(json.dumps(nim_settings, sort_keys=True, default=str))
-                  and c4.settings()["provider"] == "deepinfra" and c4.settings()["endpoint_host"] == HOST)
-    checker.check("same provider on both sides: the guard lets the run go, and a dry run says nothing about blocking",
-                  lc.ensure_whole_pipeline_supported() is None and "real_run" not in rie.providers_note({"settings": split_settings})
-                  and rie.providers_note({"settings": split_settings})["providers"]["mixed"] is False)
+    checker.check("both clients on DeepInfra: the guard lets the run go", lc.ensure_whole_pipeline_supported() is None)
     use_nim()
     ok, message = raises(RuntimeError, lc.ensure_whole_pipeline_supported)
-    mixed_settings = rie.settings()
     checker.check("Research on DeepInfra and the Diagnosis client on NIM: mixed, blocked, and the message repeats no value",
-                  ok and "mixed run" in message and FAKE_DI not in message and "https://" not in message and mixed_settings["providers"]["mixed"] is True
-                  and rie.providers_note({"settings": mixed_settings})["real_run"].startswith("blocked"), message)
+                  ok and "mixed run" in message and FAKE_DI not in message and "https://" not in message, message)
     environment()
     use_deepinfra()
     ok, message = raises(RuntimeError, lc.ensure_whole_pipeline_supported)
-    checker.check("Research on NIM and the Diagnosis client on DeepInfra: mixed too", ok and "mixed run" in message
-                  and rie.settings()["providers"]["mixed"] is True)
+    checker.check("Research on NIM and the Diagnosis client on DeepInfra: mixed too", ok and "mixed run" in message)
     use_nim()
     checker.check("pure NIM again: the guard does nothing", lc.ensure_whole_pipeline_supported() is None)
 

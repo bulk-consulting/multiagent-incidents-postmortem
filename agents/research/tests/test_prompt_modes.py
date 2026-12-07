@@ -229,20 +229,4 @@ checker.check("12 runs in 4 threads: each one sent the prompts of its own mode",
               all(systems == expected[mode] and logged(state, "prompt_mode") == [mode] * 2
                   for (token, mode), (state, systems) in results))
 
-print("\nrun_research_scenarios.py")
-from agents.orchestration.experiments import run_research_scenarios as scenarios  # noqa: E402
-
-job = {"case": "DAN-012", "round": 1, "symptoms": ["reads fail"], "trigger": None, "input": "concat",
-       "text": "[scen-cond] Storage incident: reads fail."}
-FAKE.script("scen-cond", [find("a"), deepen("DAN-012")])
-row = scenarios.run_one(job, "conditional")
-checker.check("run_one passes the mode, and the row says it", row["prompt_mode"] == "conditional" and row["deepened"])
-checker.check("each call detail has the mode, the skills and the hash",
-              [d["skills"] for d in row["llm_call_details"]] == [[SEARCH], [SEARCH, SELECTION]]
-              and all(d["prompt_mode"] == "conditional" and len(d["system_prompt_sha256"]) == 64 for d in row["llm_call_details"]))
-FAKE.script("scen-cond", [find("a"), deepen("DAN-012")])
-row = scenarios.run_one(job)
-checker.check("run_one without a mode: legacy, as in the baseline",
-              row["prompt_mode"] == "legacy" and all(d["skills"] == [] for d in row["llm_call_details"]))
-
 checker.finish()

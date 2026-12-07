@@ -198,20 +198,10 @@ checker.check("same non-system messages (the reminder included)",
               == [[m.content.replace("cmp-d", "x") for m in h[1:]] for h in FAKE.sent["cmp-d"]])
 checker.check("different system prompts", all(c != d for c, d in zip(c_systems, d_systems)))
 
-print("\nDefault behavior and the scripts")
+print("\nDefault behavior")
 state, systems = run("d-default", [find("a"), deepen("DAN-012")], mode=None)
 checker.check("without prompt_mode: modular_all (production), the same text as legacy, with the three skills",
               systems == [prompts.SYSTEM_PROMPT] * 2 and logged(state, "skills") == [list(prompts.SKILL_ORDER)] * 2)
-from agents.orchestration.experiments import run_research_scenarios as scenarios  # noqa: E402
-
-job = {"case": "DAN-012", "round": 1, "symptoms": ["reads fail"], "trigger": None, "input": "concat",
-       "text": "[scen-d] Storage incident: reads fail."}
-FAKE.script("scen-d", [find("a"), deepen("DAN-012")])
-row = scenarios.run_one(job, "conditional_procedural")
-checker.check("run_research_scenarios.run_one accepts D and records it",
-              row["prompt_mode"] == "conditional_procedural"
-              and [d["skills"] for d in row["llm_call_details"]] == [[SEARCH], [SEARCH, SELECTION]])
-
 print("\nRuns with the 4 modes in parallel do not mix")
 modes = ["legacy", "modular_all", "conditional", "conditional_procedural"] * 3
 plan = [(f"par-{k}-{mode}", mode) for k, mode in enumerate(modes)]

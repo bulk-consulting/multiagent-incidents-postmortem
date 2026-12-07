@@ -152,11 +152,13 @@ A partir da raiz do repositório:
 ```bash
 # sem o modelo e sem o banco (~1 s): 1ª rodada, lembrete, aprofundamento por código, limite de chamadas,
 # refinamento, validação dos IDs, conserto das chamadas, nova tentativa, métricas de cada chamada e o que é
-# enviado ao provedor (53 verificações)
+# enviado ao provedor (47 verificações)
 multiagent_env/bin/python -m agents.research.tests.test_agent_flow
 
-# com o modelo, nos 12 casos reescritos, a partir das conversas da Triagem (banco no ar, ~8 min)
-multiagent_env/bin/python -I agents/orchestration/experiments/run_research_scenarios.py --inputs concat
+# com o modelo: o sistema inteiro nos 12 casos reescritos (avaliação da E7; banco no ar, só com autorização)
+multiagent_env/bin/python -I agents/evaluation/run_e7_eval.py
+# o experimento histórico (run_research_scenarios.py) está na tag e7-pre-refactor:
+# ver agents/orchestration/experiments/README.md
 
 # demonstração passo a passo
 multiagent_env/bin/python -I agents/research/demo.py [--example mars] [--pause 3]
