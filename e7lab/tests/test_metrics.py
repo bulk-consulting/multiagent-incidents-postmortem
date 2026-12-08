@@ -94,9 +94,27 @@ def inconclusive(hypotheses=(), system=None):
     return episode, row
 
 
+RUN = "run-00000000000000a1"
+
+
+def package(case_id, episode, row, start="conversation", run_id=RUN, ordinal=0):
+    """What the lab's runner writes for ONE execution: the results (rows + identities + run) and the observations (the episode tagged
+    with the same identity). A fixture row/episode gets the case, the start mode and the thread of this execution."""
+    tag = {"run_id": run_id, "ordinal": ordinal, "case_id": case_id, "start": start}
+    row = None if row is None else {**row, "case": case_id, "start": start}
+    episode = None if episode is None else {**copy.deepcopy(episode), "thread_id": f"{case_id}-1765", "run_identity": tag}
+    identity = {**tag, "episode_id": episode["id"] if episode else None, "thread_id": episode["thread_id"] if episode else None,
+                "episodes_started": 1 if episode else 0}
+    results = {"start": start, "cases": [case_id], "rows": [] if row is None else [row], "run": {"run_id": run_id, "start": start},
+               "identities": [identity] if row is not None else []}
+    observations = {"run_id": run_id, "episodes": [] if episode is None else [episode]}
+    return results, observations
+
+
 def result(case_id, episode, row, start="conversation"):
     spec = RESERVED.get(case_id) or DEV.get(case_id)
-    return mt.case_result(spec, start, row, episode, refs)
+    results, observations = package(case_id, episode, row, start)
+    return mt.evaluate_case(spec, start, results, observations, refs)
 
 
 def st(r, name):
@@ -601,7 +619,7 @@ def syn(case_id, outcomes, routes, ask=False):
 specs = {"SYN-010": syn("SYN-010", ["diagnosis"], [["triage ask_analyst", FINAL]], ask=True),
          "SYN-022": syn("SYN-022", ["diagnosis"], [[FINAL]]), "SYN-016": syn("SYN-016", ["diagnosis"], [[FINAL]]),
          "SYN-009": syn("SYN-009", ["diagnosis"], [[FINAL]])}
-real = {cid: mt.case_result(spec, "conversation", rows.get(cid), mt.find_episode(observations, cid), refs) for cid, spec in specs.items()}
+real = {cid: mt.evaluate_case(spec, "conversation", results_file, observations or None, refs) for cid, spec in specs.items()}
 checker.check("the E1 run produced the observations and the runner's results (exit 0, 4 episodes, 4 rows)",
               run["returncode"] == 0 and len(observations.get("episodes", [])) == 4 and len(rows) == 4 and run["intact"], f"rc={run['returncode']}")
 s10 = real["SYN-010"]
@@ -628,9 +646,203 @@ checker.check("aggregated over the four: technical success 1/4, e2e completion a
 rejected = e7_launch.launch(TARGET, ("--out-root", str(out), "--obs-out", "rejected.json", "script",
                                      str(LAB / "tests" / "scripts" / "rejected_run.py"), "results_rej.json", "rows_rej.json"), run_tmp)
 rej_obs = json.loads((out / "rejected.json").read_text()) if (out / "rejected.json").exists() else {}
-rej_rows = {r["case"]: r for r in json.loads((out / "results_rej.json").read_text())["rows"]} if (out / "results_rej.json").exists() else {}
-rej = [mt.case_result(spec, "conversation", rej_rows.get(cid), mt.find_episode(rej_obs, cid), refs) for cid, spec in specs.items()]
+rej_results = json.loads((out / "results_rej.json").read_text()) if (out / "results_rej.json").exists() else {"rows": []}
+rej = [mt.evaluate_case(spec, "conversation", rej_results, rej_obs or None, refs) for cid, spec in specs.items()]
 checker.check("a run REJECTED by the isolation controls (exit 4): no case is judgeable for any rubric, even the successful SYN-010",
               rejected["returncode"] == 4 and len(rej) == 4 and not any(mt.judgeable(r, j) for r in rej for j in mt.RUBRICS)
               and mt.aggregate(rej)["semantic_eligibility"]["J2"]["not_evaluable"] == 4, f"rc={rejected['returncode']}")
+
+print("\n15. Regression tests: B2 of the E1+E2 audit: results and capture must be the SAME execution (same run, case, start mode)")
+JUDGES = mt.RUBRICS
+
+
+def judged(r):
+    return [mt.judgeable(r, j) for j in JUDGES]
+
+
+def refused(r, fragment=""):
+    return (r["association"]["status"] == "refused" and not any(judged(r)) and fragment in " ".join(r["association"]["problems"])
+            and all(r["semantic_eligibility"][j]["reason_code"] == "association_refused" for j in JUDGES)
+            and all(m["status"] in ("not_evaluable", "not_applicable") for k, m in r["metrics"].items() if k != "failure_categories")
+            and r["metrics"]["failure_categories"]["value"][-1] == "association_refused"
+            and all(m["status"] != "not_applicable" or "association" not in m.get("reason", "") for m in r["metrics"].values()))
+
+
+SPEC1 = RESERVED["RSV-01"]
+ep1, row1 = direct()
+results, obs = package("RSV-01", ep1, row1)
+good = mt.evaluate_case(SPEC1, "conversation", results, obs, refs)
+checker.check("positive control: results and capture of the same execution (run, case, conversation mode) stay associated and eligible J1 to J4",
+              good["association"]["status"] == "verified" and good["association"]["run_id"] == RUN and judged(good) == [True] * 4
+              and st(good, "outcome_correct") == "pass", str(good["association"]))
+r = mt.evaluate_case(SPEC1, "complete", results, obs, refs)
+checker.check("[B2 counterexample] the SAME case asked as 'complete' with results and capture of a 'conversation' run: refused, no metric, no rubric",
+              refused(r, "start mode"), str(r["association"]))
+results_c, obs_c = package("RSV-01", ep1, row1, start="complete")
+checker.check("... and the mirror: 'complete' evidence asked as 'conversation'", refused(mt.evaluate_case(SPEC1, "conversation", results_c, obs_c, refs), "start mode"))
+other_results, other_obs = package("RSV-01", ep1, row1, run_id="run-00000000000000b2")
+checker.check("same case and mode, two distinct executions: the results of one run with the capture of the other is refused (both ways)",
+              refused(mt.evaluate_case(SPEC1, "conversation", results, other_obs, refs), "another run")
+              and refused(mt.evaluate_case(SPEC1, "conversation", other_results, obs, refs), "another run"))
+twin = copy.deepcopy(results)
+twin["rows"].append(dict(twin["rows"][0]))
+twin["identities"].append({**twin["identities"][0], "ordinal": 1})
+checker.check("two executions of the same case and mode in one run's results: ambiguous, refused (no pick of the first or the last)",
+              refused(mt.evaluate_case(SPEC1, "conversation", twin, obs, refs), "ambiguous"))
+two_claims = copy.deepcopy(obs)
+two_claims["episodes"].append(copy.deepcopy(two_claims["episodes"][0]) | {"id": "E2", "thread_id": "RSV-01-1766"})
+checker.check("two captured episodes claiming the same execution: refused", refused(mt.evaluate_case(SPEC1, "conversation", results, two_claims, refs), "several captured"))
+r = mt.evaluate_case(RESERVED["RSV-02"], "conversation", results, obs, refs)
+checker.check("a different case: the evidence of RSV-01 is never handed to RSV-02 (no row of its own: nothing evaluable, no rubric)",
+              r["association"]["status"] == "verified" and r["metrics"]["technical_success"]["status"] == "not_evaluable"
+              and not any(judged(r)) and all(r["semantic_eligibility"][j]["reason_code"] == "capture_not_eligible" for j in JUDGES))
+swapped = copy.deepcopy(obs)
+swapped["episodes"][0]["run_identity"]["case_id"] = "RSV-02"
+checker.check("an episode tagged for another case is refused", refused(mt.evaluate_case(SPEC1, "conversation", results, swapped, refs), "tagged"))
+foreign = copy.deepcopy(obs)
+foreign["episodes"][0]["thread_id"] = "RSV-02-1765"
+checker.check("an episode whose thread is another case's (same run and position): refused", refused(mt.evaluate_case(SPEC1, "conversation", results, foreign, refs), "thread"))
+wrong_row = copy.deepcopy(results)
+wrong_row["rows"][0]["case"] = "RSV-02"
+checker.check("a row of another case under the identity of this one: refused", refused(mt.evaluate_case(SPEC1, "conversation", wrong_row, obs, refs)))
+no_ident = {k: v for k, v in results.items() if k not in ("identities", "run")}
+checker.check("absent identity in the results (an old artifact, or one not written by the lab's runner): refused",
+              refused(mt.evaluate_case(SPEC1, "conversation", no_ident, obs, refs), "no run identity"))
+checker.check("a row with no identity entry: refused", refused(mt.evaluate_case(SPEC1, "conversation", {**results, "identities": []}, obs, refs), "no identity"))
+checker.check("an identity with no runner row: refused", refused(mt.evaluate_case(SPEC1, "conversation", {**results, "rows": []}, obs, refs), "no runner row"))
+untagged = copy.deepcopy(obs)
+del untagged["episodes"][0]["run_identity"]
+checker.check("an episode with no identity (found only by its thread prefix, as before): refused",
+              refused(mt.evaluate_case(SPEC1, "conversation", results, untagged, refs), "does not hold"))
+checker.check("observations with no run id: refused", refused(mt.evaluate_case(SPEC1, "conversation", results, {"episodes": obs["episodes"]}, refs), "another run"))
+renamed = copy.deepcopy(results)
+renamed["identities"][0]["thread_id"] = "RSV-01-9999"
+checker.check("the thread named in the results differs from the captured one: refused", refused(mt.evaluate_case(SPEC1, "conversation", renamed, obs, refs), "differ"))
+moved = copy.deepcopy(results)
+moved["identities"][0]["ordinal"] = 3
+checker.check("an identity pointing at a position that is not this row: refused", refused(mt.evaluate_case(SPEC1, "conversation", moved, obs, refs), "does not point"))
+several = copy.deepcopy(results)
+several["identities"][0]["episodes_started"] = 2
+checker.check("several episodes opened while the case ran: none can be told to be its own, refused", refused(mt.evaluate_case(SPEC1, "conversation", several, obs, refs), "episodes were opened"))
+results_n, _ = package("RSV-01", None, row1)
+checker.check("no capture at all (observations None) is not a refusal: the row stays, every rubric not_evaluable by the capture",
+              mt.evaluate_case(SPEC1, "conversation", results_n, None, refs)["association"]["status"] == "verified"
+              and not any(judged(mt.evaluate_case(SPEC1, "conversation", results_n, None, refs))))
+checker.check("capture holds an episode the results do not name: refused", refused(mt.evaluate_case(SPEC1, "conversation", results_n, obs, refs), "name no episode"))
+forged = dict(good)
+forged.pop("association")
+checker.check("a result without a verified association is never judgeable, even if its eligibility says so", not any(judged(forged)))
+agg_refused = mt.aggregate([good, mt.evaluate_case(SPEC1, "complete", results, obs, refs)])
+checker.check("the aggregation keeps the refused execution as not_evaluable (conservative rate counts it) and shows its category",
+              agg_refused["metrics"]["outcome_correct"]["rate_conservative"] == {"num": 1, "den": 2, "value": 0.5}
+              and agg_refused["metrics"]["failure_categories"]["category_counts"]["association_refused"] == 1
+              and agg_refused["semantic_eligibility"]["J2"]["not_evaluable"] == 1 and agg_refused["semantic_reason_codes"]["J2"]["association_refused"] == 1)
+ids = results_file.get("identities", [])
+checker.check("real runner artifacts: the identity of every case carries the launch's run id; results and observations name the same run, "
+              "position, case, start mode, episode and thread",
+              run["run_id"] == results_file["run"]["run_id"] == observations["run_id"] and [i["ordinal"] for i in ids] == [0, 1, 2, 3]
+              and all(i["run_id"] == run["run_id"] and i["start"] == "conversation" and i["episodes_started"] == 1 for i in ids)
+              and all(any(e["id"] == i["episode_id"] and e["thread_id"] == i["thread_id"]
+                          and e["run_identity"] == {k: i[k] for k in ("run_id", "ordinal", "case_id", "start")} for e in observations["episodes"])
+                      for i in ids), str(ids))
+checker.check("real artifacts: asking for 'complete' (the run was 'conversation') is refused for every case",
+              all(refused(mt.evaluate_case(spec, "complete", results_file, observations, refs), "start mode") for spec in specs.values()))
+checker.check("real artifacts: the capture of the REJECTED run with the results of the first run is refused for every case",
+              all(refused(mt.evaluate_case(spec, "conversation", results_file, rej_obs, refs), "another run") for spec in specs.values()))
+
+checker.check("[B2 residual, Codex 1] the results declare a captured episode but the observations file is ABSENT: refused (no evaluable metric, "
+              "not even outcome_correct), no rubric", refused(mt.evaluate_case(SPEC1, "conversation", results, None, refs), "observations are absent"))
+tagged_copy = copy.deepcopy(obs["episodes"][0])
+untagged_copy = copy.deepcopy(tagged_copy)
+del untagged_copy["run_identity"]
+for order, episodes in (("tagged copy first", [tagged_copy, untagged_copy]), ("untagged copy first", [untagged_copy, tagged_copy])):
+    checker.check(f"[B2 residual, Codex 2] the same episode id and thread twice, the run identity on only one copy ({order}): refused, J1 to J4 blocked",
+                  refused(mt.evaluate_case(SPEC1, "conversation", results, {**obs, "episodes": episodes}, refs), "not unique"))
+only_thread = copy.deepcopy(untagged_copy)
+only_thread["id"] = "E9"
+checker.check("... a copy that repeats only the thread: refused too",
+              refused(mt.evaluate_case(SPEC1, "conversation", results, {**obs, "episodes": [tagged_copy, only_thread]}, refs), "not unique"))
+exc_row = {"case": "RSV-01", "start": "conversation", "error": "RuntimeError"}
+exc_results = {"start": "conversation", "rows": [exc_row], "run": {"run_id": RUN, "start": "conversation"},
+               "identities": [{"run_id": RUN, "ordinal": 0, "case_id": "RSV-01", "start": "conversation", "episode_id": None, "thread_id": None,
+                               "episodes_started": 0}]}
+exc = [mt.evaluate_case(SPEC1, "conversation", exc_results, o, refs) for o in ({"run_id": RUN, "episodes": []}, None)]
+checker.check("legitimate: an exception BEFORE any episode was opened (no episode declared) is not a lost capture: verified, with or without "
+              "observations; nothing evaluable, no rubric",
+              all(r["association"]["status"] == "verified" and st(r, "technical_success") == "fail" and not any(judged(r))
+                  and st(r, "outcome_correct") == "not_evaluable" for r in exc), str([r["association"] for r in exc]))
+
+print("\n16. Regression tests: B3 of the E1+E2 audit: one fallback is counted once, by who built it")
+
+
+def fallback_case(kind):
+    """kind: none | inside | outside | both (two distinct events: inside in the first invocation, outside after a resume)"""
+    episode, row = direct()
+    tail = {"none": [episode["executions"][3]],
+            "inside": [ex(3, "reporting", 0, output={"kind": "inconclusive", "message": "", "causes": []}, report_produced_by="code", fallback=True,
+                          problems=["invalid"], base_context={"text": "DIAGNOSIS ..."})],
+            "outside": [ex(3, "reporting", 0, outcome="raised", error={"type": "HTTPError", "message": "401"}),
+                        ex(4, "fallback_report", 0, output={"kind": "inconclusive", "message": "", "causes": []})]}
+    tail["both"] = tail["inside"]
+    episode["executions"] = episode["executions"][:3] + tail[kind]
+    if kind == "both":
+        episode["invocations"].append({"index": 1, "resumed": True, "outcome": "returned", "interrupted": False, "capture_complete": True})
+        episode["executions"] += [ex(4, "reporting", 1, outcome="raised", error={"type": "HTTPError", "message": "401"}),
+                                  ex(5, "fallback_report", 1, output={"kind": "inconclusive", "message": "", "causes": []})]
+    if kind != "none":  # the runner's flag is report_problems, set in BOTH cases
+        row["system"].update(fallback_report=True, errors=["reporting"], outcome="inconclusive", report_kind="inconclusive")
+    return episode, row
+
+
+def fb(kind):
+    episode, row = fallback_case(kind)
+    return result("RSV-01", episode, row), mt.technical_failures(row, episode), mt.report_producer(row, episode)
+
+
+def cats(r):
+    return [c for c in r["metrics"]["failure_categories"]["value"] if c.startswith("fallback")]
+
+
+rn, fn, pn = fb("none")
+checker.check("no fallback: no fallback category, no fallback failure, the Reporting agent's model report, J4 eligible",
+              cats(rn) == [] and not any("fallback" in f for f in fn) and pn[0] == "model" and mt.judgeable(rn, "J4"))
+ri, fi, pi = fb("inside")
+checker.check("internal fallback (the Reporting agent built it after invalid answers): ONLY fallback_inside_agent; J4 not evaluable",
+              cats(ri) == ["fallback_inside_agent"] and fi.count("fallback report inside the Reporting agent") == 1
+              and pi == ("fallback", "report built in code by the Reporting agent after invalid answers")
+              and sem(ri, "J4")["reason_code"] == "execution_failed" and not mt.judgeable(ri, "J4") and st(ri, "outcome_correct") == "not_evaluable")
+ro, fo, po = fb("outside")
+checker.check("[B3 counterexample] external fallback (the Reporting node built it after its agent raised; the runner's flag is also set): ONLY "
+              "fallback_outside_agent, not also inside; J4 not evaluable",
+              cats(ro) == ["fallback_outside_agent"] and not any("inside the Reporting agent" in f for f in fo)
+              and sum("fallback report built by the node" in f for f in fo) == 1
+              and po == ("fallback", "report built in code by the Reporting node after its agent raised")
+              and sem(ro, "J4")["reason_code"] == "execution_failed" and not mt.judgeable(ro, "J4") and st(ro, "outcome_correct") == "not_evaluable")
+rb, fbk, pb = fb("both")
+checker.check("two really distinct events (internal in one invocation, external in another) are both recorded, each once",
+              cats(rb) == ["fallback_inside_agent", "fallback_outside_agent"] and fbk.count("fallback report inside the Reporting agent") == 1
+              and pb[0] == "fallback" and "and by the node" in pb[1])
+episode, row = fallback_case("none")
+row["system"]["fallback_report"] = True
+ru = result("RSV-01", episode, row)
+checker.check("the runner flags a fallback but the capture shows no author: counted as unattributed, never guessed as internal or external",
+              cats(ru) == ["fallback_unattributed"] and any("does not say who built it" in f for f in mt.technical_failures(row, episode))
+              and mt.report_producer(row, episode)[0] == "fallback")
+rn2 = result("RSV-01", None, fallback_case("outside")[1])
+checker.check("no capture: the flag alone is an unattributed fallback (the old reading called it internal)",
+              cats(rn2) == ["fallback_unattributed"])
+agg_fb = mt.aggregate([ri, ro, rb, rn])["metrics"]["failure_categories"]["category_counts"]
+checker.check("aggregated: internal 2 (alone and in the pair), external 2 (alone and in the pair), none from the clean case",
+              agg_fb["fallback_inside_agent"] == 2 and agg_fb["fallback_outside_agent"] == 2 and "fallback_unattributed" not in agg_fb, str(agg_fb))
+episode, row = fallback_case("none")
+row["system"]["fallback_report"] = True
+rj = result("RSV-01", episode, row)
+checker.check("[B3 residual, Codex] the runner flags a fallback and the capture shows only the model's Reporting report: J4 stays NOT eligible "
+              "(execution_failed); the category, the producer and outcome_correct are as before",
+              cats(rj) == ["fallback_unattributed"] and sem(rj, "J4")["reason_code"] == "execution_failed" and not mt.judgeable(rj, "J4")
+              and st(rj, "outcome_correct") == "not_evaluable" and mt.report_producer(row, episode)[0] == "fallback"
+              and [mt.judgeable(rj, j) for j in ("J1", "J2", "J3")] == [True, True, True], str(sem(rj, "J4")))
+checker.check("... and an attributed internal or external fallback keeps its own categories and counts (unchanged)",
+              cats(ri) == ["fallback_inside_agent"] and cats(ro) == ["fallback_outside_agent"]
+              and cats(rb) == ["fallback_inside_agent", "fallback_outside_agent"] and not mt.judgeable(ri, "J4") and not mt.judgeable(ro, "J4"))
 checker.finish()

@@ -16,17 +16,56 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
+import secrets
 import subprocess
 import sys
 from pathlib import Path
 
 PROJECT_ROOTS = ("agents", "rag", "api")
-OUTPUT = {"root": None, "forbidden": [], "redact": None}  # set by e7_run: where results may be written, what is protected
+OUTPUT = {"root": None, "forbidden": [], "redact": None, "run_id": None}  # set by e7_run: where results may be written, what is protected, which run this is
+RUN_ID = re.compile(r"run-[0-9a-f]{16}")
+
+
+def new_run_id() -> str:
+    """The identity of one launch of e7_run.py: written into the runner's results AND into the observations of that same run."""
+    return "run-" + secrets.token_hex(8)
 
 
 def _under(path, base) -> bool:
     path, base = os.path.realpath(path), os.path.realpath(base)
     return path == base or path.startswith(base + os.sep)
+
+
+class TmpOverlap(ValueError):
+    """The temporary folder of a run overlaps the evaluated worktree: the run must not start."""
+
+
+def tmp_overlap(target_root, tmp_dir) -> str | None:
+    """Why the temporary folder may not be used with this worktree, or None. The two are compared by their resolved paths (symlinks
+    followed), by ancestry in both directions (equal, tmp inside the worktree, the worktree inside tmp) and by identity of the
+    directories themselves (a bind mount or another alias of the same folder). Nothing is created or read."""
+    target, tmp = os.path.realpath(target_root), os.path.realpath(tmp_dir)
+    if target == tmp:
+        return "the temporary folder IS the evaluated worktree"
+    if tmp.startswith(target + os.sep):
+        return "the temporary folder is inside the evaluated worktree"
+    if target.startswith(tmp + os.sep):
+        return "the evaluated worktree is inside the temporary folder"
+
+    def same(a, b):
+        try:
+            return os.path.samefile(a, b)
+        except OSError:  # one of them does not exist (yet): nothing to alias
+            return False
+
+    for ancestor in (Path(target), *Path(target).parents):
+        if same(ancestor, tmp):
+            return "the temporary folder is the evaluated worktree or one of its parents (another path to the same folder)"
+    for ancestor in (Path(tmp), *Path(tmp).parents):
+        if same(ancestor, target):
+            return "the temporary folder is inside the evaluated worktree (another path to the same folder)"
+    return None
 
 
 def verify_origins(target_root, judge_root, lab_dir) -> list[str]:

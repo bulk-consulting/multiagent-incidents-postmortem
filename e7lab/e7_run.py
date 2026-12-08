@@ -40,6 +40,7 @@ import json
 import os
 import runpy
 import sys
+import tempfile
 from pathlib import Path
 
 LAB = Path(__file__).resolve().parent
@@ -70,6 +71,24 @@ def use_pt_analyst(e7):
     return e7.KEYWORDS
 
 
+def _identity(recorder, known, run_id, ordinal, case_id, start) -> dict:
+    """Which execution a result row belongs to (lab only: the runner's rows are untouched). The episodes the recorder opened WHILE this
+    case ran are its own: with exactly one, it is tagged with the same identity written here, so the results and the capture name
+    each other (run, position in the run, case, start mode, episode, thread). Without observers, or with none/several opened, no
+    episode is claimed (episodes_started says how many)."""
+    identity = {"run_id": run_id, "ordinal": ordinal, "case_id": case_id, "start": start, "episode_id": None, "thread_id": None,
+                "episodes_started": None}
+    if recorder is None:
+        return identity
+    started = [key for key in recorder.episodes if key not in known]
+    identity["episodes_started"] = len(started)
+    if len(started) == 1:
+        episode = recorder.episodes[started[0]]
+        episode["run_identity"] = {"run_id": run_id, "ordinal": ordinal, "case_id": case_id, "start": start}
+        identity.update(episode_id=episode["id"], thread_id=episode["thread_id"])
+    return identity
+
+
 def run_cases(case_ids, start, out_name, cases_dir=None, reference=None, pt_analyst=False):
     """The E7 runner's own cases (agents/evaluation/run_e7_eval.py: load_reference, run_case, summarize, unchanged) over the graph
     the observers wrapped. Not run_all: run_all writes its whole result, unmasked, to a file after every case. Here nothing reaches
@@ -89,15 +108,21 @@ def run_cases(case_ids, start, out_name, cases_dir=None, reference=None, pt_anal
     cases = list(case_ids or e7.case_ids())
     references = e7.load_reference()
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=e7.ROOT, capture_output=True, text=True).stdout.strip()
-    rows = []
-    for case_id in cases:
+    import e7_isolation
+    import e7_observe
+    run_id, recorder = e7_isolation.OUTPUT.get("run_id"), e7_observe.ACTIVE
+    rows, identities = [], []
+    for ordinal, case_id in enumerate(cases):
+        known = set(recorder.episodes) if recorder else set()
         try:
             row = e7.run_case(graph, case_id, start, references.get(case_id))
         except Exception as error:  # noqa: BLE001 - as run_all: a case that breaks is a result too
             row = {"case": case_id, "start": start, "error": type(error).__name__}
         rows.append(row)
+        identities.append(_identity(recorder, known, run_id, ordinal, case_id, start))
         print(f"{case_id}: " + (row.get("error") or f"outcome={row.get('system', {}).get('outcome')}"), flush=True)
     result = {"commit": commit, "start": start, "cases": cases, "rows": rows, "summary": e7.summarize(rows),
+              "run": {"run_id": run_id, "start": start}, "identities": identities,
               "simulated_analyst": "runner KEYWORDS + Portuguese (lab)" if pt_analyst else "runner KEYWORDS (English)"}
     write_output(out_name, result)
     return result
@@ -106,6 +131,7 @@ def run_cases(case_ids, start, out_name, cases_dir=None, reference=None, pt_anal
 def _parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--target", required=True)
+    ap.add_argument("--run-id", help="identity of this run (e7_launch gives one): it goes into the results and the observations")
     ap.add_argument("--no-observe", action="store_true")
     ap.add_argument("--no-offline", action="store_true")
     ap.add_argument("--no-synthetic", action="store_true")
@@ -191,10 +217,18 @@ def main(argv=None) -> int:
     import e7_isolation
     import e7_observe
 
+    overlap = e7_isolation.tmp_overlap(target, tempfile.gettempdir())
+    if overlap:  # also when this file is started without the launcher: the worktree's `.env` must never pass for the harness's own
+        print(f"e7_run: {overlap}: refused, nothing was started", file=sys.stderr)
+        return 2
+    if args.run_id is not None and not e7_isolation.RUN_ID.fullmatch(args.run_id):
+        print("e7_run: --run-id must look like run-<16 hex digits>", file=sys.stderr)
+        return 2
+    run_id = args.run_id or e7_isolation.new_run_id()
     if (args.obs_out or args.mode == "cases") and not args.out_root:
         print("e7_run: --out-root is required to write any result", file=sys.stderr)
         return 2
-    e7_isolation.OUTPUT.update(root=args.out_root, forbidden=[str(target)])
+    e7_isolation.OUTPUT.update(root=args.out_root, forbidden=[str(target)], run_id=run_id)
 
     # 1. the origins BEFORE the project runs: a violation ends the run here, nothing of the payload has started
     before = e7_isolation.verify_before(target, JUDGE_ROOT, LAB)
@@ -226,13 +260,13 @@ def main(argv=None) -> int:
         breach.update(env_open_attempts=list(offline.ENV_OPEN_ATTEMPTS), write_attempts=list(offline.WRITE_ATTEMPTS),
                       db_attempts=list(offline.DB_ATTEMPTS),
                       env_redirected=list(offline.REDIRECTED))
-    summary = {"mode": args.mode, "payload_started": True, "payload_exit_code": code, "violations": violations,
+    summary = {"run_id": run_id, "mode": args.mode, "payload_started": True, "payload_exit_code": code, "violations": violations,
                "observed": recorder is not None, **breach}
     rejected = [f"origin violations: {len(violations)}"] if violations else []
     rejected += [f"{k}: {len(v)}" for k, v in breach.items() if v and k != "env_redirected"]
     summary["rejected_by_isolation"] = rejected
     if recorder:  # eligibility is decided here: after the projection, the last mask AND the isolation checks of the whole run
-        data = recorder.to_json({"target": str(target)}, rejected=rejected)
+        data = recorder.to_json({"target": str(target), "run_id": run_id}, rejected=rejected)
         summary.update(episodes=len(data["episodes"]), executions=sum(len(e["executions"]) for e in data["episodes"]),
                        capture_errors=len(recorder.capture_errors), capture=data["capture"])
         if args.obs_out and code != EXIT_WRITE:

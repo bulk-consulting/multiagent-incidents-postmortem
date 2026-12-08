@@ -177,4 +177,83 @@ masked = iso.safe_write_json(out, "masked.json", {"k": "secret-value"}, forbidde
 checker.check("the mask is applied before anything is persisted", "secret-value" not in Path(masked).read_text()
               and "[masked]" in Path(masked).read_text())
 checker.check("the evaluated tree received nothing", sorted(p.name for p in target.iterdir()) == sorted(["agents", "rag", "api", "f.txt", ".git"]))
+
+print("\n6. The temporary folder may not overlap the evaluated worktree (B1 of the E1+E2 audit)")
+import json  # noqa: E402
+import e7_launch  # noqa: E402
+import e7_offline  # noqa: E402
+
+wt = tmp / "fictitious_worktree"
+(wt / "agents").mkdir(parents=True)
+for d in (tmp / "fictitious_worktree_2", tmp / "separate_tmp"):
+    d.mkdir()
+(wt / "inner").mkdir()
+os.symlink(wt, tmp / "alias_of_worktree")
+os.symlink(tmp, tmp / "alias_of_parent")
+overlaps = {"the same folder": wt, "a symlink to the worktree": tmp / "alias_of_worktree", "a folder inside it": wt / "inner",
+            "a folder that does not exist yet, inside it": wt / "inner" / "later", "its parent": tmp,
+            "a symlink to its parent": tmp / "alias_of_parent", "the filesystem root": Path(os.sep)}
+for name, folder in overlaps.items():
+    checker.check(f"overlap refused: temporary folder = {name}", iso.tmp_overlap(wt, folder) is not None, str(iso.tmp_overlap(wt, folder)))
+checker.check("the worktree reached through a symlink, with the real folder as temporary folder, is refused too",
+              iso.tmp_overlap(tmp / "alias_of_worktree", wt) is not None)
+checker.check("a separate folder, and a sibling that only shares the name prefix, are accepted",
+              iso.tmp_overlap(wt, tmp / "separate_tmp") is None and iso.tmp_overlap(wt, tmp / "fictitious_worktree_2") is None)
+refused_started = []
+for name, folder in overlaps.items():
+    try:
+        e7_launch.launch(wt, ("--no-observe", "suite", "x"), folder, python="/nonexistent/python")
+        refused_started.append(name)  # it would have returned (start_error) instead of refusing
+    except iso.TmpOverlap:
+        pass
+checker.check("e7_launch.launch refuses every overlap BEFORE starting anything (no result, not even a start error)", not refused_started,
+              str(refused_started))
+checker.check("... and an accepted temporary folder reaches the start (the missing interpreter is then a start error, not a refusal)",
+              e7_launch.launch(wt, ("--no-observe", "suite", "x"), tmp / "separate_tmp", python="/nonexistent/python")["start_error"]
+              == "FileNotFoundError")
+failures = []
+for name, folder in overlaps.items():
+    try:
+        e7_offline.Isolation(wt, allowed_tmp=folder)
+        failures.append(name)
+    except iso.TmpOverlap:
+        pass
+checker.check("Isolation refuses the same overlaps at construction (defense in depth, also without the launcher)", not failures, str(failures))
+e7_offline.Isolation(wt, allowed_tmp=tmp / "separate_tmp")
+checker.check("... and accepts a separate temporary folder", True)
+
+
+def env_scenario(name):
+    run = subprocess.run([sys.executable, "-I", "-B", str(LAB / "tests" / "scripts" / "env_precedence.py"), str(LAB), name],
+                         capture_output=True, text=True, timeout=60)
+    return json.loads(run.stdout.strip().splitlines()[-1]) if run.returncode == 0 and run.stdout.strip() else {"error": run.stderr[-300:]}
+
+
+bypass = env_scenario("overlap")
+checker.check("precedence, dotenv layer: even if the temporary folder WAS the worktree, its `.env` is answered with the synthetic "
+              "configuration, never read", bypass.get("worktree_is_real_env") is True
+              and bypass.get("worktree_values") == {"SYNTHETIC": "yes"} and bypass.get("worktree_load_redirected") is True, str(bypass))
+checker.check("precedence, audit hook: ... and opening it (and a `.env.local` next to it) is refused and recorded",
+              bypass.get("worktree_open_allowed") is False and bypass.get("worktree_variant_open_allowed") is False
+              and bypass.get("attempts") == 2, str(bypass))
+isolated = env_scenario("isolated")
+checker.check("a synthetic `.env` in a properly isolated temporary folder is still read normally (not real, not redirected, open allowed)",
+              isolated.get("harness_is_real_env") is False and isolated.get("harness_values") == {"FICTITIOUS_HARNESS_KEY": "harness-value"}
+              and isolated.get("harness_open_allowed") is True, str(isolated))
+checker.check("... while the worktree's `.env` stays protected in the same process: redirected and refused",
+              isolated.get("worktree_is_real_env") is True and isolated.get("worktree_values") == {"SYNTHETIC": "yes"}
+              and isolated.get("worktree_open_allowed") is False and isolated.get("attempts") == 2, str(isolated))
+SYN = {"SYNTHETIC": "yes"}
+checker.check("[B1 counterexample] a worktree `.env` that is a symlink to `settings.conf` (a name that is not an env name): the name ASKED for "
+              "counts, so both layers refuse it, also through a chain whose only env-named link is the middle one (isolated folder AND "
+              "the overlap bypass)",
+              all(d.get("alias_is_real_env") is True and d.get("chain_is_real_env") is True and d.get("alias_values") == SYN
+                  and d.get("chain_values") == SYN and d.get("alias_open_allowed") is False and d.get("chain_open_allowed") is False
+                  for d in (bypass, isolated)), str((bypass, isolated)))
+checker.check("an `.env.*` of the authorized folder pointing INTO the worktree is refused; one pointing at an authorized file is read normally",
+              isolated.get("tmp_to_worktree_values") == SYN and isolated.get("tmp_to_worktree_open_allowed") is False
+              and isolated.get("tmp_to_tmp_values") == {"FICTITIOUS_OK": "ok-value"} and isolated.get("tmp_to_tmp_open_allowed") is True, str(isolated))
+checker.check("every refusal was recorded (no attempt lost, no allowed open recorded)", bypass.get("attempts_final") == 4
+              and isolated.get("attempts_final") == 5, str((bypass.get("attempts_final"), isolated.get("attempts_final"))))
+checker.check("none of this created, changed or removed anything inside the fictitious worktree", sorted(p.name for p in wt.iterdir()) == ["agents", "inner"])
 checker.finish()

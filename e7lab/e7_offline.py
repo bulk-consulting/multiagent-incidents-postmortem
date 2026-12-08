@@ -15,6 +15,9 @@ closed, whatever it holds. Two layers, both installed BEFORE any project module 
        orchestration/run.py) are replaced by a refusal recorded in DB_ATTEMPTS. libpq opens its sockets in C, out of reach of
        the socket guard: this is what makes a database attempt visible. No connection is ever opened.
 
+The temporary folder may never be, contain or sit inside the evaluated worktree (the constructor refuses it), and a `.env` under the
+worktree is protected in both layers whatever the temporary folder is: the worktree wins over the permission granted to the folder.
+
 A redirection is expected (the system always asks for its `.env`); an open attempt or a write attempt means something got past
 layer 1 or tried to change the evaluated tree: the run is not valid (e7_run exits 3).
 """
@@ -23,6 +26,8 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+
+import e7_isolation
 
 REDIRECTED: list = []         # `.env` reads answered with the synthetic configuration (expected)
 ENV_OPEN_ATTEMPTS: list = []  # real `.env` opens refused by the audit hook (a breach of the isolation)
@@ -64,6 +69,29 @@ def _is_env_name(path) -> bool:
     return base == ".env" or base.startswith(".env.")
 
 
+def _requested(path):
+    """The path as it was ASKED for (absolute, symlinks not followed), or None for something that is not a path."""
+    try:
+        return os.path.abspath(os.fsdecode(os.fspath(path)))
+    except (TypeError, ValueError):
+        return None
+
+
+def _env_named(requested, real) -> bool:
+    """True if the name asked for, the resolved name, or the name of any link on the way is an env name: a `.env` that is a symlink to
+    `settings.conf` is still the `.env` the system asked for."""
+    names, current = [requested, real], requested
+    for _ in range(40):  # a chain of links, bounded
+        try:
+            if not os.path.islink(current):
+                break
+            current = os.path.abspath(os.path.join(os.path.dirname(current), os.readlink(current)))
+        except OSError:
+            break
+        names.append(current)
+    return any(_is_env_name(name) for name in names)
+
+
 def _under(path, base) -> bool:
     return path == base or path.startswith(base + os.sep)
 
@@ -72,6 +100,9 @@ class Isolation:
     def __init__(self, target_root, allowed_tmp=None):
         self.target = os.path.realpath(target_root)
         self.tmp = os.path.realpath(allowed_tmp or tempfile.gettempdir())
+        overlap = e7_isolation.tmp_overlap(self.target, self.tmp)
+        if overlap:  # a temporary folder that contains or is the worktree would make its `.env` look like the harness's own
+            raise e7_isolation.TmpOverlap(f"e7lab: {overlap}: the offline isolation will not start")
 
     def label(self, path) -> str:
         """A path for the record: relative to the evaluated tree when inside it, else only its last two components."""
@@ -80,10 +111,19 @@ class Isolation:
             return os.path.relpath(real, self.target)
         return os.sep.join(real.split(os.sep)[-2:])
 
+    def _protected_env(self, requested, real) -> bool:
+        """A `.env` the system must not read: whatever is named `.env` / `.env.*` by the path asked for, by its resolved path or by a
+        link on the way, when the asked-for path OR the resolved one is in the evaluated worktree (always, whatever the temporary
+        folder is), or when either is outside the temporary folder. Only a `.env` that is, as asked AND as resolved, inside the
+        temporary folder is the harness's own. The worktree comes first: it wins over a permission granted to the temporary folder."""
+        if not _env_named(requested, real):
+            return False
+        return (_under(requested, self.target) or _under(real, self.target)
+                or not (_under(requested, self.tmp) and _under(real, self.tmp)))
+
     def is_real_env(self, path) -> bool:
-        """A `.env` the system must not read: any `.env` outside the temporary folder."""
-        real = _real(path)
-        return real is not None and _is_env_name(real) and not _under(real, self.tmp)
+        requested = _requested(path)
+        return requested is not None and self._protected_env(requested, os.path.realpath(requested))
 
     # ---- layer 1
     def patch_dotenv(self, synthetic: dict) -> None:
@@ -117,11 +157,12 @@ class Isolation:
             try:
                 if event == "open":
                     path, mode, flags = args[0], args[1], args[2]
-                    real = None if isinstance(path, int) else _real(path)
-                    if real is None:
+                    requested = None if isinstance(path, int) else _requested(path)
+                    if requested is None:
                         return
-                    if _is_env_name(real) and not _under(real, self.tmp):
-                        verdict = ("env", real)
+                    real = os.path.realpath(requested)
+                    if self._protected_env(requested, real):
+                        verdict = ("env", requested)
                     elif _under(real, self.target) and ((isinstance(mode, str) and _WRITE_MODE & set(mode))
                                                         or (isinstance(flags, int) and flags & _WRITE_FLAGS)):
                         verdict = ("write", real)

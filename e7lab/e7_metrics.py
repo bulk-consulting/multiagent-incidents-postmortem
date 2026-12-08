@@ -5,6 +5,10 @@ Inputs per case (all produced by the E1 infrastructure): the case spec with its 
 the base context presented to the Diagnosis and to the Reporting agent, outputs, capture eligibility) and the causal
 references (e7_cases).
 
+A case is only evaluated through `evaluate_case`: it first checks (associate) that the runner's row and the captured episode are the
+SAME execution of that case in that start mode, by the identity e7_run writes on both sides; with any divergence, absence or
+ambiguity nothing is computed and no Judge rubric is released.
+
 Every metric is a dict with a `status`:
     pass / fail       a boolean result (fail is an explicit negative result)
     measured          a number (`value`), with its counts
@@ -60,12 +64,97 @@ def collapse(text) -> str:
 
 # ---------------------------------------------------------------- the episode
 
-def find_episode(observations: dict | None, case_id: str):
-    """The episode of a case: the runner's thread id is '<case_id>-<time>'. None if absent or ambiguous."""
-    if not observations:
-        return None
-    found = [e for e in observations.get("episodes", []) if str(e.get("thread_id", "")).startswith(case_id + "-")]
-    return found[0] if len(found) == 1 else None
+def associate(case_id: str, start: str, results: dict | None, observations: dict | None) -> dict:
+    """Which runner row and which captured episode are the SAME execution of this case in this start mode, by the identity the lab
+    wrote on both sides (e7_run: run id, position in the run, case, start mode, episode id and thread id). The case id prefix of the
+    thread id is only one of the things checked, never the criterion. Returns {verified, problems, row, episode, identity}: with any
+    problem nothing of the evidence is handed on (row and episode None). A case with no row and no identity in a well-identified
+    run is simply absent (no problem); an observations file of `None` is a run without capture (episode None, no problem)."""
+    problems = []
+    run = (results or {}).get("run") or {}
+    run_id = run.get("run_id")
+    identities = [i for i in (results or {}).get("identities") or [] if isinstance(i, dict) and i.get("case_id") == case_id]
+    rows = [r for r in (results or {}).get("rows") or [] if isinstance(r, dict) and r.get("case") == case_id]
+    if not isinstance(run_id, str) or not run_id:
+        problems.append("the runner's results carry no run identity")
+    if (results or {}).get("start") != start or run.get("start") != start:
+        problems.append(f"the results were run in start mode {(results or {}).get('start')!r}/{run.get('start')!r}, not {start!r}")
+    if len(identities) > 1:
+        problems.append(f"{len(identities)} executions of {case_id} in these results: the association is ambiguous")
+    if len(rows) > 1:
+        problems.append(f"{len(rows)} runner rows for {case_id}: the association is ambiguous")
+    if not identities and rows:
+        problems.append(f"a runner row for {case_id} with no identity")
+    if identities and not rows:
+        problems.append(f"an identity for {case_id} with no runner row")
+    identity = identities[0] if len(identities) == 1 else None
+    row = rows[0] if len(rows) == 1 else None
+    if identity and row is not None and not problems:
+        position = identity.get("ordinal")
+        all_rows = results.get("rows") or []
+        if identity.get("run_id") != run_id:
+            problems.append("the identity belongs to another run than the results")
+        if identity.get("start") != start or row.get("start") != start:
+            problems.append(f"the identity/row start mode ({identity.get('start')!r}/{row.get('start')!r}) is not {start!r}")
+        if not isinstance(position, int) or isinstance(position, bool) or not 0 <= position < len(all_rows) or all_rows[position] is not row:
+            problems.append("the identity does not point at this runner row")
+    if identity and identity.get("episodes_started") not in (None, 0, 1):
+        problems.append(f"{identity.get('episodes_started')} episodes were opened while {case_id} ran: none can be told to be its own")
+    episode = None
+    if observations is None and identity and identity.get("episode_id") is not None and not problems:
+        problems.append("the results name a captured episode but the observations are absent")
+    if observations is not None and not problems and identity is not None:
+        episodes = [e for e in observations.get("episodes") or [] if isinstance(e, dict)]
+        if observations.get("run_id") != run_id:
+            problems.append("the observations belong to another run than the results")
+        tagged = [e for e in episodes if (e.get("run_identity") or {}).get("run_id") == run_id
+                  and (e.get("run_identity") or {}).get("ordinal") == identity.get("ordinal")]
+        expected = {"run_id": run_id, "ordinal": identity.get("ordinal"), "case_id": case_id, "start": start}
+        if len(tagged) > 1:
+            problems.append("several captured episodes claim the same execution")
+        elif identity.get("episode_id") is None:
+            if tagged:
+                problems.append("the results name no episode but the capture holds one for this execution")
+        elif len(tagged) != 1:
+            problems.append("the results name an episode that the capture does not hold")
+        else:
+            found = tagged[0]
+            same_id = [e for e in episodes if e.get("id") == identity.get("episode_id")]
+            same_thread = [e for e in episodes if e.get("thread_id") == identity.get("thread_id")]
+            if len(same_id) != 1 or len(same_thread) != 1:  # another copy, tagged or not, of the same episode or thread
+                problems.append(f"the episode id or thread of this execution is not unique in the capture "
+                                f"({len(same_id)} with the id, {len(same_thread)} with the thread)")
+            if found.get("run_identity") != expected:
+                problems.append(f"the captured episode is tagged {found.get('run_identity')}, not {expected}")
+            if found.get("id") != identity.get("episode_id") or found.get("thread_id") != identity.get("thread_id"):
+                problems.append("the captured episode id/thread differ from the identity in the results")
+            if not str(found.get("thread_id", "")).startswith(case_id + "-"):
+                problems.append("the captured thread is not one of this case")
+            episode = found
+    if problems:
+        return {"verified": False, "problems": problems, "row": None, "episode": None, "identity": identity}
+    return {"verified": True, "problems": [], "row": row, "episode": episode, "identity": identity}
+
+
+def evaluate_case(spec: dict, start: str, results: dict | None, observations: dict | None, references: dict) -> dict:
+    """The only way to get a case's metrics and Judge eligibility from a run: the association is verified FIRST. A refused
+    association yields a result with no metric computed (every one not_evaluable) and no rubric eligible, so no Judge input can
+    come from another execution."""
+    link = associate(spec["case_id"], start, results, observations)
+    if not link["verified"]:
+        out = _case_result(spec, start, None, None, references)
+        reason = "association refused: " + "; ".join(link["problems"])
+        for name, item in out["metrics"].items():
+            if item["status"] == "not_evaluable":
+                item["reason"] = reason
+        out["metrics"]["failure_categories"]["value"].append("association_refused")
+        out["semantic_eligibility"] = {j: _E("not_evaluable", "association_refused", reason) for j in RUBRICS}
+        out["association"] = {"status": "refused", "problems": link["problems"]}
+        return out
+    out = _case_result(spec, start, link["row"], link["episode"], references)
+    identity = link["identity"] or {}
+    out["association"] = {"status": "verified", **{k: identity.get(k) for k in ("run_id", "ordinal", "episode_id", "thread_id")}}
+    return out
 
 
 def last_execution(episode, agent, keep_earlier=False):
@@ -145,6 +234,19 @@ def _final_report(episode):
     return None, None, None
 
 
+def fallback_events(row, episode) -> dict:
+    """Who built the fallback report(s), from the E1 authorship: `inside` = Reporting executions that returned with `fallback` (the
+    agent built it in code after invalid answers), `outside` = `fallback_report` executions (the node built it after the agent
+    raised). The runner's `fallback_report` flag only says that report_problems was not empty (it is set in BOTH cases): it is
+    never counted as a third event. `unattributed`: the flag is set but the capture shows neither (no capture, or an inconsistent
+    one): a fallback whose author is unknown. Distinct events (e.g. in two invocations) are all counted."""
+    executions = (episode or {}).get("executions", [])
+    inside = sum(1 for x in executions if x["agent"] == "reporting" and x["outcome"] == "returned" and x.get("fallback"))
+    outside = sum(1 for x in executions if x["agent"] == "fallback_report")
+    flag = bool(((row or {}).get("system") or {}).get("fallback_report"))
+    return {"inside": inside, "outside": outside, "flag": flag, "unattributed": flag and not (inside or outside)}
+
+
 def technical_failures(row, episode) -> list[str]:
     """Everything that went wrong technically in the case (the runner's row and the capture)."""
     if row is None:
@@ -153,8 +255,11 @@ def technical_failures(row, episode) -> list[str]:
         return [f"exception {row.get('error')}"]
     system = row.get("system", {})
     out = [f"node errors {system.get('errors')}"] if system.get("errors") else []
-    if system.get("fallback_report"):
+    events = fallback_events(row, episode)
+    if events["inside"]:
         out.append("fallback report inside the Reporting agent")
+    if events["unattributed"]:
+        out.append("fallback report flagged by the runner; the capture does not say who built it")
     if system.get("paused_at_end"):
         out.append("paused at the end (unanswered)")
     for x in (episode or {}).get("executions", []):
@@ -173,8 +278,13 @@ def report_producer(row, episode) -> tuple[str, str]:
     refinement followed by a valid Diagnosis and report) does not change the producer: it stays in technical_success.
     Without the capture only the runner's row is known: unknown when the row has node errors and no report by the model."""
     system = (row or {}).get("system", {})
-    if system.get("fallback_report"):
-        return "fallback", "report built in code by the Reporting agent after invalid answers"
+    events = fallback_events(row, episode)
+    if events["flag"]:  # the runner saw report_problems: a technical fallback whoever built it; the capture says who
+        why = ("report built in code by the Reporting node after its agent raised" if events["outside"] and not events["inside"]
+               else "report built in code by the Reporting agent after invalid answers" if events["inside"] and not events["outside"]
+               else "report built in code by the Reporting agent and by the node after it raised" if events["inside"] and events["outside"]
+               else "fallback report flagged by the runner; the capture does not say who built it")
+        return "fallback", why
     if not episode:
         if system.get("errors") and system.get("outcome") in ("inconclusive", "no_report"):
             return "unknown", f"no capture: who built the {system.get('outcome')} answer after node errors {system.get('errors')} is unknown"
@@ -328,7 +438,8 @@ def j3_reference(spec: dict, references: dict) -> dict:
 
 # ---------------------------------------------------------------- one case
 
-def case_result(spec: dict, start: str, row: dict | None, episode: dict | None, references: dict) -> dict:
+def _case_result(spec: dict, start: str, row: dict | None, episode: dict | None, references: dict) -> dict:
+    """Private: row and episode must already be the verified association of ONE execution (evaluate_case)."""
     exp = spec["e7_expected"]
     case_id = spec["case_id"]
     acceptable = list(exp["acceptable_incident_ids"])
@@ -356,10 +467,11 @@ def case_result(spec: dict, start: str, row: dict | None, episode: dict | None, 
     if row is not None and exception:
         categories.append("exception")
     categories += [f"node_error:{n}" for n in system.get("errors") or []]
-    if system.get("fallback_report"):
-        categories.append("fallback_inside_agent")
+    events = fallback_events(row, episode)
+    categories += ["fallback_inside_agent"] * bool(events["inside"])
+    categories += ["fallback_outside_agent"] * bool(events["outside"])
+    categories += ["fallback_unattributed"] * events["unattributed"]
     if episode:
-        categories += ["fallback_outside_agent"] * any(x["agent"] == "fallback_report" for x in episode["executions"])
         categories += ["report_built_in_code"] * any(x["agent"] == "code_report" for x in episode["executions"])
         categories += [f"raised:{x['agent']}" for x in episode["executions"] if x["outcome"] == "raised"]
     if system.get("paused_at_end"):
@@ -582,7 +694,8 @@ def case_result(spec: dict, start: str, row: dict | None, episode: dict | None, 
         m["seconds"] = M("measured", value=system.get("seconds"), node_seconds=system.get("node_seconds"), agent_seconds=per_agent)
 
     out["semantic_eligibility"] = semantic_eligibility(spec, references, episode, eligible, capture_reason, producer,
-                                                       (research_state, research), (hyp_state, hyp_x), hypotheses)
+                                                       (research_state, research), (hyp_state, hyp_x), hypotheses,
+                                                       fallback_unattributed=events["unattributed"])
     return out
 
 
@@ -590,7 +703,8 @@ def _E(status, code, reason, **extra):
     return M(status, reason=reason, reason_code=code, **extra)
 
 
-def semantic_eligibility(spec, references, episode, eligible, capture_reason, producer, research, diagnosis, hypotheses) -> dict:
+def semantic_eligibility(spec, references, episode, eligible, capture_reason, producer, research, diagnosis, hypotheses,
+                         fallback_unattributed=False) -> dict:
     """Which Judge rubrics may evaluate this case, rubric by rubric (each needs its own inputs). reason_code tells apart:
     capture_not_eligible (the global E1 veto: every rubric not_evaluable), no_execution (the route legitimately did not run
     the agent: not_applicable), no_input (the agent ran but produced nothing to judge: not_applicable), no_claim (no
@@ -631,6 +745,9 @@ def semantic_eligibility(spec, references, episode, eligible, capture_reason, pr
         reporting_raised = any(e["agent"] == "reporting" and e["outcome"] != "returned" for e in episode["executions"])
         out["J4"] = (_E("not_evaluable", "execution_failed", "the Reporting agent raised and no report was captured") if reporting_raised
                      else _E("not_applicable", "no_execution", "no report: the answer was built in code (related incident) or the route did not report"))
+    elif fallback_unattributed:  # the runner saw report_problems: a captured model report does not cancel that signal
+        out["J4"] = _E("not_evaluable", "execution_failed", "the runner flagged a fallback report and the capture does not confirm who built "
+                       "the final one: the model's authorship of the report to judge is not established")
     elif x["agent"] == "fallback_report" or built_by != "model":
         if x["agent"] == "code_report" and producer == "code_by_design":
             out["J4"] = _E("not_applicable", "no_execution", "the graph ended without a diagnosis: the report was built in code by design")
@@ -723,5 +840,6 @@ def aggregate_groups(results: list[dict]) -> dict:
 
 
 def judgeable(result: dict, rubric: str) -> bool:
-    """The only gate before a semantic evaluation: the rubric is eligible for this case (capture eligible, inputs present)."""
-    return result["semantic_eligibility"][rubric]["status"] == "eligible"
+    """The only gate before a semantic evaluation: the association of the results with the capture was verified AND the rubric is
+    eligible for this case (capture eligible, inputs present)."""
+    return (result.get("association") or {}).get("status") == "verified" and result["semantic_eligibility"][rubric]["status"] == "eligible"
