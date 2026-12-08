@@ -350,8 +350,9 @@ SCENARIOS = [
      "args": (R4, ["disk alerts"], "disk cleanup job did not free space",
               {"findings": PREVIOUS_FINDINGS, "seen_ids": [pm["post_mortem_id"] for pm in h.CORPUS]}),
      "scripts": {"research": [say("No new incidents to examine.")]},
-     "intent": lambda r: [("the earlier deepened finding comes back",
-                           [f["post_mortem_id"] for f in r["findings"]] == ["SYN-012"])]},
+     "intent": lambda r: [("the earlier deepened finding comes back", "SYN-012" in [f["post_mortem_id"] for f in r["findings"]]),
+                          ("the earlier finding that was only listed (never deepened) is looked at again (revisit, E7 refinement 1)",
+                           [f["post_mortem_id"] for f in r["findings"]] == ["SYN-024", "SYN-012"])]},
 
     {"name": "demo_research_stream", "kind": "demo", "description": DEMO,
      "scripts": {"research": [

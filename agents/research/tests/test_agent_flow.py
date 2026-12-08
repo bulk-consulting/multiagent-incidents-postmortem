@@ -165,6 +165,33 @@ checker.check("the new deepened one comes first, then the ones deepened before",
               ids(state["findings"])[:3] == ["DAN-021", "DAN-012", "DAN-003"])
 checker.check("seen_ids keeps the earlier rounds", set(first_state["seen_ids"]) <= set(state["seen_ids"]))
 
+print("\nRefinement: an incident only LISTED (never deepened) in an earlier round can be looked at again")
+listed_only = [r["post_mortem_id"] for r in first_state["findings"] if not r["deepened"]]
+checker.check("setup: the first round listed incidents it did not deepen (DAN-001 among them)", "DAN-001" in listed_only)
+candidates = ids(state["refinement_candidates"])
+back = [i for i in candidates if i in listed_only]
+checker.check("the new candidates are still N_REFINEMENT_CANDIDATES, plus at most N_REFINEMENT_REVISIT listed ones",
+              len(candidates) == agent.N_REFINEMENT_CANDIDATES + agent.N_REFINEMENT_REVISIT and len(back) == agent.N_REFINEMENT_REVISIT)
+checker.check("the ones that come back are the best for the request among those only listed (here the first in the fake ranking)",
+              back == listed_only[:agent.N_REFINEMENT_REVISIT] and "[DAN-001]" in message)
+checker.check("the incidents already examined (deepened) do not come back as candidates", not {"DAN-012", "DAN-003"} & set(candidates))
+checker.check("an incident seen in the first round that was NOT listed in its findings (cut by MAX_FINDINGS) does not come back",
+              not (set(first_state["seen_ids"]) - set(ids(first_state["findings"])) - {"DAN-012", "DAN-003"}) & set(candidates))
+entry = [e for e in state["search_log"] if e["step"] == "refinement_search (listed, not deepened)"]
+checker.check("the extra search is in the log, with the incidents examined left out",
+              len(entry) == 1 and entry[0]["filter"] == {"exclude": ["DAN-003", "DAN-012"]} and entry[0]["ids"] == back)
+revisited, fake_r = run([deepen(back[0])], request="REQ metadata overload", previous=first_state)
+checker.check("the model can deepen a revisited incident: it is deepened, has passages and comes first",
+              ids(revisited["findings"])[0] == back[0] and revisited["findings"][0]["deepened"] and revisited["findings"][0]["passages"])
+checker.check("the incidents deepened before are still carried, right after it",
+              ids(revisited["findings"])[1:3] == ["DAN-012", "DAN-003"])
+_, _ = run([], request="", previous=first_state)
+checker.check("without a request there is only the description search, and it leaves out everything seen (nothing revisited)",
+              len(SEARCHES) == 1 and SEARCHES[0][0] == DESCRIPTION and set(first_state["seen_ids"]) <= set(SEARCHES[0][1]))
+only_deepened = {**first_state, "findings": [r for r in first_state["findings"] if r["deepened"]]}
+_, _ = run([], request="REQ x", previous=only_deepened)
+checker.check("when the earlier round listed nothing without deepening, no revisit search is made", len(SEARCHES) == 2)
+
 print("\nThe tool checks the IDs")
 state, _ = run([find("a"), deepen("DAN-999", "DAN-002")])
 checker.check("an incident never found is ignored, with a warning",

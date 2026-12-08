@@ -8,6 +8,7 @@ Code turns it into the DiagnosisResult (rules.decide).
 system_prompt() joins BASE_HEAD, the skill (skills/causal-diagnosis) and BASE_TAIL; user_message() writes what the agent reads.
 """
 import json
+from collections import Counter
 from pathlib import Path
 
 from agents.shared import skill_loader
@@ -130,7 +131,9 @@ def _layout(findings):
 
 def _share_room(findings, presented):
     """Deterministic passes over the passages of the presented deepened findings that are still cut, in rendering
-    order: each gets an equal integer slice of the room left (MAX_TOTAL_CHARS minus the rendered length; one character
+    order. The room left (MAX_TOTAL_CHARS minus the rendered length) is shared equally among the FINDINGS that still
+    have a cut passage, and each finding's slice equally among its cut passages (so an incident does not get a larger
+    share of the room just because the search brought more passages of it; an integer slice each, one character
     each to the first ones when the room is smaller than their number). A grant that would pass the total is halved
     until the rendered text fits (the cut stops at a word boundary, so a passage can grow by more than its grant); a
     passage that cannot grow by one character is frozen. A passage that reaches its whole text stops (its marker
@@ -149,15 +152,15 @@ def _share_room(findings, presented):
         room = MAX_TOTAL_CHARS - current
         if not active or room <= 0:
             break
-        share = room // len(active)
-        targets = active if share > 0 else active[:room]
-        share = max(share, 1)
+        cut_by_finding = Counter(k for k, _ in active)
+        share = {key: room // (len(cut_by_finding) * cut_by_finding[key[0]]) for key in active}
+        targets = active if min(share.values()) > 0 else active[:room]
         changed = False
         for key in targets:
             room = MAX_TOTAL_CHARS - current
             if room <= 0:
                 break
-            grant = min(share, full[key] - limits[key], room)
+            grant = min(max(share[key], 1), full[key] - limits[key], room)
             while grant > 0:
                 trial = {**limits, key: limits[key] + grant}
                 trial_len = length(trial)

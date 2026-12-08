@@ -79,6 +79,17 @@ growth = [len(d) - len(l) for l, d in zip(lines(big_legacy, "- Passage"), lines(
 checker.check("equal passes: every cut passage grows, and the growths differ by little (word boundaries)",
               min(growth) > 0 and max(growth) - min(growth) < 40)
 
+print("\nLeftover room: shared per finding first, then among that finding's cut passages")
+one, four = deepened(1, 1, [3000]), deepened(2, 4, [3000] * 4)  # every passage far above what the room can give
+uneven, uneven_legacy = prompts.findings_text([one, four]), legacy_text([one, four])
+grow = [len(d) - len(l) for l, d in zip(lines(uneven_legacy, "- Passage"), lines(uneven, "- Passage"))]
+checker.check("the text fills the budget and all 5 passages stay cut",
+              29_900 <= len(uneven) <= prompts.MAX_TOTAL_CHARS and len(grow) == 5 and all(g > 0 for g in grow)
+              and all(l.endswith(" …") for l in lines(uneven, "- Passage")))
+checker.check("each finding gets about the same room: the growth of the lone passage ~ the sum of the growths of the other finding's four",
+              abs(grow[0] - sum(grow[1:])) < 100 and grow[0] > 2 * max(grow[1:]))
+checker.check("inside a finding the cut passages grow about equally", max(grow[1:]) - min(grow[1:]) < 40)
+
 print("\nBoundary case: the legacy text passes 30,000 by its separators and note")
 edge = [plain(1), plain(2), plain(3)]
 

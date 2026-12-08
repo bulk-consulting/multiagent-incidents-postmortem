@@ -7,7 +7,8 @@
 
     refinement_search  code, only in a refinement (a new round asked by the Diagnosis agent): searches with the
                        request and the description, leaving out the incidents already seen, so the LLM reads
-                       only NEW candidates
+                       NEW candidates; plus up to N_REFINEMENT_REVISIT incidents that an earlier round only
+                       listed (title and summary, never deepened) when they match the request best
     agent              LLM (NVIDIA NIM, LLM_MODEL in .env, see agents/shared/llm_config.py; via ChatNVIDIA)
                        with tool_choice="auto": decides
                        whether to call find_similar_incidents, search_inside_incidents or none
@@ -42,7 +43,8 @@ from agents.research import prompts, tools
 from agents.shared import llm_config, redaction
 from rag import limite_llm  # calls per minute and long waits on HTTP 429
 
-N_REFINEMENT_CANDIDATES = 10  # incidents the LLM reads in a refinement (title and summary of each one)
+N_REFINEMENT_CANDIDATES = 10  # NEW incidents the LLM reads in a refinement (title and summary of each one)
+N_REFINEMENT_REVISIT = 3      # incidents only listed (never deepened) in an earlier round that can come back, the best for the request
 MAX_FINDINGS = 8              # incidents in the output: the deepened ones first, then the most similar
 MAX_LLM_CALLS = 4             # per run of the agent
 # 2026-11-30 (feedback: weaker models need firmer structure). The LLM sometimes spent all its calls on
@@ -118,8 +120,28 @@ def refinement_search(state: ResearchState) -> dict:
         lists.append(_tag_origin(found, query))
         log.append({"step": "refinement_search", "query": query, "filter": {"exclude": exclude} if exclude else None,
                     "ids": [incident["post_mortem_id"] for incident in found]})
-    merged = _merge_by_post_mortem(lists)
-    return {"refinement_candidates": merged[:N_REFINEMENT_CANDIDATES], "search_log": log}
+    candidates = _merge_by_post_mortem(lists)[:N_REFINEMENT_CANDIDATES]
+    revisit, entry = _revisit_listed(state)
+    candidates = sorted(candidates + revisit, key=lambda incident: -incident["similarity"])
+    return {"refinement_candidates": candidates, "search_log": log + entry}
+
+
+def _revisit_listed(state: ResearchState) -> tuple[list[dict], list[dict]]:
+    """The incidents that an earlier round only LISTED (title and summary, never deepened) and that match the request
+    best, up to N_REFINEMENT_REVISIT. seen_ids leaves every incident ever listed out of the searches above, so a first-round
+    decision not to open an incident could never be reviewed, even when the Diagnosis agent's request describes it. The
+    incidents already EXAMINED (deepened) stay out: their passages are carried to the new findings anyway. Returns (incidents, log)."""
+    request = state.get("search_request", "")
+    previous = state.get("previous_findings", [])
+    listed = {finding["post_mortem_id"] for finding in previous if not finding.get("deepened")}
+    if not request.strip() or not listed:
+        return [], []
+    examined = sorted({finding["post_mortem_id"] for finding in previous if finding.get("deepened")})
+    found = _tag_origin(tools.search_post_mortems(request, N_REFINEMENT_CANDIDATES, tools.N_SIMILAR_PASSAGES, examined), request)
+    back = [incident for incident in found if incident["post_mortem_id"] in listed][:N_REFINEMENT_REVISIT]
+    entry = [{"step": "refinement_search (listed, not deepened)", "query": request, "filter": {"exclude": examined} if examined else None,
+              "ids": [incident["post_mortem_id"] for incident in back]}]
+    return back, entry
 
 
 # ---------------------------------------------------------------- agent (LLM with tools)

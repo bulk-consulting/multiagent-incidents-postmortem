@@ -351,3 +351,32 @@ Totals: 42 suites / 968 checks -> 40 suites / 883 checks (-2 suites, -85 checks;
 Unchanged: API, frontend, RAG, database, datasets, ingestion, the graph, the nodes' contracts, `rules.py`/`schema.py`, `llm_client`, the
 E7 runner and its test (29), the manifest of baseline artifacts (the removed `skills_procedural/` files are not in it: they are code
 of the experiments, kept in the tag `e7-pre-refactor`), the historical results in `experiments/results/`.
+
+## E7 refinements: declared update of 3 golden files (2026-12-08, authorized by André)
+
+Two behaviour changes on purpose (branch `refactor/e7-refinements`, on top of `e67edfa`); the golden files of the baseline stay
+untouched on `refactor/core-cleanup`. Nothing else in this folder changed (`baseline_artifacts_53b4c2d.json` included): the
+other 11 scenarios, the 4 system prompts and the 7 `SKILL.md` files still match byte for byte.
+
+1. **Research, refinement rounds: a finding that was only listed (never deepened) in an earlier round can come back**
+   (`research/agent.py`, `_revisit_listed`, `N_REFINEMENT_REVISIT = 3`: one extra search per refinement round, at most 3 such
+   incidents added to the 10 new candidates; `seen_ids` and the ordering are unchanged).
+2. **Diagnosis findings text: the room left up to 30,000 characters is shared per finding first, then among that finding's
+   cut passages** (`diagnosis/prompts.py`, `_share_room`; `MAX_PASSAGE_CHARS = 900` and `MAX_TOTAL_CHARS = 30000` unchanged).
+
+| File | What changed | Cause |
+| --- | --- | --- |
+| `g2_refinement_to_last_round.json` | `rag_calls` 17 → 19 (one extra `buscar` in each of the 2 refinement rounds, the later calls shift); `requests[10..13]` differ only in `messages[1].content`; `result.findings` (an earlier listed incident, SYN-019, now returns and is deepened by the existing guard) and `result.trace` (its summary text). `report`, `diagnosis`, `errors`, `seen_ids`, `research_rounds`, routes: identical | 1; request 11 also by 2 |
+| `r4_refinement_without_new_candidates.json` | `rag_calls` 2 → 5; `requests[0]` has the revisited candidate; `result.findings` `[SYN-012]` → `[SYN-024, SYN-012]` (SYN-024 was listed, never deepened; deepened now by the existing guard), with its `deepened`, `plan`, `search_log`, `refinement_candidates`, `messages` | 1 |
+| `diagnosis_user_messages.json` | 2 of 3 messages (`big_findings_round_2_with_previous_request`, `empty_triggers_one_round`): same findings, same order, same headers, total still ≤ 30,000; only the length of still-cut passages changes. `no_findings_last_round_no_triage` identical | 2 |
+
+How the 9 differences of the suite were attributed (each change alone, on disposable copies): 7 come from change 1 (g2 ×3,
+r4 ×4), 3 from change 2 (g2 requests, the two messages above), 1 in common (g2 requests). The one test assertion that encoded
+the old behaviour, the intent of `r4` ("the earlier deepened finding comes back", which required `findings == [SYN-012]`),
+was replaced by two: SYN-012 still comes back, and the listed-only SYN-024 is revisited (`[SYN-024, SYN-012]`).
+How the new files were written: the suite has no write mode, so they were generated once with the suite's own scenario
+runner and `json.dumps(indent=1, ensure_ascii=False)` + newline; the same generator, run on the unchanged code of `e67edfa`,
+reproduced the three historical files byte for byte.
+
+Real-run evidence (5 development cases, no Judge) is outside the repository. It did not show superiority of the candidate; the
+changes are kept for their technical justification and the offline controls.
