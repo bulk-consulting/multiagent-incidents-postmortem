@@ -1550,6 +1550,126 @@ def with_path_max(limit):
 checker.check("[residual 2] PC_PATH_MAX counts the terminating NUL: a path of N bytes fits only when the limit is N + 1 (limit N is refused as too long)",
               with_path_max(length + 1) == "passes" and with_path_max(length) == "too long" and with_path_max(length - 5) == "too long")
 
+
+# ---- the citation instructions (after the pilot: 42 of 77 items without a valid quote); the validator itself is NOT relaxed
+print("\n16. Citation instructions and the validator that stays strict")
+PROMPTS = {r: ej.system_prompt(r) for r in mt.RUBRICS}
+needles = ["citation protocol", "OBJECT", "NEVER quote", "ONE contiguous excerpt", "never by editing it", "Never an ellipsis", "Never two excerpts joined",
+           "unsupported verdict takes an empty quote", "Never invent or adjust a quote", "search the sources", "Synthetic example"]
+checker.check("[instructions] J2 and J4 say: the text under judgment is the object and never a source, a quote is one literal contiguous excerpt of one allowed source, no paraphrase, "
+              "ellipsis or join, no final punctuation added, no evidence = unsupported with an empty quote, never an invented quote, search before unsupported",
+              all(n in PROMPTS[r] for r in ("J2", "J4") for n in needles))
+checker.check("... J1 too (its source is the passage itself); J3 has no quotes and gets no citation protocol",
+              "citation protocol" in PROMPTS["J1"] and "its own text field" in PROMPTS["J1"] and "NEVER quote" not in PROMPTS["J1"] and "citation protocol" not in PROMPTS["J3"])
+names = {"J2": ("hypotheses", "presented_evidence", "current_incident"), "J4": ("report", "context_given_to_reporting", "current_incident")}
+checker.check("the fields the protocol names exist in the packet of that rubric (the Judge can find them)",
+              all(n in pk.ALLOWED[r] and f"`{n}`" in ej.citation_protocol(r) for r in names for n in names[r]))
+labels = [l for text in PROMPTS.values() for l in ej.LAB_LABEL.findall(text)]
+example = ["batch job was paused at 03:00", "nightly report"]
+case_text = " ".join(Path(f).read_text(encoding="utf-8") for f in [*(LAB / "cases").rglob("*.json"), *[TARGET / c["file"] for c in DEV.values() if c.get("file")]])
+checker.check("the example is synthetic: it is in no development case, no reserved case and no reference of the lab, and the prompts carry no lab label",
+              not labels and not any(e in case_text for e in example))
+checker.check("the frozen rubrics are untouched: the quote rule of the rubric file is still given verbatim, before the protocol",
+              pk.rubrics_spec()["common"]["quote_rule"].split(".")[0] in PROMPTS["J2"] and PROMPTS["J2"].index("quote rule:") < PROMPTS["J2"].index("citation protocol"))
+
+# the refusals found in the pilot, one by one, with synthetic text: each is STILL ungrounded (the validator is not relaxed), the literal quote is ok
+literal = "A 32-bit integer foreign key column reached its maximum value"
+checker.check("[pilot: own text] a quote copied from the text under judgment (J2 cause, J4 summary and message) is ungrounded",
+              with_quote("J2", ctx2, packet2, CAUSE) == "ungrounded" and with_quote("J2", ctx2, packet2, MATCHES) == "ungrounded"
+              and with_quote("J4", ctx4, packet4, SUMMARY) == "ungrounded" and with_quote("J4", ctx4, packet4, REPORT["message"]) == "ungrounded"
+              and with_quote("J4", ctx4, packet4, REPORT["causes"][0]["remediation_steps"][0]) == "ungrounded")
+checker.check("[pilot: ellipsis] two real excerpts joined by `...` or `…` are ungrounded, each excerpt alone is ok",
+              with_quote("J2", ctx2, packet2, "A 32-bit integer foreign key column ... inserts failed") == "ungrounded"
+              and with_quote("J2", ctx2, packet2, "A 32-bit integer foreign key column … inserts failed") == "ungrounded"
+              and with_quote("J2", ctx2, packet2, "A 32-bit integer foreign key column") == "ok" and with_quote("J2", ctx2, packet2, "inserts failed") == "ok")
+checker.check("[pilot: formatting] a letter's case changed, or a final period added where the source goes on, is ungrounded; the exact excerpt is ok",
+              with_quote("J2", ctx2, packet2, "a 32-bit integer foreign key column reached its maximum value") == "ungrounded"
+              and with_quote("J2", ctx2, packet2, literal + ".") == "ungrounded" and with_quote("J2", ctx2, packet2, literal) == "ok"
+              and with_quote("J4", ctx4, packet4, "a 32-bit integer foreign key column reached its maximum value") == "ungrounded"
+              and with_quote("J4", ctx4, packet4, "A 32-bit integer foreign key column reached its maximum value.") == "ok")
+checker.check("[pilot: paraphrase] a summary of the evidence is ungrounded", with_quote("J2", ctx2, packet2, "an int key ran out of room") == "ungrounded")
+
+
+def j1_quote(quote, score=2):
+    answer = good_answer(packet1b)
+    answer["items"][0].update(quote=quote, score=score)
+    result, errors = ej.validate("J1", json.dumps(answer), ctx1b)
+    return not errors and result["items"][0]["status"]
+
+
+checker.check("[pilot: J1] a quote with an ellipsis, or one that mixes two passages, is ungrounded; the passage's own text is ok",
+              j1_quote("The column was declared ... passed 2147483647.") == "ungrounded" and j1_quote(PASSAGES[0] + " " + PASSAGES[1]) == "ungrounded"
+              and j1_quote(PASSAGES[0]) == "ok" and j1_quote("") == "ungrounded" and j1_quote("", score=0) == "ok")
+checker.check("the rule for an empty quote is the rubric's: unsupported (and a zero in J1) may have one, supported, partial and contradicted may not",
+              with_quote("J2", ctx2, packet2, "", verdict="unsupported") == "ok" and all(with_quote("J2", ctx2, packet2, "", verdict=v) == "ungrounded"
+                                                                                       for v in ("supported", "partial", "contradicted")))
+checker.check("the unit coverage, the denominators and the scales did not move: the claims are still exactly the expected units",
+              [u["unit"] for u in ctx2["units"]] == ["hypotheses[0].cause", "hypotheses[0].matches", "hypotheses[0].differs"] and len(ctx4["units"]) == 6)
+
+# ---- the semantic instructions of J2 and J4 (after the complementary run). These checks look at WHAT THE PROMPT SAYS and at what the VALIDATOR accepts. They do not
+# show that the real model judges correctly: that is for the calibration, with human reference verdicts.
+print("\n17. Semantic grounding instructions (J2, J4): the prompt says it, the validator is unchanged")
+PROMPTS = {r: ej.system_prompt(r) for r in mt.RUBRICS}
+semantic = ["grounding protocol", "relation of MEANING", "does not have to repeat the wording", "paraphrase, a translation, a change of verb tense",
+            "a plan or promise is not an action done", "no semantic support", "never merely 'no identical wording'", "The literal requirement is on the QUOTE, never on the claim",
+            "worded differently from the claim", "not a reason for unsupported"]
+checker.check("[prompt] J2 and J4 say: grounding is a relation of meaning, wording need not match, paraphrase/translation/tense/reformulation can be supported, unsupported means "
+              "no semantic support, the literal requirement is on the quote only (which may be worded differently from the claim)",
+              all(s in PROMPTS[r] for r in ("J2", "J4") for s in semantic))
+checker.check("[prompt] only J4 (the rubric with recommendations) carries the rule that a recommendation is judged by context and applicability, not by textual similarity",
+              "applicability to this incident" in PROMPTS["J4"] and "applicability" not in PROMPTS["J2"])
+checker.check("[prompt] the old sentence that tied a missing excerpt to `unsupported` is gone from J2 and J4",
+              all("that verdict is not available" not in PROMPTS[r] for r in ("J2", "J4")))
+checker.check("[prompt] J1 and J3 are NOT touched: their prompt hashes are those of the second pass of the pilot",
+              pk.sha256_text(PROMPTS["J1"]) == "48b86e5be32c8c979d38c031938c53635328c1f20af6adf5481452bf0a10ce21"
+              and pk.sha256_text(PROMPTS["J3"]) == "ae5bc42cbc4d6f000a0489fd6727c49b9892401632c882cea23cabe8655ccffa")
+checker.check("[prompt] the frozen quote rule is still given verbatim before the new blocks, the citation protocol keeps its earlier lines",
+              PROMPTS["J4"].index("quote rule:") < PROMPTS["J4"].index("grounding protocol") < PROMPTS["J4"].index("citation protocol")
+              and all(n in PROMPTS[r] for r in ("J2", "J4") for n in needles))
+sem_example = ["rotate the expired certificate", "Replace the load balancer", "02:10", "expiry alert"]
+checker.check("[prompt] the new examples are synthetic: in no development case, no reserved case, no reference of the lab",
+              not any(e in case_text for e in sem_example) and not [l for text in PROMPTS.values() for l in ej.LAB_LABEL.findall(text)])
+
+# what the validator does with the semantic scenarios (synthetic): a verdict is accepted when its quote is a literal excerpt of ONE source, whatever the claim's wording
+PT = "O serviço foi reiniciado às 02:10. A fila foi esvaziada depois."
+ctx_pt = {**ctx2, "sources": [PT, ctx2["sources"][1], ctx2["sources"][2]]}
+plan = "The team will migrate the column to a 64-bit integer and add a capacity alert."
+ctx_plan = {**ctx4, "sources": [plan, *ctx4["sources"][1:]]}
+checker.check("[scenario: paraphrase] a supported verdict whose quote is the source's sentence is ok although the claim is worded differently; copying the claim as the quote is ungrounded",
+              with_quote("J2", ctx2, packet2, "A 32-bit integer foreign key column reached its maximum value") == "ok"
+              and with_quote("J2", ctx2, packet2, CAUSE) == "ungrounded")
+checker.check("[scenario: translation] the claim in English is supported by a quote in the source's language; the quote translated is ungrounded",
+              with_quote("J2", ctx_pt, packet2, "O serviço foi reiniciado às 02:10.") == "ok"
+              and with_quote("J2", ctx_pt, packet2, "The service was restarted at 02:10.") == "ungrounded")
+checker.check("[scenario: recommendation from a documented action] a supported remediation / prevention unit quoting the sentence of the plan is ok; the same unit with an "
+              "empty quote is ungrounded (supported needs an excerpt), and an `unsupported` with an empty quote is ok (the claim has no support)",
+              with_quote("J4", ctx_plan, packet4, "migrate the column to a 64-bit integer") == "ok"
+              and with_quote("J4", ctx_plan, packet4, "", verdict="supported") == "ungrounded"
+              and with_quote("J4", ctx_plan, packet4, "", verdict="unsupported") == "ok")
+checker.check("[scenario: partially supported] partial needs an excerpt too: with one it is ok, without it ungrounded",
+              with_quote("J4", ctx_plan, packet4, "add a capacity alert", verdict="partial") == "ok"
+              and with_quote("J4", ctx_plan, packet4, "", verdict="partial") == "ungrounded")
+checker.check("[scenario: really unsupported] unsupported with an empty quote is ok (J2 and J4)",
+              with_quote("J2", ctx2, packet2, "", verdict="unsupported") == "ok" and with_quote("J4", ctx4, packet4, "", verdict="unsupported") == "ok")
+checker.check("[scenario: contradicted] contradicted needs the excerpt that says the opposite: ok with it, ungrounded without",
+              with_quote("J2", ctx2, packet2, "integer out of range", verdict="contradicted") == "ok"
+              and with_quote("J2", ctx2, packet2, "", verdict="contradicted") == "ungrounded")
+j, d17 = run_case(judge=Judge(hook=lambda pkt, a: a["claims"][0].update(quote="an int key ran out of room") if pkt["rubric"] == "J2" else None), rubrics=("J2",))
+c17 = by(d17)["J2"]["result"]["claims"]
+agg17 = jm.aggregate([{**by(d17)["J2"], "case": {"split": "d", "start": "c"}}])["J2"]["results"]
+checker.check("[scenario: plausible verdict, invalid quote] the record is `judged`, that claim is `ungrounded` (the Judge's error, not the agent's): left out of the evaluated "
+              "rate, counted as not supported in the conservative one",
+              by(d17)["J2"]["status"] == "judged" and c17[0]["status"] == "ungrounded" and all(c["status"] == "ok" for c in c17[1:])
+              and agg17["ungrounded"] == 1 and agg17["faithfulness_conservative"]["den"] == len(c17) and agg17["faithfulness_evaluated"]["den"] == len(c17) - 1)
+checker.check("the validator, the units, the verdict set and the denominators are the ones of section 16: the claims are still exactly the expected units",
+              [u["unit"] for u in ctx2["units"]] == ["hypotheses[0].cause", "hypotheses[0].matches", "hypotheses[0].differs"] and len(ctx4["units"]) == 6
+              and ej.CLAIM_VERDICTS == ("supported", "partial", "unsupported", "contradicted"))
+
+versioned = json.loads((LAB / "judge_config.deepinfra.json").read_text(encoding="utf-8"))
+checker.check("the versioned DeepInfra configuration: only the timeout moved (240); model, reasoning, temperature and max tokens are the ones of the pilot, and it holds only the NAME of the key variable",
+              versioned == {"provider": "deepinfra", "base_url": "https://api.deepinfra.com/v1/openai", "model": "openai/gpt-oss-120b", "api_key_env": "DEEPINFRA_API_KEY",
+                            "reasoning_effort": "medium", "max_tokens": 8192, "temperature": 0, "timeout_s": 240})
+
 for scratch in (key_dir, scratch_out, work, folder, out_dir):  # the test's own scratch folders (synthetic data only)
     shutil.rmtree(scratch, ignore_errors=True)
 checker.finish()

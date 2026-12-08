@@ -260,6 +260,71 @@ def scrub(text: str) -> str:
     return LAB_LABEL.sub("the case", text)
 
 
+# What the pilot showed (42 of 77 items without a valid quote: 37 copied from the text under judgment, 2 with ellipses, 2 with a letter or a
+# final period the Judge changed, 1 paraphrase) is a matter of the INSTRUCTIONS, not of the validator, which stays as strict as the rubric: this
+# block says what an evidence source is and what a quote is. The example is synthetic (no case of the lab).
+CITATION_OBJECT = {"J1": "The passage under judgment is also the only source you may quote: copy from its own text field.",
+                   "J2": "The text under judgment is `hypotheses` (cause, matches, differs). It is the OBJECT of the judgment, never evidence: you must NEVER quote it. "
+                         "The sources are `presented_evidence`, and the `description` or ONE symptom of `current_incident`.",
+                   "J4": "The text under judgment is `report` (summary, message, causes). It is the OBJECT of the judgment, never evidence: you must NEVER quote it. "
+                         "The sources are `context_given_to_reporting`, and the `description` or ONE symptom of `current_incident`."}
+
+
+# After the complementary run (22 of 22 valid verdicts of J4 were `unsupported` for recommendations that restate documented actions): the instructions
+# tied "no copyable excerpt" to `unsupported`. This block says that grounding is a relation of MEANING between the claim and the sources, and that
+# literalness belongs to the quote only. The verdicts, scales, units and the validator are the frozen ones. The examples are synthetic.
+GROUNDING_RECOMMENDATION = ("- A recommendation (remediation step, change, prevention item) is judged by its context and its applicability to this incident, "
+                            "not by its textual similarity to the evidence: it is supported when the sources document the action it recommends (or the "
+                            "change it describes) and that action applies here; it is unsupported when nothing in the sources carries it.")
+
+
+def grounding_protocol(rubric: str) -> str:
+    lines = [
+        "grounding protocol (what the verdicts mean):",
+        "- Grounding is a relation of MEANING between the claim under judgment and the sources. The claim does not have to repeat the wording of the "
+        "evidence: a paraphrase, a translation, a change of verb tense or a reformulation that keeps the meaning can be supported.",
+        "- A change that alters what the source says is not a reformulation: a plan or promise is not an action done, and an event of another incident is "
+        "not an event of this one. Where the claim says more than the source, the verdict is partial (part carried) or unsupported (nothing carried).",
+        "- unsupported = the meaning of the claim is not in the sources (no semantic support); never merely 'no identical wording'. partial = part of the "
+        "meaning is carried. contradicted = the sources say the opposite."]
+    if rubric == "J4":
+        lines.append(GROUNDING_RECOMMENDATION)
+    lines.append("- Synthetic example. Source: \"The team will rotate the expired certificate and add an expiry alert.\" Claim \"Rotate the expired certificate.\" "
+                 "is supported (an instruction restating a documented action; quote the source sentence, which is worded differently). Claim \"Replace the "
+                 "load balancer.\" is unsupported. Claim \"The team rotated the certificate and added the alert.\" is partial or unsupported: the source "
+                 "states a plan, not a completed action. Source \"O servi\u00e7o foi reiniciado \u00e0s 02:10.\" supports the claim \"The service was restarted "
+                 "at 02:10.\" (quote the Portuguese sentence).")
+    return "\n".join(lines)
+
+
+# J1 keeps the wording of the second pass (the semantic adjustment is for J2 and J4 only): the hash of its prompt must not move.
+COPY_RULE = {
+    True: ("- Copy from the source, not from memory. If you cannot find an excerpt that backs a supported, partial or contradicted verdict, that verdict is not "
+           "available: the claim is unsupported, and an unsupported verdict takes an empty quote (\"\"). Never invent or adjust a quote to justify a verdict.",),
+    False: ("- Copy from the source, not from memory. A supported, partial or contradicted verdict needs an excerpt; an unsupported verdict takes an empty quote "
+            "(\"\"). Never invent or adjust a quote to justify a verdict. Failing to find wording you can copy is not a reason for unsupported: look for the "
+            "excerpt that carries the meaning, and answer unsupported only when the sources do not carry it.",
+            "- The literal requirement is on the QUOTE, never on the claim. The quote may be worded differently from the claim (and in another language): it must "
+            "be a literal excerpt of the source that supports the claim.")}
+
+
+def citation_protocol(rubric: str) -> str:
+    return "\n".join([
+        "citation protocol (the lab checks every quote by code, character by character):",
+        "- " + CITATION_OBJECT[rubric],
+        "- A quote is ONE contiguous excerpt copied literally from ONE source: same letters and case, same punctuation, hyphens and spelling. Do not add or "
+        "remove anything at either end (not even a final period). Start and stop where the source does, or inside a sentence, but never by editing it.",
+        "- Never a paraphrase, a summary or a translation. Never an ellipsis (`...` or `…`). Never two excerpts joined: if two excerpts matter, quote the one "
+        "that matters most.",
+        *COPY_RULE[rubric == "J1"],
+        "- Before you answer unsupported, search the sources for it: a statement about what an earlier incident did (matches, differs) is backed by the entry of "
+        "that incident in the evidence. If you find it, the verdict is not unsupported: quote it.",
+        "- Synthetic example. Source: \"The batch job was paused at 03:00 and resumed at 05:00.\" Claim under judgment: \"A pause of the batch job delayed "
+        "the nightly report.\" Valid quote: \"The batch job was paused at 03:00 and resumed at 05:00.\" Invalid: \"A pause of the batch job delayed the "
+        "nightly report.\" (the claim itself), \"The batch job was paused at 03:00 ... resumed at 05:00.\" (ellipsis), \"the batch job was paused at 03:00 "
+        "and resumed at 05:00\" (case changed), \"Job paused 03:00-05:00\" (paraphrase)."])
+
+
 def system_prompt(rubric: str) -> str:
     spec = pk.rubrics_spec()
     entry = spec["rubrics"][rubric]
@@ -273,6 +338,9 @@ def system_prompt(rubric: str) -> str:
                      "the unit text above says; the lab fixes the units, you judge each exactly once.")
     if rubric != "J3":
         lines.append("quote rule: " + spec["common"]["quote_rule"])
+        if rubric in ("J2", "J4"):
+            lines.append(grounding_protocol(rubric))
+        lines.append(citation_protocol(rubric))
     lines += ["Answer with ONE JSON object and nothing else (no markdown), in this shape:", OUTPUT_SHAPE[rubric]]
     return scrub("\n".join(lines))
 

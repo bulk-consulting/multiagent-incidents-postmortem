@@ -17,6 +17,7 @@ Everything experimental for the E7 evaluation lives here. Nothing of it is impor
 | `e7_judge.py` | E3: `JudgeConfig` (provider, model and endpoint are explicit, no default), `OpenAICompatibleClient` (standard library; not run against a real provider yet), prompts from the frozen rubrics, strict validation of the structured answers (types, ranges, ids, literal claims, quotes checked by code, J3 score derived from the parts), one repair turn, provider retries, the per-judgment record, `judge_case` / `judge_batch` / `write_batch` |
 | `e7_judge_metrics.py` | E3: aggregation of the records: the Judge's own health (judged / invalid / judge_error), the not-judged by E2 reason code, and the agents' results (J1; J2/J4 faithfulness, invented remediation, language; J3 graded and contradiction_only apart), never combined |
 | `e7_judge_run.py` | E3: the pilot's entry point (a process of its own): `--pair RESULTS,OBSERVATIONS` (E1 outputs of one run) `--target` plans (no call, nothing written) or, with `--run --config --out-root --prefix`, judges and writes packets, blind key and records (with provenance and summary) |
+| `JUDGE_PROMPT_VERSIONS.md` | E3: prompt versions v1/v2/v3 of the Judge, hashes, experimental evidence and limitations |
 | `judge_config.deepinfra.json` | E3: the initial Judge configuration (DeepInfra, openai/gpt-oss-120b); only the NAME of the key variable, never a key |
 | `tests/` | `test_observe_unit.py`, `test_isolation_unit.py` (stand-ins, no evaluated system); `test_target_equivalence.py` (against the real worktree, offline, about 1 min); `scripts/` (`e2e_cases.py`, `offline_breach.py`, `write_probe.py`, `late_poison.py`, `rejected_run.py`); `faulty_observers.py` (negative controls); E2: `test_cases.py`, `test_metrics.py` (section 11: the Codex E2 counterexamples), `scripts/pt_analyst.py`; E3: `test_judge.py` (simulated Judge, negative controls, loopback HTTP server) |
 
@@ -93,6 +94,30 @@ the write itself would refuse (`e7_isolation.destination`, the rule `safe_write_
 before anything is written. The exact key value the client loaded is masked wherever text persists (raw answers, errors, reasoning, result, every written file)
 and is never sent back to the provider in the repair turn, whatever its format. Validation diagnostics never include a free value of the answer (only its kind and size, or the count of unexpected keys), so no truncated or reformatted copy of a reflected key can escape the mask. A repeated rubric in `--rubrics` is refused before any call, and the preflight also refuses a prefix whose final file names (suffix included) exceed the file system's name or path limit. The recorded configuration includes the sanitized endpoint
 (`scheme://host[:port]/path`) and every operational parameter, and its hash covers them; a `base_url` with credentials, query, parameters or fragment is refused.
+
+**Citation instructions (after the pilot).** In the first pilot (2 development cases) 42 of 77 J1/J2/J4 items had no valid quote: 37 copied the text under judgment,
+2 had ellipses, 2 had a letter or a final period changed, 1 was a paraphrase; the validator had no false positive. The Judge's system prompt for J1, J2 and J4 now has a
+`citation protocol` (`e7_judge.citation_protocol`): the text under judgment is the object and never a source; a quote is one literal contiguous excerpt of one allowed
+source; no paraphrase, ellipsis, join or edited end; without evidence the verdict is `unsupported` with an empty quote, never an invented quote; search before `unsupported`;
+with a synthetic example. The validator, the units, the denominators, the scales and the rubrics did not change. Known limit: an `unsupported` verdict may have an empty quote
+(the rubric), so code cannot check it; in the pilot 3 `matches` that the evidence did support were so judged (reviewed by hand, see the pilot's diagnosis).
+
+**Semantic instructions of J2 and J4 (after the complementary run).** In the complementary J4 run, all 22 valid verdicts were `unsupported` (12 remediation steps, 10 prevention
+items) and the instructions may have contributed (not confirmed): they tied "no excerpt I can copy" to `unsupported`, and the rubric words (`stated`, `not in`) lean literal. J2 and J4 now
+have a `grounding protocol` (`e7_judge.grounding_protocol`): grounding is a relation of MEANING between the claim and the sources; wording need not match; a paraphrase,
+translation, change of tense or reformulation that keeps the meaning can be supported; a plan is not an action done and another incident's event is not this incident's;
+`unsupported` means no semantic support, never "no identical wording"; the literal requirement applies to the QUOTE only, which may be worded differently from the claim;
+in J4 a recommendation is judged by context and applicability. The old sentence that made a missing excerpt `unsupported` was replaced (J2/J4 only; the J1 and J3 prompts are
+byte-identical to the second pass, pinned by hash in the tests). Validator, units, denominators, scales and the frozen rubrics did not change. The offline tests check what the
+prompt says and what the validator accepts; they are NOT evidence that the real model now judges correctly: that is the calibration. The 22 items are not
+automatically false negatives: the 12 remediation steps are written in the past ("Audited ...") while the sources show another incident's PLANS ("We will audit ...") or events,
+so a human must decide them. Timeout adopted for the next evaluations: `timeout_s` 240 in `judge_config.deepinfra.json` (it was 120; the J4 run of the case with 27 units took 154.5 s after three
+timeouts at 120 s); no other model parameter moved. The three prompt versions, their hashes, the evidence and the limitations are in `JUDGE_PROMPT_VERSIONS.md`.
+
+**Requirement for the next REAL runs (pending, not implemented).** The PostgreSQL connection of the evaluated system must be read-only, imposed AND verified, not assumed:
+the pilot relied on the runner's graph using only reads (InMemorySaver, no API storage layer), with nothing enforcing it. Before the next real run: enforce it outside the
+production code (e.g. a read-only database role, or `default_transaction_read_only=on` for the session via the connection options the launcher hands to the run), and verify it
+at the start of the run (a write attempt must be refused by the database) and record the result in the run's provenance.
 
 **Running the pilot, reproducibly** (inputs are the E1 outputs, verified by the E2 when each packet is built):
 
