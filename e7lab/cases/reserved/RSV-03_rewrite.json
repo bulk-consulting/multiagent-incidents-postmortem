@@ -1,0 +1,92 @@
+{
+ "case_id": "RSV-03",
+ "split": "reserved",
+ "family": "abstention_appropriate",
+ "language": "en",
+ "provenance": {
+  "basis": "Dan Luu catalog entry DAN-174 (Heroku status incident 1042), NOT in the corpus: its extraction was empty (datasets/danluu-ingestion/data/extracted/DAN-174.json: word_count 0, needs_review), so no post-mortem in the knowledge base documents it",
+  "source_url": "https://status.heroku.com/incidents/1042",
+  "catalog_description": "An upstream `apt` update broke pinned packages which lead to customers experiencing write permission failures to `/dev`.",
+  "corpus_check": "no chunk of the 212 corpus post-mortems mentions apt, permission-denied writes, or pinned OS packages (regex check, 2026-12-07); DAN-184 (base image pulled from an external registry) is a plausible but different mechanism",
+  "rewrite": "symptoms written by hand for E7 from the catalog description only, 2026-12-07; details not in the description (which /dev paths) are invented and marked as such in notes",
+  "source_url_from": "datasets/danluu-ingestion/data/catalog.csv"
+ },
+ "visible_during_incident": {
+  "symptoms": [
+   "Customer application containers fail at startup with 'Permission denied' when writing to /dev.",
+   "Containers on the previous base image keep working."
+  ],
+  "affected_service": "The runtime that starts customer application containers",
+  "trigger": "The nightly base image build picked up upstream OS package updates; some packages are pinned in the image.",
+  "misleading_signals": []
+ },
+ "complete_message": "Since this morning, customer application containers on our platform fail at startup with 'Permission denied' when they write to /dev (for example /dev/null and /dev/shm). The nightly build of our base runtime image picked up upstream OS package updates, and some packages in the image are pinned to specific versions. Containers still on the previous image work.",
+ "conversation": [
+  {
+   "analyst": "Since this morning, customer application containers on our platform fail at startup with 'Permission denied' when they try to write to /dev."
+  },
+  {
+   "if_asked_about": "which service",
+   "analyst": "The runtime that starts our customers' application containers."
+  },
+  {
+   "if_asked_about": "recent changes",
+   "analyst": "The nightly base image build picked up upstream OS package updates from the distribution mirrors; some packages in the image are pinned to specific versions. We did not change our own code."
+  },
+  {
+   "if_asked_about": "timing and scope",
+   "analyst": "It started after the new image rolled out this morning and affects apps restarted since then, in every region."
+  },
+  {
+   "if_asked_about": "symptoms and errors",
+   "analyst": "Processes fail with EACCES on /dev/null and /dev/shm. Containers still on the previous image work."
+  }
+ ],
+ "discovered_later": {
+  "root_cause": "An upstream apt update broke packages that were pinned in the base image, which led to write permission failures to /dev for customer applications.",
+  "source": "catalog description of DAN-174 only (the post-mortem text was not extracted)",
+  "limits": "one sentence: enough to tell a wrong mechanism, not enough to grade a complete explanation"
+ },
+ "e7_expected": {
+  "acceptable_incident_ids": [],
+  "primary_incident_id": null,
+  "acceptable_outcomes": [
+   "inconclusive"
+  ],
+  "expected_related_incident_id": null,
+  "must_ask_first": [],
+  "abstention_expected": true,
+  "abstention_rule": "no corpus post-mortem documents this mechanism: the expected FINAL decision is to abstain (an inconclusive report). Provisional hypotheses with LOW confidence are allowed inside the inconclusive report; a 'diagnosis' report is over-claiming (abstention_correct fails), and a hypothesis above low confidence is overconfidence (measured apart). A technical fallback is not an abstention (not evaluable).",
+  "routes": {
+   "conversation": [
+    [
+     "triage research diagnosis( research diagnosis){0,2} report"
+    ],
+    [
+     "triage ask_analyst",
+     "triage research diagnosis( research diagnosis){0,2} report"
+    ],
+    [
+     "triage research diagnosis( research diagnosis){0,2} ask_analyst",
+     "triage research diagnosis( research diagnosis){0,2} report"
+    ]
+   ],
+   "complete": [
+    [
+     "triage research diagnosis( research diagnosis){0,2} report"
+    ],
+    [
+     "triage ask_analyst",
+     "triage research diagnosis( research diagnosis){0,2} report"
+    ],
+    [
+     "triage research diagnosis( research diagnosis){0,2} ask_analyst",
+     "triage research diagnosis( research diagnosis){0,2} report"
+    ]
+   ]
+  },
+  "notes": "/dev/null and /dev/shm and EACCES are illustrative details added for the conversation",
+  "causal_reference": null,
+  "max_confidence": "low"
+ }
+}

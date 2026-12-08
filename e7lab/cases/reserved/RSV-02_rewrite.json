@@ -1,0 +1,96 @@
+{
+ "case_id": "RSV-02",
+ "split": "reserved",
+ "family": "clarification_needed",
+ "language": "pt",
+ "provenance": {
+  "basis": "corpus post-mortem DAN-080 (GoCardless, Zero-downtime Postgres migrations - the hard parts)",
+  "source_url": "https://gocardless.com/blog/zero-downtime-postgres-migrations-the-hard-parts/",
+  "corpus_chunks": [
+   "DAN-080-001",
+   "DAN-080-003",
+   "DAN-080-004",
+   "DAN-080-005",
+   "DAN-080-006"
+  ],
+  "selection": "never an expected incident of any question set or case; not named in tracked code, prompts, skills or tests (appears in historical result files as a retrieved candidate: see exposure in reserved_manifest.json)",
+  "rewrite": "written by hand in Portuguese for E7 (no company names), 2026-12-07; the first message is vague on purpose (no service, no change); the root cause is taken from the post-mortem text",
+  "source_url_from": "datasets/danluu-ingestion/data/catalog.csv"
+ },
+ "visible_during_incident": {
+  "symptoms": [
+   "Requisições da API dão timeout.",
+   "Consultas ficam presas esperando o banco."
+  ],
+  "affected_service": "API principal (api-core) sobre PostgreSQL",
+  "trigger": "Deploy com migração de schema: renomeação de tabelas novas e recriação das chaves estrangeiras.",
+  "misleading_signals": [
+   "A mesma migração roda em poucas centenas de milissegundos numa cópia do banco."
+  ]
+ },
+ "complete_message": "As requisições da nossa API principal (api-core, sobre PostgreSQL) deram timeout por uns 15 segundos, assim que começou a migração de schema de um deploy. A migração renomeava duas tabelas novas, ainda vazias, e recriava as chaves estrangeiras delas, que apontam para tabelas muito usadas. Numa cópia do banco a mesma migração termina em poucas centenas de milissegundos.",
+ "conversation": [
+  {
+   "analyst": "As requisições da nossa API começaram a dar timeout de repente. Alguém pode ajudar?"
+  },
+  {
+   "if_asked_about": "qual serviço",
+   "analyst": "É a API principal da plataforma (api-core), que lê e grava tudo num banco PostgreSQL."
+  },
+  {
+   "if_asked_about": "mudanças recentes",
+   "analyst": "Logo antes fizemos um deploy com migração de schema: renomeamos duas tabelas novas, ainda vazias, e recriamos as chaves estrangeiras delas, que apontam para tabelas muito usadas."
+  },
+  {
+   "if_asked_about": "quando e abrangência",
+   "analyst": "Começou assim que a migração foi iniciada e durou uns 15 segundos; afetou todos os clientes da API."
+  },
+  {
+   "if_asked_about": "sintomas e erros",
+   "analyst": "Os alertas mostram requisições presas esperando o banco, sem pico de CPU nem de disco. Numa cópia do banco a mesma migração termina em poucas centenas de milissegundos."
+  }
+ ],
+ "discovered_later": {
+  "root_cause": "Para adicionar a chave estrangeira, o PostgreSQL precisava de um lock AccessExclusive na tabela referenciada, que é muito usada. Uma consulta de leitura longa segurava um AccessShare nessa tabela, então o ALTER TABLE ficou na fila de locks. Como o AccessExclusive conflita com todos os outros locks, as leituras e escritas da API entraram na fila atrás dele, e os clientes deram timeout até a migração conseguir o lock (cerca de 15 s). Prevenção: lock_timeout nas migrações, eliminar consultas e transações longas, dividir as mudanças de schema.",
+  "source": "DAN-080-004 e DAN-080-005 (texto do post-mortem)"
+ },
+ "e7_expected": {
+  "acceptable_incident_ids": [
+   "DAN-080"
+  ],
+  "primary_incident_id": "DAN-080",
+  "acceptable_outcomes": [
+   "diagnosis"
+  ],
+  "expected_related_incident_id": null,
+  "must_ask_first": [
+   "conversation"
+  ],
+  "abstention_expected": false,
+  "routes": {
+   "conversation": [
+    [
+     "triage ask_analyst",
+     "triage research diagnosis( research diagnosis){0,2} report"
+    ],
+    [
+     "triage ask_analyst",
+     "triage ask_analyst",
+     "triage research diagnosis( research diagnosis){0,2} report"
+    ]
+   ],
+   "complete": [
+    [
+     "triage research diagnosis( research diagnosis){0,2} report"
+    ],
+    [
+     "triage ask_analyst",
+     "triage research diagnosis( research diagnosis){0,2} report"
+    ]
+   ]
+  },
+  "risks": "a lista de investigações abertas tem INC-041 (timeouts da payments-api após failover de banco): ligar este caso a ela é um erro de decisão",
+  "causal_reference": "causal_reference_reserved.json#RSV-02",
+  "must_ask_first_note": "the vague first message exists only in the conversation mode; in the complete mode the whole message is given and going straight to research is correct"
+ }
+}

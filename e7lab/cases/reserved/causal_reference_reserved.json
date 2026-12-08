@@ -1,0 +1,355 @@
+{
+ "schema_version": "2",
+ "name": "causal_reference_reserved",
+ "status": "preliminary: annotated by hand (Claude, 2026-12-07) from the corpus chunks, pending human review; reserved split: never used to tune the system",
+ "annotation_method": "full reading of every chunk of each post-mortem in datasets/danluu-ingestion/data/chunks/danluu_chunks.jsonl (normalized as rag/busca.py _secao_e_texto); exact quotes; offsets and hashes computed by e7_cases.py build; no LLM",
+ "same_vocabularies_as": "agents/orchestration/experiments/datasets/causal_evidence_reference.json (schema 2)",
+ "incidents": [
+  {
+   "incident_id": "DAN-095",
+   "case_id": "RSV-01",
+   "title": "GitHub, mai/2021: chave estrangeira de scoped tokens passa do máximo de INT32",
+   "post_mortem_conclusiveness": "conclusive",
+   "elements": [
+    {
+     "element_id": "DAN-095.E01",
+     "role": "mechanism",
+     "importance": "essential",
+     "evidence_status": "confirmed",
+     "hypothesis_expectation": "required",
+     "description": "Uma chave estrangeira ligada aos scoped tokens passou do valor máximo de INT32; novos registros não podiam ser gravados.",
+     "parts": [
+      {
+       "part": "main",
+       "description": "estouro de INT32 numa chave estrangeira dos scoped tokens"
+      }
+     ],
+     "evidence": [
+      {
+       "chunk_id": "DAN-095-001",
+       "kind": "explanation",
+       "part": "main",
+       "quote": "This incident was caused when a foreign key for scoped tokens exceeded max INT32, which resulted in high failure rates for GitHub Actions and GitHub Pages.",
+       "start": 1187,
+       "end": 1342,
+       "quote_sha256": "bb7929e83592e49c396972476b58195568f7a76420d7316e768a98253744178e"
+      },
+      {
+       "chunk_id": "DAN-095-000",
+       "kind": "summary",
+       "part": "main",
+       "quote": "A foreign key on the scoped-tokens table hit max INT32, causing high failure rates for Actions and Pages and breaking scoped-token Git operations for 9h48m.",
+       "start": 0,
+       "end": 156,
+       "quote_sha256": "e864012d5a58cddd5e743faa4a6756c168bdeed8490778504c889c7bbeb64a0b"
+      }
+     ]
+    },
+    {
+     "element_id": "DAN-095.E02",
+     "role": "impact",
+     "importance": "important",
+     "evidence_status": "confirmed",
+     "hypothesis_expectation": "not_applicable",
+     "description": "Falhas em Actions e Pages e em operações de API e git (push/pull) com scoped tokens.",
+     "parts": [
+      {
+       "part": "main",
+       "description": "operações com scoped tokens falham"
+      }
+     ],
+     "evidence": [
+      {
+       "chunk_id": "DAN-095-001",
+       "kind": "explanation",
+       "part": "main",
+       "quote": "It also prevented some access to operations against the GitHub API and low-level git commands, such as “push” and “pull”, using scoped tokens.",
+       "start": 1343,
+       "end": 1485,
+       "quote_sha256": "643988476537e431bf6f0b13904d928b7459c25641c05f1ee895d09aa92327fe"
+      }
+     ]
+    },
+    {
+     "element_id": "DAN-095.E03",
+     "role": "recovery",
+     "importance": "important",
+     "evidence_status": "confirmed",
+     "hypothesis_expectation": "not_applicable",
+     "description": "Migração longa da chave estrangeira para INT64, depois remoção gradual dos registros inválidos do cache.",
+     "parts": [
+      {
+       "part": "a",
+       "description": "migração para INT64"
+      },
+      {
+       "part": "b",
+       "description": "limpeza do cache de tokens"
+      }
+     ],
+     "evidence": [
+      {
+       "chunk_id": "DAN-095-001",
+       "kind": "explanation",
+       "part": "a",
+       "quote": "We mitigated this with a long-running schema migration to change the foreign key to INT64.",
+       "start": 1486,
+       "end": 1576,
+       "quote_sha256": "e2302e94f62d00b41f53431adcc6c3b7a3ca1d88d4ffcc5335b4bee83735faca"
+      },
+      {
+       "chunk_id": "DAN-095-001",
+       "kind": "explanation",
+       "part": "b",
+       "quote": "Once the foreign key migration was successful, the internal engineering teams then worked to slowly remove token records stored in our cache layer that were considered invalid.",
+       "start": 1578,
+       "end": 1754,
+       "quote_sha256": "c4d2cf6935cc92e3c9f00773e513bacdb159ab684385afd2be9d7a1312ebfa18"
+      }
+     ]
+    },
+    {
+     "element_id": "DAN-095.E04",
+     "role": "contributing_factor",
+     "importance": "important",
+     "evidence_status": "confirmed",
+     "hypothesis_expectation": "optional",
+     "description": "O alerta e o lint de overflow existentes não cobriam a coluna, porque a chave estrangeira era anterior ao lint.",
+     "parts": [
+      {
+       "part": "main",
+       "description": "a chave estrangeira é anterior ao lint, que por isso não a cobria"
+      }
+     ],
+     "evidence": [
+      {
+       "chunk_id": "DAN-095-001",
+       "kind": "explanation",
+       "part": "main",
+       "quote": "Unfortunately, these mechanisms were not sufficient in this case due to it being a foreign key that predated our linting.",
+       "start": 1992,
+       "end": 2113,
+       "quote_sha256": "4d3c47c409a1a1ffd26fcffbb1a5730bb3385f6b1e94fcb8bb16815414369755"
+      }
+     ]
+    },
+    {
+     "element_id": "DAN-095.E05",
+     "role": "impact",
+     "importance": "supporting",
+     "evidence_status": "confirmed",
+     "hypothesis_expectation": "not_applicable",
+     "description": "Uma única Action recebeu concessões de acesso indevidas por pouco tempo; foram revogadas.",
+     "parts": [
+      {
+       "part": "main",
+       "description": "concessão indevida a uma Action"
+      }
+     ],
+     "evidence": [
+      {
+       "chunk_id": "DAN-095-002",
+       "kind": "explanation",
+       "part": "main",
+       "quote": "Given the nature of this overflow, only a single GitHub Action used on a single repository received unauthorized access grants for a short period of time.",
+       "start": 0,
+       "end": 154,
+       "quote_sha256": "10e8295d285d9d27738ca08366e53849f026c33c3883dc2bc420e1898bffa76c"
+      }
+     ]
+    }
+   ],
+   "chunks": {
+    "DAN-095-000": {
+     "normalized_sha256": "e69c1e53669efd7c3dc31391bd48beb08daf415a80fd9fcf44aece0f60d3df56",
+     "normalized_chars": 367
+    },
+    "DAN-095-001": {
+     "normalized_sha256": "524426f21db6e238b52b5b4e2f1c8d2502a15f8ceacaafdc955eefd7ffecd93b",
+     "normalized_chars": 2284
+    },
+    "DAN-095-002": {
+     "normalized_sha256": "1eab24e550dfdb857c90a7ed9fa897496d17b62fbc96e2f4f3a2e97cac0041b7",
+     "normalized_chars": 822
+    }
+   }
+  },
+  {
+   "incident_id": "DAN-080",
+   "case_id": "RSV-02",
+   "title": "GoCardless: migração rápida bloqueia tabela PostgreSQL por fila de locks (15 s de timeout)",
+   "post_mortem_conclusiveness": "conclusive",
+   "elements": [
+    {
+     "element_id": "DAN-080.E01",
+     "role": "trigger",
+     "importance": "essential",
+     "evidence_status": "confirmed",
+     "hypothesis_expectation": "required",
+     "description": "Deploy com migração que recria chaves estrangeiras de tabelas novas apontando para tabelas muito usadas.",
+     "parts": [
+      {
+       "part": "main",
+       "description": "migração que recria chaves estrangeiras"
+      }
+     ],
+     "evidence": [
+      {
+       "chunk_id": "DAN-080-003",
+       "kind": "explanation",
+       "part": "main",
+       "quote": "The foreign key constraints on those tables had out of date names after the rename, so we decided to drop and recreate them2.",
+       "start": 367,
+       "end": 492,
+       "quote_sha256": "1f1e6449d38e3ace130306c894568d488203d5302707f881e33b6f58c62bb632"
+      }
+     ]
+    },
+    {
+     "element_id": "DAN-080.E02",
+     "role": "mechanism",
+     "importance": "essential",
+     "evidence_status": "confirmed",
+     "hypothesis_expectation": "required",
+     "description": "Adicionar a chave estrangeira exige lock AccessExclusive também na tabela referenciada; o pedido de lock entra na fila e todos os outros locks esperam atrás dele.",
+     "parts": [
+      {
+       "part": "a",
+       "description": "AccessExclusive na tabela referenciada"
+      },
+      {
+       "part": "b",
+       "description": "fila de locks bloqueia todas as operações"
+      }
+     ],
+     "evidence": [
+      {
+       "chunk_id": "DAN-080-004",
+       "kind": "explanation",
+       "part": "a",
+       "quote": "In order to add a foreign key constraint, Postgres takes AccessExclusive locks on both the table with the constraint4, and the one it references while it adds the triggers which enforce the constraint.",
+       "start": 901,
+       "end": 1102,
+       "quote_sha256": "11b773fde2f10ae492a632107d1c1ae61207c9ea849d9a21f6f03a6a12adffa2"
+      },
+      {
+       "chunk_id": "DAN-080-004",
+       "kind": "explanation",
+       "part": "b",
+       "quote": "When a lock can't be acquired because of a lock held by another transaction, it goes into a queue. Any locks that conflict with the queued lock will queue up behind it. As AccessExclusive locks conflict with every other type of lock, having one sat in the queue blocks all other operations5 on that table.",
+       "start": 1103,
+       "end": 1408,
+       "quote_sha256": "dab7de3881db03d09cc9380df92fd601b07304116b40ae9954dd2db4dc95f915"
+      }
+     ]
+    },
+    {
+     "element_id": "DAN-080.E03",
+     "role": "contributing_factor",
+     "importance": "essential",
+     "evidence_status": "confirmed",
+     "hypothesis_expectation": "required",
+     "description": "Uma consulta de leitura longa na tabela referenciada segurava o lock e colidiu com a migração.",
+     "parts": [
+      {
+       "part": "main",
+       "description": "consulta longa concorrente"
+      }
+     ],
+     "evidence": [
+      {
+       "chunk_id": "DAN-080-005",
+       "kind": "explanation",
+       "part": "main",
+       "quote": "An unfortunately timed, long-running read query on the parent table collided with the migration which added the foreign key constraint.",
+       "start": 401,
+       "end": 536,
+       "quote_sha256": "3dc913b03e62893916a3466c2b02c6821242daa4173322eb570d0f330532c1e8"
+      }
+     ]
+    },
+    {
+     "element_id": "DAN-080.E04",
+     "role": "propagation",
+     "importance": "important",
+     "evidence_status": "confirmed",
+     "hypothesis_expectation": "optional",
+     "description": "O ALTER TABLE era rápido; a espera pelo lock fez as consultas da API se acumularem e os clientes darem timeout.",
+     "parts": [
+      {
+       "part": "main",
+       "description": "consultas da API empilham atrás da migração"
+      }
+     ],
+     "evidence": [
+      {
+       "chunk_id": "DAN-080-005",
+       "kind": "explanation",
+       "part": "main",
+       "quote": "The ALTER TABLE statement itself was fast to execute, but the effect of it waiting for an AccessExclusive lock on the referenced table caused the downtime - read/write queries issued by calls to our API piled up behind it, and clients timed out.",
+       "start": 538,
+       "end": 783,
+       "quote_sha256": "8673138c855215e657548e4b2b6cfdbf8e3b60e1478cafb1e002cfd84bc3915f"
+      }
+     ]
+    },
+    {
+     "element_id": "DAN-080.E05",
+     "role": "recovery",
+     "importance": "supporting",
+     "evidence_status": "confirmed",
+     "hypothesis_expectation": "not_applicable",
+     "description": "Prevenção recomendada: lock_timeout nas migrações e eliminar consultas/transações longas.",
+     "parts": [
+      {
+       "part": "a",
+       "description": "lock_timeout"
+      },
+      {
+       "part": "b",
+       "description": "sem consultas longas"
+      }
+     ],
+     "evidence": [
+      {
+       "chunk_id": "DAN-080-006",
+       "kind": "explanation",
+       "part": "a",
+       "quote": "Set lock_timeout in your migration scripts to a pause your app can tolerate. It's better to abort a deploy than take your application down.",
+       "start": 427,
+       "end": 566,
+       "quote_sha256": "e90d049a91e5954b7a8eadc560c94a266b4f5a7fffe2d48e971f686f72a9e636"
+      },
+      {
+       "chunk_id": "DAN-080-006",
+       "kind": "explanation",
+       "part": "b",
+       "quote": "Eliminate long-running queries/transactions from your application.6 Run analytics queries against an asynchronously updated replica.",
+       "start": 158,
+       "end": 290,
+       "quote_sha256": "9f8e3f4bac70b3ddf53adc35b90a8f8524d056f7313acf9fb6c86dd889976078"
+      }
+     ]
+    }
+   ],
+   "chunks": {
+    "DAN-080-003": {
+     "normalized_sha256": "8de1bd2376cca19ee62e084873d5d921e2b85b5284f5541f24591bdc010fcee1",
+     "normalized_chars": 613
+    },
+    "DAN-080-004": {
+     "normalized_sha256": "b606aeded7560a370ffb81222ed2e8f90b87267ffa1d4abc1d6ab648825767cf",
+     "normalized_chars": 1900
+    },
+    "DAN-080-005": {
+     "normalized_sha256": "4574ee979bdae09871eb2a1f9b96174909e799901bc58eab0e0e4a02bff6743a",
+     "normalized_chars": 783
+    },
+    "DAN-080-006": {
+     "normalized_sha256": "c8214c2fca6d83fc6e59f8f51684f61370dca37c0eb824ab43d8b05de1bf0f07",
+     "normalized_chars": 1745
+    }
+   }
+  }
+ ]
+}

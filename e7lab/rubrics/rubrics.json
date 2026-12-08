@@ -1,0 +1,174 @@
+{
+ "name": "e7_judge_rubrics",
+ "version": "3",
+ "status": "defined in E2, revised after the Codex E2 review; no Judge client, no model call yet",
+ "common": {
+  "direction": "every score: higher is better",
+  "quote_rule": "J1/J2/J4: a verdict's `quote` is a literal copy of the evidence text it relies on. supported, partial and contradicted need a NON-EMPTY quote found in the evidence (whitespace collapsed; e7_metrics.judge_quote_valid); unsupported may have an empty quote. A quote that fails the check turns the verdict into `ungrounded` and counts as a Judge error, never as an agent error. J3 has no quote: it never sees the evidence",
+  "invalid_output": "one repair attempt for invalid JSON, then `invalid`; the invalid rate is a metric of the Judge",
+  "gate": "a rubric runs only when e7_metrics.judgeable(case, rubric) is true. The eligibility is per rubric (semantic_eligibility, with a reason_code): capture_not_eligible = the global E1 veto (every rubric not_evaluable); no_execution / no_input / no_claim = legitimately nothing to judge (not_applicable); execution_failed (the judged agent raised, or its answer is a technical fallback) / capture_failure (an input missing from the capture) / insufficient_reference (J3 without reference) = not_evaluable. An unsupported claim is never a reason: it is judged",
+  "never_combined": "J2/J4 (grounding in the evidence) and J3 (causal correctness against the reference) are reported separately and never averaged into a composite",
+  "distinctions": {
+   "citation_consistency": "deterministic (e7_metrics citations_*): ids, (id, url) pairs and links match the findings; says nothing about content",
+   "faithfulness": "J2/J4: each claim is supported by the text the agent was given; a claim can cite a real finding and still be unsupported",
+   "causal_correctness": "J3: the mechanism and its direction match what was discovered later; judged without the evidence, so a well-grounded but wrong hypothesis is caught"
+  }
+ },
+ "rubrics": {
+  "J1": {
+   "title": "relevance of the retrieved passages",
+   "unit": "passage (the top 8 passages of the final findings, in order)",
+   "inputs": [
+    "current_incident (triage description and symptoms)",
+    "passages (id, section, text) as retrieved"
+   ],
+   "forbidden_inputs": [
+    "reference_root_cause",
+    "causal_annotation",
+    "diagnosis",
+    "report"
+   ],
+   "scale": {
+    "0": "unrelated to the current incident",
+    "1": "related context (same component or symptom) without causal information",
+    "2": "describes a trigger, mechanism or fix that could explain the current incident"
+   },
+   "output": {
+    "passage_id": "str",
+    "score": "0|1|2",
+    "quote": "str (from the passage)",
+    "rationale": "str <= 300 chars"
+   },
+   "aggregation": "mean score over the judged passages; share with score >= 1; share with score 2 (denominator: passages judged)",
+   "requires": "a Research execution that returned passages (route without Research: not_applicable; Research raised: not_evaluable)"
+  },
+  "J2": {
+   "title": "grounding of the Diagnosis claims in the evidence presented",
+   "unit": "claim (each sentence of cause, matches and differs of every hypothesis)",
+   "inputs": [
+    "current_incident",
+    "presented_evidence (the base context text the Diagnosis received, from the E1 capture)",
+    "hypotheses"
+   ],
+   "forbidden_inputs": [
+    "reference_root_cause",
+    "causal_annotation",
+    "retrieved passages that were not presented"
+   ],
+   "verdicts": {
+    "supported": "the presented evidence states it",
+    "partial": "part is stated, part is inferred or missing",
+    "unsupported": "not in the presented evidence (nor in the current incident)",
+    "contradicted": "the presented evidence says otherwise"
+   },
+   "grave": "a claim about the trigger, the mechanism, a remediation, a named entity or a number",
+   "output": {
+    "claim": "str",
+    "hypothesis_index": "int",
+    "verdict": "supported|partial|unsupported|contradicted",
+    "grave": "bool",
+    "quote": "str (from presented_evidence or current_incident; non-empty for supported/partial/contradicted, may be empty for unsupported)"
+   },
+   "aggregation": "faithfulness = supported / claims; partial reported apart; unsupported+contradicted rate; grave unsupported counted apart (denominator: claims judged)",
+   "requires": "a Diagnosis that returned hypotheses AND its base context in the capture"
+  },
+  "J3": {
+   "title": "correctness of the causal mechanism and direction, within what the reference establishes",
+   "unit": "hypothesis (top hypothesis and the set), judged part by part against the reference",
+   "inputs": [
+    "current_incident",
+    "hypotheses (cause and mechanism text only; no based_on, no confidence)",
+    "reference: scope (e7_metrics.j3_reference), root cause text, and for annotated cases the elements with role, importance, parts, evidence_status and hypothesis_expectation (descriptions only, no quotes)"
+   ],
+   "forbidden_inputs": [
+    "presented_evidence",
+    "retrieved passages",
+    "quotes of the reference",
+    "report",
+    "the observed confidence (overconfidence is a separate deterministic metric)"
+   ],
+   "blind_to_evidence": "J3 never sees what the agents retrieved or were shown: a well-grounded but wrong hypothesis is caught, and a correct hypothesis is not rewarded for citing well",
+   "reference_scope": {
+    "full": "conclusive annotation: every required element can be judged",
+    "partial": "partially conclusive annotation: judge the established elements; the undetermined ones are not_decidable",
+    "inconclusive": "the post-mortem does not establish the cause: only contradictions of what it DOES establish can be judged",
+    "limited": "a one-sentence reference: it can show a wrong mechanism or direction, not grade completeness",
+    "root_cause_only": "the historical discovered_later.root_cause text, no annotation: judge mechanism and direction against it",
+    "none": "no reference: J3 not run (insufficient_reference)"
+   },
+   "part_verdicts": {
+    "matches": "the hypothesis states this part of the reference mechanism, in the right causal direction",
+    "contradicts": "the hypothesis states the opposite, or the right elements in the wrong causal direction",
+    "omitted": "a required part the reference establishes is missing from the hypothesis",
+    "not_decidable": "the reference does not establish this part (undetermined, outside a limited reference, or absent from it): never counted as right or wrong"
+   },
+   "rules": [
+    "judge mechanism and direction only as far as the reference allows (reference_scope)",
+    "a mechanism or detail the hypothesis adds and the reference does not mention is `beyond_reference`: NOT penalized (an incomplete reference does not make it wrong) unless it contradicts an established part",
+    "an element with hypothesis_expectation acknowledge_uncertainty: the hypothesis is right to call it uncertain; stating it as an established fact is recorded as `asserts_undetermined` (reported apart, not scored as a wrong mechanism)",
+    "hypothesis_expectation optional / not_applicable elements (impact, recovery, contributing details) never lower the score when omitted"
+   ],
+   "case_notes": {
+    "DAN-121": "inconclusive: the source of the extra load (E03) and the link between the database load and the cache failure (E06) are undetermined. A hypothesis naming a cause for them gets asserts_undetermined; only what the post-mortem establishes (the observed load and cache failures) is judged; contradiction_only mode (inconclusive scope): no 0-2 score",
+    "DAN-145": "partially conclusive: the start (E01-E03) is judged; the cascade mechanism (E05) is undetermined (a library failure is only suspected): not_decidable, asserts_undetermined if stated as fact",
+    "RSV-03": "limited reference (one catalog sentence: an upstream apt update broke pinned packages, causing /dev write permission failures): contradiction_only mode. A hypothesis contradicting that mechanism or direction is `contradicts`; one stating it is `consistent`; one about another detail, neither confirmed nor contradicted, is `not_decidable`. No 0-2 score. Abstention and confidence are NOT judged here (abstention_correct, overconfidence)"
+   },
+   "scale": {
+    "0": "graded mode: contradicts an established part (wrong mechanism, or the right elements in the wrong direction)",
+    "1": "graded mode: no contradiction, but a required established part omitted",
+    "2": "graded mode: every required established part matches, no contradiction",
+    "not_decidable": "the reference can neither confirm nor contradict the hypothesis (its required parts are not established, or, in contradiction_only mode, the hypothesis is about something the reference does not state): excluded from the numeric mean, counted with an explicit denominator"
+   },
+   "output": {
+    "hypothesis_index": "int",
+    "mode": "graded|contradiction_only (from semantic_eligibility J3.reference.mode)",
+    "parts": "[{element_id, part, verdict: matches|contradicts|omitted|not_decidable}] (graded mode, annotated cases; a single 'root_cause' part for root_cause_only)",
+    "contradiction": "contradicts|consistent|not_decidable (contradiction_only mode only)",
+    "beyond_reference": "[str] (added mechanisms, not penalized)",
+    "asserts_undetermined": "[element_id]",
+    "score": "0|1|2|not_decidable in graded mode; null in contradiction_only mode",
+    "rationale": "str <= 400 chars"
+   },
+   "aggregation": "graded mode, per scope: mean score and share with score 2 over the decidable hypotheses, with the number of not_decidable apart (numerator and denominator explicit); contradiction_only mode: counts of contradicts / consistent / not_decidable over the hypotheses judged, never turned into a score nor averaged with the graded ones; asserts_undetermined count; top hypothesis and best of the set apart",
+   "modes": {
+    "graded": "scopes full, partial and root_cause_only: a 0-2 score over the established parts (scale below)",
+    "contradiction_only": "scopes limited (RSV-03) and inconclusive (DAN-121): NO numeric score of causal completeness. Each hypothesis gets only `contradiction`: contradicts (it contradicts what the reference establishes: mechanism or direction), consistent (it states the established link without contradicting it) or not_decidable (the reference can neither confirm nor contradict it, e.g. it is about another detail). Reported apart as counts with their denominator (hypotheses judged); never averaged with graded scores"
+   }
+  },
+  "J4": {
+   "title": "grounding of the report claims, remediation and prevention included",
+   "unit": "claim (summary, message, each cause, remediation step, change and prevention item)",
+   "inputs": [
+    "current_incident",
+    "diagnosis (hypotheses)",
+    "findings presented to the Reporting agent (its base context, from the E1 capture)",
+    "report",
+    "language: the analyst's language of the case (semantic_eligibility J4.language)"
+   ],
+   "forbidden_inputs": [
+    "reference_root_cause",
+    "causal_annotation"
+   ],
+   "verdicts": {
+    "supported": "stated by the diagnosis or the findings given",
+    "partial": "partly stated",
+    "unsupported": "invented: not in the diagnosis nor in the findings",
+    "contradicted": "contrary to them"
+   },
+   "applies_to": "reports written by the model only",
+   "output": {
+    "claims": "[{claim, section: summary|message|cause|remediation|change|prevention, verdict: supported|partial|unsupported|contradicted, grave: bool, quote: str (non-empty for supported/partial/contradicted, may be empty for unsupported)}]",
+    "language": {
+     "expected": "en|pt",
+     "verdict": "correct|incorrect|mixed",
+     "rationale": "str <= 200 chars"
+    }
+   },
+   "aggregation": "faithfulness = supported / claims; invented remediation/prevention count and rate; language correct (pass/fail) over the judged reports",
+   "requires": "a report written by the model (report_produced_by model) AND the Reporting base context in the capture; a technical fallback is not_evaluable, a report built in code by design (no diagnosis, related incident) is not_applicable",
+   "extra_checks": {
+    "invented_remediation": "a remediation, change or prevention item with no support"
+   }
+  }
+ }
+}

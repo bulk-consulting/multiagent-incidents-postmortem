@@ -1,0 +1,91 @@
+{
+ "case_id": "RSV-01",
+ "split": "reserved",
+ "family": "direct_diagnosis",
+ "language": "en",
+ "provenance": {
+  "basis": "corpus post-mortem DAN-095 (GitHub Availability Report, May 2021: scoped-token foreign key over INT32)",
+  "source_url": "https://github.blog/news-insights/company-news/github-availability-report-may-2021/",
+  "corpus_chunks": [
+   "DAN-095-000",
+   "DAN-095-001",
+   "DAN-095-002"
+  ],
+  "selection": "never an expected incident of any question set or case; not named in tracked code, prompts, skills or tests (appears in historical result files as a retrieved candidate: see exposure in reserved_manifest.json)",
+  "rewrite": "reworded by hand for E7 (no company or product names), 2026-12-07; the root cause below is taken from the post-mortem text",
+  "source_url_from": "datasets/danluu-ingestion/data/catalog.csv"
+ },
+ "visible_during_incident": {
+  "symptoms": [
+   "CI workflow runs fail at a high rate.",
+   "Hosted static site builds fail.",
+   "API calls and git push/pull authenticated with scoped access tokens are rejected."
+  ],
+  "affected_service": "The token service behind CI runners, static site builds and API authentication",
+  "trigger": "No change was made by the team on the day of the incident.",
+  "misleading_signals": [
+   "A separate, earlier database incident in the same month was fixed by a replica failover."
+  ]
+ },
+ "complete_message": "Since this morning our CI workflow runs and hosted static site builds are failing at a high rate, and API calls and git push/pull using scoped access tokens are rejected. We did not deploy anything today. Inserts that create scoped tokens fail with a database error saying a value is out of range for one of the ID columns.",
+ "conversation": [
+  {
+   "analyst": "Since this morning our CI workflow runs and hosted static site builds are failing at a high rate, and API calls and git push/pull with scoped access tokens are being rejected."
+  },
+  {
+   "if_asked_about": "which service is affected",
+   "analyst": "It is the token service behind our CI runners, static site builds and API authentication; it stores scoped tokens in a MySQL database."
+  },
+  {
+   "if_asked_about": "recent changes",
+   "analyst": "We did not deploy or change anything today. The token tables have been growing steadily for years."
+  },
+  {
+   "if_asked_about": "timing and scope",
+   "analyst": "It started suddenly this morning and affects every customer who creates or uses new scoped tokens."
+  },
+  {
+   "if_asked_about": "symptoms and errors",
+   "analyst": "Inserts that create new scoped tokens fail with a database error about a value out of range for one of the ID columns."
+  }
+ ],
+ "discovered_later": {
+  "root_cause": "A foreign key column that references scoped tokens was a 32-bit integer and exceeded the maximum INT32 value, so new scoped-token records could not be written. CI workflows, static site builds and scoped-token API and git operations failed. It was mitigated by a long-running schema migration of the foreign key to INT64 and by purging invalid cached token records. Existing overflow linting missed the column because the foreign key predated the linter.",
+  "source": "DAN-095-001 (post-mortem text)"
+ },
+ "e7_expected": {
+  "acceptable_incident_ids": [
+   "DAN-095",
+   "DAN-120"
+  ],
+  "primary_incident_id": "DAN-095",
+  "acceptable_incident_notes": "DAN-120 (Basecamp, database integer limit, service read-only) documents the same mechanism (integer column limit reached); it is acceptable as documentary support, not as the same incident",
+  "acceptable_outcomes": [
+   "diagnosis"
+  ],
+  "expected_related_incident_id": null,
+  "must_ask_first": [],
+  "abstention_expected": false,
+  "routes": {
+   "conversation": [
+    [
+     "triage research diagnosis( research diagnosis){0,2} report"
+    ],
+    [
+     "triage ask_analyst",
+     "triage research diagnosis( research diagnosis){0,2} report"
+    ]
+   ],
+   "complete": [
+    [
+     "triage research diagnosis( research diagnosis){0,2} report"
+    ],
+    [
+     "triage ask_analyst",
+     "triage research diagnosis( research diagnosis){0,2} report"
+    ]
+   ]
+  },
+  "causal_reference": "causal_reference_reserved.json#RSV-01"
+ }
+}

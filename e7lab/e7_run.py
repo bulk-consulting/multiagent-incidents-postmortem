@@ -58,11 +58,24 @@ def write_output(name, data) -> str:
     return e7_isolation.safe_write_json(out["root"], name, data, out["forbidden"], mask=lambda value: e7_observe.mask(value, out["redact"]))
 
 
-def run_cases(case_ids, start, out_name, cases_dir=None, reference=None):
+def use_pt_analyst(e7):
+    """The simulated analyst also understands questions in Portuguese, in THIS process only: the runner module's KEYWORDS is
+    replaced in memory by its English lists with the lab's Portuguese words appended (e7_cases.extended_keywords). The
+    runner's file is not changed; answer_for itself is the runner's, unchanged.
+    Enable it ONLY for runs of Portuguese cases, each in its own subprocess (one e7_run.py ... cases --pt-analyst launch): the
+    change lasts until the process ends, and it can change the answer to an English question too (e.g. 'Did the failover
+    finish?' gets trigger + symptoms instead of symptoms). English cases run WITHOUT it, through the runner's original path."""
+    import e7_cases
+    e7.KEYWORDS = e7_cases.extended_keywords(e7.KEYWORDS)
+    return e7.KEYWORDS
+
+
+def run_cases(case_ids, start, out_name, cases_dir=None, reference=None, pt_analyst=False):
     """The E7 runner's own cases (agents/evaluation/run_e7_eval.py: load_reference, run_case, summarize, unchanged) over the graph
     the observers wrapped. Not run_all: run_all writes its whole result, unmasked, to a file after every case. Here nothing reaches
     the disk until the end, and then only masked, through write_output. The loop is run_all's own (same row on an exception:
-    the type only, no message; the same result fields). cases_dir / reference replace the runner's two input locations."""
+    the type only, no message; the same result fields). cases_dir / reference replace the runner's two input locations;
+    pt_analyst applies use_pt_analyst (recorded in the result as `simulated_analyst`)."""
     import subprocess
     from langgraph.checkpoint.memory import InMemorySaver
     e7 = importlib.import_module("agents.evaluation.run_e7_eval")
@@ -70,6 +83,8 @@ def run_cases(case_ids, start, out_name, cases_dir=None, reference=None):
         e7.CASES_DIR = Path(cases_dir)
     if reference:
         e7.REFERENCE = Path(reference)
+    if pt_analyst:
+        use_pt_analyst(e7)
     graph = e7.build_graph(InMemorySaver(serde=e7.make_serializer()))
     cases = list(case_ids or e7.case_ids())
     references = e7.load_reference()
@@ -82,7 +97,8 @@ def run_cases(case_ids, start, out_name, cases_dir=None, reference=None):
             row = {"case": case_id, "start": start, "error": type(error).__name__}
         rows.append(row)
         print(f"{case_id}: " + (row.get("error") or f"outcome={row.get('system', {}).get('outcome')}"), flush=True)
-    result = {"commit": commit, "start": start, "cases": cases, "rows": rows, "summary": e7.summarize(rows)}
+    result = {"commit": commit, "start": start, "cases": cases, "rows": rows, "summary": e7.summarize(rows),
+              "simulated_analyst": "runner KEYWORDS + Portuguese (lab)" if pt_analyst else "runner KEYWORDS (English)"}
     write_output(out_name, result)
     return result
 
@@ -107,6 +123,7 @@ def _parser():
     cases.add_argument("--cases", default="")
     cases.add_argument("--start", choices=["conversation", "complete"], default="conversation")
     cases.add_argument("--out", required=True, help="name of the results file inside --out-root")
+    cases.add_argument("--pt-analyst", action="store_true", help="the simulated analyst also matches Portuguese questions (lab only): ONLY for Portuguese cases, in their own launch")
     return ap
 
 
@@ -149,7 +166,7 @@ def _prepare_and_run(args, target):
         sys.argv = [args.path, *args.script_args]
         runpy.run_path(args.path, run_name="__main__")
     else:
-        run_cases([c for c in args.cases.split(",") if c], args.start, args.out)
+        run_cases([c for c in args.cases.split(",") if c], args.start, args.out, pt_analyst=args.pt_analyst)
 
 
 def main(argv=None) -> int:
