@@ -30,21 +30,23 @@ def triage_node(state: dict) -> dict:
     """Runs the Triage agent on the analyst message. Returns only the state keys it changes."""
     start = time.time()
 
-    # 1. Run the agent. If it fails (the model is down, or no valid answer in 5 turns), the graph does not
-    #    break: triage_result is None, and the graph ends with an inconclusive report.
+    # 1. Run the agent
     try:
         result = run_agent(state["description"])
     except Exception as error:
-        update = {"triage_result": None}
-        update.update(trace_error("triage", start, error))  # adds the "errors" and "trace" keys
-        return update
+        # If errors:
+        triage_state_update = {"triage_result": None}
+        triage_state_update.update(trace_error("triage", start, error))  # adds the "errors" and "trace" keys
+        return triage_state_update
 
-    # 2. Update State: What the other nodes read from the state.
-    update = {"triage_result": result, "symptoms": result.symptoms}
+    # 2. triage_state_update: what Triage sends to the shared state. The other nodes read it from there.
+    triage_state_update = {"triage_result": result, "symptoms": result.symptoms}
     if not result.enough_information:
-        update["pending_questions"] = result.missing_information
+        triage_state_update["pending_questions"] = result.missing_information
 
-    # 3. Terminal Logs, for example "enough information: True; symptoms: 2".
+    # Terminal Logs: for example "enough information: True; symptoms: 2". 
     summary = f"enough information: {result.enough_information}; symptoms: {len(result.symptoms)}"
-    update.update(trace_step("triage", start, summary))  # adds the "trace" key
-    return update
+    triage_state_update.update(trace_step("triage", start, summary))  # adds the "trace" key
+    
+    # Triage returns only the values it wants to update in the shared state
+    return triage_state_update
