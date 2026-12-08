@@ -127,7 +127,10 @@ try:
     graph.run_research, graph.run_diagnosis = research, lambda *_args: next(diagnosis_answers)
     graph.run_reporting = reporting_node_module.reporting_node  # the real Reporting node...
     reporting_node_module.run_reporting_agent = reporting_agent  # ...whose model call fails
-    incident_service.get_graph.cache_clear()
+    # The service builds the graph on every run_graph call (since 2026-12-03 there is no cached graph to clear), so the
+    # agents patched above are the ones the graph uses. The counter keeps that guarantee under test.
+    graph_builds, real_build_graph = [], incident_service.build_graph
+    incident_service.build_graph = lambda *args, **kwargs: (graph_builds.append(1), real_build_graph(*args, **kwargs))[1]
 
     log_buffer = io.StringIO()
     handler = logging.StreamHandler(log_buffer)
@@ -138,7 +141,9 @@ try:
         state = incident_service.run_graph("INC-SEC-1", ["reads fail on the object store after a config push"])
     finally:
         service_log.removeHandler(handler)
-        incident_service.get_graph.cache_clear()
+        incident_service.build_graph = real_build_graph
+    checker.check("run_graph builds the graph itself, once per call (no cached graph that could hold unpatched agents)",
+                  len(graph_builds) == 1, str(graph_builds))
     log_text = log_buffer.getvalue()
     nodes = [e["node"] for e in state.get("errors", [])]
     checker.check("the flow did not break: the Research and Reporting errors are recorded, there is a report",
@@ -257,12 +262,10 @@ try:
         log_buffer = io.StringIO()
         handler = logging.StreamHandler(log_buffer)
         service_log.addHandler(handler)
-        incident_service.get_graph.cache_clear()
         try:
             state = incident_service.run_graph("INC-SEC-2", ["reads fail on the object store after a config push"])
         finally:
             service_log.removeHandler(handler)
-            incident_service.get_graph.cache_clear()
         outside = json.dumps({k: state.get(k) for k in ("report_problems", "errors")}) + log_buffer.getvalue()
         checker.check(f"{name}: no 8-character fragment of it in report_problems, errors or the API log",
                       fragments(secret, outside) == [], str(fragments(secret, outside)[:4]))
@@ -296,12 +299,10 @@ try:
     log_buffer = io.StringIO()
     handler = logging.StreamHandler(log_buffer)
     service_log.addHandler(handler)
-    incident_service.get_graph.cache_clear()
     try:
         state = incident_service.run_graph("INC-SEC-3", ["reads fail on the object store after a config push"])
     finally:
         service_log.removeHandler(handler)
-        incident_service.get_graph.cache_clear()
     outside = json.dumps({k: state.get(k) for k in ("report_problems", "errors")}) + log_buffer.getvalue()
     checker.check("the Codex case: no 8-character fragment of the key in report_problems, errors or the API log",
                   fragments(key, outside) == [], str(fragments(key, outside)[:4]))
