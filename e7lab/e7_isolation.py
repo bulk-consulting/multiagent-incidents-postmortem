@@ -164,13 +164,18 @@ class WriteRefused(Exception):
     """A destination the lab refuses to write to."""
 
 
-def safe_write_json(out_root, name, data, forbidden_roots, mask=None) -> str:
-    """Writes `data` (masked structurally first, then dumped) to out_root/name and returns the real path.
-    Refused (WriteRefused, nothing written): out_root missing, a symlink or inside a forbidden root (the evaluated tree); a name
-    that is absolute or leaves out_root; a destination whose real path (symlinks resolved) is outside out_root or inside a
-    forbidden root; any existing destination (file, folder, symlink, dangling or not): no overwrite, no collision.
-    The file is created atomically (O_EXCL, O_NOFOLLOW), readable by the owner only."""
-    import json
+def _limit(folder, which: str, default: int) -> int:
+    try:
+        return os.pathconf(folder, which)
+    except (OSError, ValueError, AttributeError):
+        return default
+
+
+def destination(out_root, name, forbidden_roots) -> str:
+    """The real path safe_write_json would create for `name`, or WriteRefused: out_root missing, a symlink or inside a forbidden root (the
+    evaluated tree); a name that is absolute or leaves out_root; a destination whose real path (symlinks resolved) is outside out_root or inside
+    a forbidden root; any existing destination (file, folder, symlink, dangling or not): no overwrite, no collision. Creates nothing: a caller
+    that must know BEFORE it spends anything (the Judge's pilot) asks here, with the very rules the write itself applies."""
     root = Path(out_root)
     if root.is_symlink() or not root.is_dir():
         raise WriteRefused(f"output folder is missing or a symlink: {root}")
@@ -180,13 +185,34 @@ def safe_write_json(out_root, name, data, forbidden_roots, mask=None) -> str:
         raise WriteRefused("output folder is inside a protected tree")
     if os.path.isabs(str(name)) or not str(name) or ".." in Path(name).parts:
         raise WriteRefused(f"destination name must be relative and stay inside the output folder: {name}")
-    destination = os.path.join(real_root, str(name))
-    parent = os.path.realpath(os.path.dirname(destination))
-    real = os.path.join(parent, os.path.basename(destination))
+    try:  # what the file system will be asked to create must be representable, and fit its limits (the FINAL name: suffixes included)
+        parts = [os.fsencode(part) for part in Path(name).parts]
+        if any(b"\0" in part for part in parts):
+            raise ValueError
+        name_max, path_max = _limit(real_root, "PC_NAME_MAX", 255), _limit(real_root, "PC_PATH_MAX", 4096)
+    except (UnicodeError, ValueError):
+        raise WriteRefused("destination name has characters the file system cannot hold") from None
+    if any(len(part) > name_max for part in parts):
+        raise WriteRefused(f"destination name too long for the file system (a component of more than {name_max} bytes): {str(name)[:40]}...")
+    if len(os.fsencode(real_root)) + 1 + len(os.fsencode(str(name))) + 1 > path_max:  # + the terminating NUL, which PC_PATH_MAX counts
+        raise WriteRefused(f"destination path too long for the file system (the limit is {path_max} bytes, terminating NUL included)")
+    destination_path = os.path.join(real_root, str(name))
+    parent = os.path.realpath(os.path.dirname(destination_path))
+    real = os.path.join(parent, os.path.basename(destination_path))
     if not _under(real, real_root) or any(_under(real, f) for f in forbidden):
         raise WriteRefused(f"destination resolves outside the output folder or into a protected tree: {name}")
+    if not os.path.isdir(parent):
+        raise WriteRefused(f"the destination's folder does not exist: {name}")
     if os.path.lexists(real):
         raise WriteRefused(f"destination already exists (no overwrite): {name}")
+    return real
+
+
+def safe_write_json(out_root, name, data, forbidden_roots, mask=None) -> str:
+    """Writes `data` (masked structurally first, then dumped) to out_root/name and returns the real path. Refused (WriteRefused, nothing
+    written) whatever `destination` refuses. The file is created atomically (O_EXCL, O_NOFOLLOW), readable by the owner only."""
+    import json
+    real = destination(out_root, name, forbidden_roots)
     text = json.dumps(mask(data) if mask else data, ensure_ascii=False, indent=1)
     try:
         fd = os.open(real, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
