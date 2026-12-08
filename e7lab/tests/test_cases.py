@@ -97,9 +97,10 @@ APPROVED = {
     "causal_reference_reserved.json": "2ea479d6943a570a23d03a92aa238556f50f8d195ab0dd7ad86e3207513cfe04",
     "causal_reference_reserved.spec.json": "8a0ce826ba125abeef71a8d5ba119362c87b7a9b34f096cecc2d78615c6b3b1c"
 }
-checker.check("the freeze is DEFINITIVE (2026-12-08), with the recorded approval, and no execution of the reserve is recorded",
+checker.check("the freeze is DEFINITIVE (2026-12-08), with the recorded approval, and the execution record of the reserve keeps the previous record (none before 2026-12-08)",
               frozen["freeze"]["status"] == "definitive" and frozen["freeze"]["date"] == "2026-12-08"
-              and frozen["freeze"]["approval"] == cases.REVIEW_APPROVAL and frozen["executions_of_the_reserve"].startswith("none"))
+              and frozen["freeze"]["approval"] == cases.REVIEW_APPROVAL and frozen["executions_of_the_reserve"] == cases.RESERVE_EXECUTIONS
+              and frozen["executions_of_the_reserve"]["previous_record"].startswith("none") and frozen["executions_of_the_reserve"]["executed_after_candidate_freeze"] is True)
 checker.check("the approval is by André with AI assistance and independent technical checks by Codex, and is NOT characterized as an independent "
               "human validation or an empirical demonstration of quality",
               all(x in frozen["freeze"]["approval"]["how"] for x in ("André", "assistência de IA", "Codex"))
@@ -171,9 +172,10 @@ checker.check("RSV-04: what comes from INC-041 and what the simulation added are
               and any("payments-api" in x for x in details["from_inc_041"]) and any("réplica" in x for x in details["added_by_simulation"])
               and "payments-api" in rsv["RSV-04"]["complete_message"] and "failover" in rsv["RSV-04"]["complete_message"])
 frozen2 = json.loads(cases.RESERVED_MANIFEST.read_text(encoding="utf-8"))
-checker.check("the freeze history is recorded (first provisional freeze, adjustments, definitive freeze) and no execution of the reserve is recorded",
+checker.check("the freeze history is recorded unchanged (first provisional freeze, adjustments, definitive freeze) and the execution record is separate from it",
               frozen2["freeze"]["first_freeze"].startswith("2026-12-07") and len(frozen2["freeze"]["history"]) == 4
-              and "DEFINITIVE" in frozen2["freeze"]["history"][-1] and frozen2["executions_of_the_reserve"].startswith("none"))
+              and "DEFINITIVE" in frozen2["freeze"]["history"][-1] and frozen2["executions_of_the_reserve"]["status"] == "executed"
+              and frozen2["executions_of_the_reserve"]["previous_record"].startswith("none"))
 e04 = next(e for i in reserved_reference["incidents"] for e in i["elements"] if e["element_id"] == "DAN-095.E04")
 checker.check("DAN-095.E04 fixed: the part says the foreign key predates the lint (as its quote), not the reverse",
               "anterior ao lint" in e04["parts"][0]["description"] and "predated our linting" in e04["evidence"][0]["quote"]
