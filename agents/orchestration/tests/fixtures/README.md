@@ -380,3 +380,20 @@ reproduced the three historical files byte for byte.
 
 Real-run evidence (5 development cases, no Judge) is outside the repository. It did not show superiority of the candidate; the
 changes are kept for their technical justification and the offline controls.
+
+## E7 integration with origin/main (2026-12-08, authorized by André; branch `integration/e7-final`)
+
+`origin/main` (Mari, `c7ae018`..`15fd581`, on top of `19b388c`) was merged into `refactor/e7-refinements` with `--no-ff`
+(commit `5d004a0`). No golden file was regenerated or edited in this step: the 3 files updated for the E7 refinements are the
+only ones that differ from the baseline, and the frozen manifest `baseline_artifacts_53b4c2d.json` is untouched.
+
+| Change | Where | Effect on the controls |
+| --- | --- | --- |
+| Triage tool: `service_filter` was dropped from the `list_investigations` result by the simplification of `c7ae018`; **restored** (`69ab269`, isolated, for review by Mari) | `agents/triage/tools.py` | the model reads that text, so 7 request snapshots differed (`g1`..`g7` Triage scenarios, `messages[3|5].content`). With the key restored, `test_request_snapshots` is 137/137 **without touching a golden file**. Output byte-identical to the version before the simplification for 12 inputs (None, blank, matching, non-matching services; checked outside the repository) |
+| API service: no cached graph (`get_graph` removed), `graph.invoke` instead of `stream`, errors in `api/errors.py` | `api/` | `test_error_redaction` no longer clears a cache that does not exist; one check was added that `run_graph` builds the graph once per call (47 → 48 checks); `ef1ddb0` |
+| 5 API files changed by Mari, listed in the frozen manifest as out of scope | `api/README.md`, `endpoints/incidents.py`, `main.py`, `services/incident_service.py`, `tests/test_api.py` | listed in the new `baseline_artifacts_authorized_changes.json` (baseline hash, authorized hash, authorization, source commits); the baseline manifest is not edited; `test_baseline_artifacts` 5 → 7 checks; `500fe30` |
+
+If Mari confirms that dropping `service_filter` was intended, the 7 Triage snapshots must instead be updated as a declared
+behaviour change (and the E7 evidence, collected with the key, would no longer describe the Triage).
+The E7 evaluations (baseline, 5-case validation, reserve) were run before this integration: they describe `e67edfa` and
+`423c867`, not this branch.
