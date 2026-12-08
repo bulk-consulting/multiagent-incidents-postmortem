@@ -12,11 +12,13 @@ from __future__ import annotations
 
 import logging
 import time
+import traceback
 import uuid
 
 from agents.orchestration.graph import build_graph
 from agents.reporting.related import analyst_language
 from agents.reporting.schema import Report
+from agents.shared.redaction import redact
 from api.db import storage
 from api.errors import IncidentNotFound, InvestigationFailed
 from api.schemas.incident import IncidentResponse
@@ -59,8 +61,10 @@ def investigate(incident_id: str, message: str, earlier_messages: list[dict]) ->
         # Run the graph
         final_state = run_graph(incident_id, messages_of_user)
     except Exception as error:
-        log.exception("%s: investigation failed", incident_id)
-        raise InvestigationFailed(error) from error
+        # The log keeps the whole traceback (to find the failure) with the known secrets masked; the client gets a generic
+        # message. "from None": the original exception is not chained to the one that FastAPI handles.
+        log.error("%s: investigation failed\n%s", incident_id, redact("".join(traceback.format_exception(error)))[0])
+        raise InvestigationFailed(incident_id) from None
     seconds = round(time.perf_counter() - start, 2)
 
     # 3. The answer or question for the User

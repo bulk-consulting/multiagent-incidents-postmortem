@@ -15,10 +15,14 @@ class IncidentNotFound(Exception):
 
 
 class InvestigationFailed(Exception):
-    """The graph of the agents stopped with an error. Answered with 500."""
+    """The graph of the agents stopped with an error. Answered with 500.
 
-    def __init__(self, reason: Exception):
-        super().__init__(f"The investigation failed: {reason}")
+    The message is generic on purpose: the cause (an exception of a model client, a database or a library) can echo a
+    credential, so it never goes to the client. It stays in the server log, with the secrets masked (incident_service).
+    """
+
+    def __init__(self, incident_id: str):
+        super().__init__(f"The investigation failed (incident {incident_id}). The details are in the server log.")
 
 
 def register_error_handlers(app: FastAPI) -> None:

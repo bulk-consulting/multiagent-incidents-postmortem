@@ -20,6 +20,9 @@ Only made-up credentials are used (set in this process and restored at the end):
     7. a report that breaks the rules of agents/reporting/validation.py, with parts of a key in what the model wrote (a link
        of the message cut by the link pattern: the Codex case; an invented source id): report_problems, errors and the API
        log name the rule, never the rejected value; every rule is covered; the problems sent to the model are unchanged
+    8. the HTTP layer of the API (the real routes and error handlers, no database): an exception that stops the graph answers
+       500 with one generic message (no reason, no secret) and only the same {"detail": ...} shape; the API log keeps the
+       traceback with the secrets masked (a key, a Bearer token, a password in a URL, a key in the chained cause)
 
 Run from the repository root:
     multiagent_env/bin/python -m agents.shared.offline_guard agents.orchestration.tests.test_error_redaction
@@ -33,6 +36,8 @@ import time
 
 os.environ["LANGGRAPH_STRICT_MSGPACK"] = "true"
 
+from fastapi import FastAPI  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
 from langchain_core.messages import AIMessage  # noqa: E402
 
 import agents.orchestration.graph as graph  # noqa: E402
@@ -47,6 +52,8 @@ from agents.research import agent as research_agent  # noqa: E402
 from agents.shared import redaction  # noqa: E402
 from agents.triage.schema import TriageResult  # noqa: E402
 from agents.triage.tests.checks import Checker  # noqa: E402
+from api import errors as api_errors  # noqa: E402
+from api.endpoints import incidents as incident_routes  # noqa: E402
 from api.services import incident_service  # noqa: E402
 from rag import limite_llm  # noqa: E402
 
@@ -339,6 +346,58 @@ try:
                   [problem for _rule, problem in pairs] == validate_report(broken, findings + more, diagnosis)
                   + validate_report(as_diagnosis, findings + more, diagnosis) + validate_report(two_causes, findings + more, diagnosis)
                   and any(key[:22] in problem for _rule, problem in pairs))
+
+    print("\n8. The HTTP layer of the API: a generic 500, and no secret in the answer or in the log")
+    # The real routes and error handlers (api/main.py also loads .env, which a test must not do); a new incident never reaches the
+    # database before the graph runs, so nothing here needs PostgreSQL.
+    mini_app = FastAPI()
+    api_errors.register_error_handlers(mini_app)
+    mini_app.include_router(incident_routes.router, prefix="/api/v1")
+    api_client = TestClient(mini_app, raise_server_exceptions=False)
+    DB_PASSWORD = "Qx7Lm2Zr9Tv4Kn8W"  # no dictionary word: its 8-character pieces cannot match ordinary text
+    os.environ["NVIDIA_API_KEY"], os.environ["DEEPINFRA_API_KEY"] = NIM_KEY, DI_KEY  # section 7 changed them
+    redaction._secret_values = None
+
+    def chained():
+        try:
+            raise OSError(f"model client closed: {DI_KEY}")
+        except OSError as cause:
+            raise RuntimeError("the graph stopped") from cause
+
+    failures = (("an exported key in the message", lambda: (_ for _ in ()).throw(RuntimeError(f"HTTP 401 from the model: {NIM_KEY}"))),
+                ("a Bearer token and a key by its shape", lambda: (_ for _ in ()).throw(
+                    ValueError(f"Authorization: Bearer {SHAPED} rejected"))),
+                ("a password in a database URL", lambda: (_ for _ in ()).throw(
+                    RuntimeError(f"could not connect to postgresql://app:{DB_PASSWORD}@db.internal:5432/incidents"))),
+                ("a key in the chained cause", chained))
+    real_build_graph = incident_service.build_graph
+    root_logger = logging.getLogger()
+    old_level = root_logger.level
+    for name, fail in failures:
+        incident_service.build_graph = fail
+        log_buffer = io.StringIO()
+        handler = logging.StreamHandler(log_buffer)
+        root_logger.addHandler(handler)
+        root_logger.setLevel(logging.INFO)
+        try:
+            response = api_client.post("/api/v1/incidents", json={"message": "uploads fail with 401 since 21:40"})
+        finally:
+            root_logger.removeHandler(handler)
+            root_logger.setLevel(old_level)
+            incident_service.build_graph = real_build_graph
+        body, log_text = response.text, log_buffer.getvalue()
+        detail = response.json().get("detail", "")
+        checker.check(f"{name}: 500, the same body shape ({{detail}}), one generic message with the incident id",
+                      response.status_code == 500 and list(response.json()) == ["detail"]
+                      and detail.startswith("The investigation failed (incident INC-") and detail.endswith("The details are in the server log."),
+                      f"{response.status_code} {detail[:120]}")
+        checker.check(f"{name}: the response has nothing of the exception (no secret, no message, no exception name)",
+                      leaks(body) == [] and fragments(DB_PASSWORD, body) == [] and "RuntimeError" not in body
+                      and "Error" not in body.replace("investigation failed", "") and "rejected" not in body, body[:200])
+        checker.check(f"{name}: the log says it failed, names the exception, keeps the traceback and masks the secrets",
+                      "investigation failed" in log_text and "Traceback" in log_text and "[REDACTED]" in log_text
+                      and leaks(log_text) == [] and fragments(DB_PASSWORD, log_text) == [] and fragments(SHAPED, log_text) == [],
+                      str(leaks(log_text)) + str(fragments(DB_PASSWORD, log_text)))
 finally:
     (redaction._secret_values, triage_node.run_agent, graph.run_research, graph.run_diagnosis, graph.run_reporting,
      reporting_node_module.run_reporting_agent, research_agent.llm_with_tools, time.sleep, limite_llm.LLM_RPM,

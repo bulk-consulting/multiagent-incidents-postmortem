@@ -28,7 +28,8 @@ from agents.triage.tests.checks import Checker
 ROOT = Path(__file__).resolve().parents[3]
 MANIFEST = Path(__file__).resolve().parent / "fixtures" / "baseline_artifacts_53b4c2d.json"
 # Changes authorized after the baseline (API files from the integration of origin/main). The baseline manifest above is never
-# edited; this file only says, per file, which hash is expected now and what it came from.
+# edited; this file only says, per file, which hash is expected now and what it came from (the version of origin/main and, after
+# it, the later changes of this integration, each with its commit subject and reason).
 AUTHORIZED = Path(__file__).resolve().parent / "fixtures" / "baseline_artifacts_authorized_changes.json"
 BASELINE = "53b4c2de5c625d24d35f382745e67e5557f86ef8"
 
@@ -53,7 +54,9 @@ checker.check("the authorized changes say who authorized them, when, and which c
 for group, files in manifest["groups"].items():
     # a file with an authorized change is compared with the authorized hash (and so is NOT allowed to stay at the baseline hash);
     # every other file with its baseline hash
-    expected = {f: authorized_files[f]["authorized_sha256"] if f in authorized_files else h for f, h in files.items()}
+    def authorized_hash(entry):  # the last later change, if any, else the version of origin/main
+        return (entry.get("later_changes") or [{"sha256": entry["authorized_sha256"]}])[-1]["sha256"]
+    expected = {f: authorized_hash(authorized_files[f]) if f in authorized_files else h for f, h in files.items()}
     missing = [f for f in files if not (ROOT / f).is_file()]
     changed = [f for f in files if f not in missing and sha256(ROOT / f) != expected[f]]
     n_authorized = sum(f in authorized_files for f in files)
