@@ -477,4 +477,3 @@ equivalência funcional nos três modos.
 - A proteção do diretório depende do executável `git`. Dentro de um repositório sem `git` disponível, o writer recusa.
 - O limite de tamanho vale por arquivo de trace; não há rotação nem limite global.
 - O `--cases` do integrado aceita só os 12 casos da lista `CASES`.
-

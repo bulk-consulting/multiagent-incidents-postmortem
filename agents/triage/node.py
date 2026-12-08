@@ -44,9 +44,9 @@ def triage_node(state: dict) -> dict:
     if not result.enough_information:
         triage_state_update["pending_questions"] = result.missing_information
 
-    # Terminal Logs: for example "enough information: True; symptoms: 2". 
+    # Terminal Logs: for example "enough information: True; symptoms: 2".
     summary = f"enough information: {result.enough_information}; symptoms: {len(result.symptoms)}"
     triage_state_update.update(trace_step("triage", start, summary))  # adds the "trace" key
-    
+
     # Triage returns only the values it wants to update in the shared state
     return triage_state_update

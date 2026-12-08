@@ -78,4 +78,3 @@ def load():
         module.register_vector = lambda con: None
         module.psycopg.connect = lambda *a, **k: FakeConnection()
     return reference, busca
-
