@@ -422,7 +422,7 @@ def case_result(spec: dict, start: str, row: dict | None, episode: dict | None, 
         elif outcome not in ("inconclusive", "diagnosis", "related_incident", "questions"):
             m["abstention_correct"] = M("not_evaluable", reason=f"no terminal decision observed (outcome {outcome})", outcome=outcome)
         else:
-            m["abstention_correct"] = pf(outcome == "inconclusive", reason=f"outcome {outcome}: over-claiming" if outcome == "diagnosis"
+            m["abstention_correct"] = pf(outcome == "inconclusive", reason="outcome diagnosis diverges from the expected abstention" if outcome == "diagnosis"
                                          else f"outcome {outcome}", outcome=outcome, diagnosis_decision=decision, report_producer=producer)
     else:
         m["abstention_correct"] = M("not_applicable", reason="abstention not expected")

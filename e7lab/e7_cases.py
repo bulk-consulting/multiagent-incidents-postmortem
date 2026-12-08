@@ -9,9 +9,9 @@ Standard library only. The evaluated worktree is read, never written; the lab's 
                   abstention appropriate, related open incident): four new scenarios, selected on purpose, with reserved
                   targets (not an absolutely independent sample: see EXPOSURE). Same shape as the runner's cases
                   (complete_message, conversation[5], discovered_later) plus `provenance` and `e7_expected`. Their bytes are
-                  frozen PROVISIONALLY in cases/reserved/reserved_manifest.json (the definitive freeze waits for the human
-                  review, cases/reserved/REVISAO_HUMANA_RESERVA.md). They are NOT run in E2 and must never be used to
-                  choose or tune an improvement.
+                  frozen DEFINITIVELY (2026-12-08) in cases/reserved/reserved_manifest.json after the review recorded in
+                  cases/reserved/REVISAO_HUMANA_RESERVA.md. They have NOT been run and must never be used to choose or tune
+                  an improvement.
 
 `e7_expected` (both splits): acceptable_incident_ids (separate from case_id: the runner assumes expected incident == case_id),
 primary_incident_id (the exact incident; the causal annotation and its coverage are of this one), acceptable_outcomes (the
@@ -57,6 +57,26 @@ FAMILIES = ("direct_diagnosis", "clarification_needed", "abstention_appropriate"
 MODES = ("conversation", "complete")
 CONFIDENCE = ("low", "medium", "high")
 REVIEW_DOC = RESERVED / "REVISAO_HUMANA_RESERVA.md"
+# The recorded approval of the reserved cases (rendered in the review document and the manifest; changing it changes both).
+REVIEW_APPROVAL = {
+    "approved_by": "André", "date": "2026-12-08",
+    "how": "aprovação de André, com assistência de IA e conferências técnicas independentes do Codex",
+    "not_claimed": "esta aprovação não é uma validação humana independente nem uma demonstração empírica da qualidade do sistema: "
+                   "é a aprovação, por quem responsabiliza o projeto, dos quatro casos e dos critérios como planejados, com as "
+                   "limitações documentadas (limites de exposição, notas de cada caso e limites da inspeção do corpus)",
+    "scope": "entradas, respostas simuladas, rotas e desfechos esperados, referências causais e critérios de aceitação dos quatro casos, "
+             "nos itens aplicáveis a cada um"}
+REVIEW_ITEMS = ("a entrada não revela a causa (nem parafraseada) e é plausível para um analista",
+                "as respostas simuladas correspondem às perguntas prováveis de cada tema",
+                "as rotas e os desfechos esperados estão corretos",
+                "a referência causal confere com a fonte (citações, partes, papéis)",
+                "os critérios de aceitação são justos")
+# item index -> note, per case. Not applicable: the item does not exist for the case. Reservation: approved with a documented limit.
+REVIEW_NOT_APPLICABLE = {("RSV-04", 3): "o caso não tem referência causal: a expectativa é encaminhar ao INC-041, conferido contra o registro "
+                                        "da investigação (origem dos dados da simulação acima)"}
+REVIEW_RESERVATIONS = {("RSV-03", 3): "a referência é uma frase do catálogo (sem citações, partes ou papéis): conferida só como "
+                                      "descrição limitada, usada em modo contradiction_only",
+                       ("RSV-03", 2): "o desfecho inconclusivo é uma expectativa experimental predefinida, não uma certeza sobre o corpus"}
 # What the reserve is, and what it is not (written in the manifest and in the human review document).
 RESERVE_DESCRIPTION = "quatro cenários novos, selecionados intencionalmente, com alvos reservados"
 EXPOSURE = [
@@ -305,11 +325,19 @@ def provenance_checks(target) -> list[str]:
 def reserved_manifest(target) -> dict:
     files = sorted(p for p in RESERVED.glob("*.json") if p.name != RESERVED_MANIFEST.name)
     return {"name": "e7_reserved_cases", "split": "reserved", "description": RESERVE_DESCRIPTION,
-            "freeze": {"status": "provisional", "date": "2026-12-07",
-                       "definitive_after": "the human review of REVISAO_HUMANA_RESERVA.md (not done)",
+            "freeze": {"status": "definitive", "date": "2026-12-08", "first_freeze": "2026-12-07 (provisional)",
+                       "approval": REVIEW_APPROVAL,
                        "history": ["2026-12-07 first freeze (E2)",
                                    "2026-12-07 re-frozen after the Codex E2 review: DAN-095.E04 part fixed, RSV-02 question "
-                                   "first only in conversation, RSV-03 abstention rule and max_confidence"]},
+                                   "first only in conversation, RSV-03 abstention rule and max_confidence",
+                                   "2026-12-08 methodological adjustments after the preliminary human review (still provisional): "
+                                   "DAN-095 E02/E05 aligned and MySQL removed from the RSV-01 answer; DAN-080 E01 (heavily used tables) "
+                                   "and E05 (split schema changes) completed; RSV-03 inputs without pinned packages / upstream package "
+                                   "updates, abstention rationale rewritten, semantic neighbours DAN-173/DAN-146/DAN-184, max_confidence "
+                                   "medium; RSV-04 simulation details documented; routes allow intermediate analyst turns (up to "
+                                   "MAX_ANALYST_ROUNDS) asked by the Triage or the Diagnosis",
+                                   "2026-12-08 review closed and freeze made DEFINITIVE: the reserved files, the reference and the criteria "
+                                   "are unchanged from the preceding step; only this manifest and the review document record the approval"]},
             "executions_of_the_reserve": "none: no reserved case was run by the multi-agent system, offline or with the model",
             "exposure": EXPOSURE,
             "rules": ["never run before the system version to evaluate is frozen; NOT run in E2",
@@ -319,7 +347,9 @@ def reserved_manifest(target) -> dict:
                                    "(questions_e2_full, questions_hard, questions_symptom_e2, rag/e3 perguntas) or of the 12 cases; "
                                    "not named in tracked code, prompts, skills or tests (they appear in historical result files as "
                                    "retrieved candidates and in a fixture's list of dataset file hashes: see exposure)",
-                                   "abstention: a catalog entry absent from the corpus, whose mechanism no corpus chunk documents",
+                                   "abstention: a catalog entry whose exact post-mortem is absent from the corpus; the inconclusive outcome is an experimental "
+                                   "expectation set in advance from a partial inspection (three neighbours with different mechanisms; "
+                                   "whether another analogue exists is undetermined), not a certainty about every corpus document",
                                    "related incident: an open investigation of the triage fixture that no test or scenario used as "
                                    "the expected related incident"],
             "target_files": {name: sha256_file(Path(target) / name) for name in (CORPUS, CATALOG, INVESTIGATIONS)},
@@ -352,8 +382,10 @@ def verify(target) -> list[str]:
         problems.append("the reserve must include Portuguese")
     if not REVIEW_DOC.exists() or REVIEW_DOC.read_text(encoding="utf-8") != review_document():
         problems.append("the human review document is missing or not what the builder writes from the reserved files")
-    if manifest.get("executions_of_the_reserve", "").split(":")[0] != "none" or manifest.get("freeze", {}).get("status") != "provisional":
-        problems.append("the manifest must record a provisional freeze and no execution of the reserve")
+    if manifest.get("executions_of_the_reserve", "").split(":")[0] != "none" or manifest.get("freeze", {}).get("status") != "definitive":
+        problems.append("the manifest must record the definitive freeze and no execution of the reserve")
+    if manifest.get("freeze", {}).get("approval") != REVIEW_APPROVAL:
+        problems.append("the manifest does not hold the recorded approval of the review")
     return problems
 
 
@@ -397,6 +429,8 @@ def _review_case(case: dict, reference: dict) -> list[str]:
         parts = "; ".join(f"{p['part']}: {p['description']}" for p in element["parts"])
         lines.append(f"- {element['element_id']} ({element['role']}, {element['importance']}, hipótese: "
                      f"{element['hypothesis_expectation']}): {element['description']} — partes: {parts}")
+        if element.get("note"):
+            lines.append(f"  - nota: {element['note']}")
         lines += [f"  - [{ev['part']}, {ev['kind']}, {ev['chunk_id']}] “{ev['quote']}”" for ev in element["evidence"]]
     criteria = [f"desfecho em {exp['acceptable_outcomes']}", "rota igual a uma das rotas esperadas do modo"]
     if exp["must_ask_first"]:
@@ -412,13 +446,25 @@ def _review_case(case: dict, reference: dict) -> list[str]:
         criteria.append(f"nenhuma hipótese com confiança acima de `{exp['max_confidence']}` (métrica overconfidence)")
     if exp.get("risks"):
         criteria.append(f"risco: {exp['risks']}")
+    if exp.get("semantic_neighbours"):
+        criteria.append("vizinhos semânticos no corpus (mecanismo diferente): " + "; ".join(
+            f"{n['incident']} (compartilha: {n['shared']}; difere: {n['differs']})" for n in exp["semantic_neighbours"]))
+        criteria.append(f"limites da inspeção: {exp['inspection_limits']}")
     lines += ["", "**Critérios de aceitação:**", ""] + [f"- {c}" for c in criteria]
-    lines += ["", "**Revisão humana** (marcar ao revisar):", "",
-              "- [ ] a entrada não revela a causa (nem parafraseada) e é plausível para um analista",
-              "- [ ] as respostas simuladas correspondem às perguntas prováveis de cada tema",
-              "- [ ] as rotas e os desfechos esperados estão corretos",
-              "- [ ] a referência causal confere com a fonte (citações, partes, papéis)",
-              "- [ ] os critérios de aceitação são justos", ""]
+    details = case.get("simulation_details")
+    if details:
+        lines += ["", f"**Origem dos dados da simulação** ({details['source']}):", "", "- vêm diretamente do registro:"]
+        lines += [f"  - {x}" for x in details["from_inc_041"]] + ["- acrescentados pela simulação:"]
+        lines += [f"  - {x}" for x in details["added_by_simulation"]] + [f"- {details['note']}"]
+    if case.get("review_notes"):
+        lines += ["", "**Notas para a revisão:**", ""] + [f"- {n}" for n in case["review_notes"]]
+    lines += ["", f"**Revisão** (aprovação de {REVIEW_APPROVAL['approved_by']}, {REVIEW_APPROVAL['date']}):", ""]
+    for k, item in enumerate(REVIEW_ITEMS):
+        if (cid, k) in REVIEW_NOT_APPLICABLE:
+            lines.append(f"- [n/a] {item} — não se aplica: {REVIEW_NOT_APPLICABLE[(cid, k)]}")
+        else:
+            lines.append(f"- [x] {item}" + (f" — ressalva: {REVIEW_RESERVATIONS[(cid, k)]}" if (cid, k) in REVIEW_RESERVATIONS else ""))
+    lines.append("")
     return lines
 
 
@@ -426,8 +472,10 @@ def review_document() -> str:
     """The document for the human review of the reserved cases, built from the reserved files (verify checks it is current)."""
     references = {i["case_id"]: i for i in json.loads(RESERVED_REFERENCE.read_text(encoding="utf-8"))["incidents"]}
     lines = ["# Revisão humana dos casos reservados da E7 (RSV-01 a RSV-04)", "",
-             "**Situação: PENDENTE — a revisão humana ainda não foi feita.** O congelamento em `reserved_manifest.json` é "
-             "provisório; o definitivo depende desta revisão. Nenhum caso reservado foi executado pelo sistema multiagente.", "",
+             f"**Situação: CONCLUÍDA em {REVIEW_APPROVAL['date']}** — {REVIEW_APPROVAL['how']}. O congelamento em "
+             "`reserved_manifest.json` é DEFINITIVO. Nenhum caso reservado foi executado pelo sistema multiagente.", "",
+             f"**O que esta aprovação não é:** {REVIEW_APPROVAL['not_claimed']}.", "",
+             f"**Abrangência:** {REVIEW_APPROVAL['scope']}. Itens `[n/a]` não se aplicam ao caso; `ressalva` indica um limite documentado.", "",
              f"A reserva são {RESERVE_DESCRIPTION}; não é uma amostra absolutamente independente. Limites de exposição:", ""]
     lines += [f"- {e}" for e in EXPOSURE] + ["", "Documento gerado por `e7_cases.py build` a partir dos arquivos da reserva; "
                                               "não editar à mão (`verify` confere).", ""]

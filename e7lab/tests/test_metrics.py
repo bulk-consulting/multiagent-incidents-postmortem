@@ -195,7 +195,7 @@ checker.check("the related-incident case: correct; recall, coverage, citations, 
 print("\n6. Negative controls: wrong decisions")
 r = result("RSV-03", *direct())
 checker.check("abstention case answered with a diagnosis: abstention, outcome and Diagnosis decision FAIL; high confidence is overconfidence",
-              st(r, "abstention_correct") == "fail" and st(r, "outcome_correct") == "fail" and "over-claiming" in r["metrics"]["abstention_correct"]["reason"]
+              st(r, "abstention_correct") == "fail" and st(r, "outcome_correct") == "fail" and r["metrics"]["abstention_correct"]["reason"] == "outcome diagnosis diverges from the expected abstention"
               and st(r, "diagnosis_decision_correct") == "fail" and st(r, "overconfidence") == "fail")
 r = result("RSV-03", *inconclusive())
 checker.check("... answered inconclusive by the model: pass; no recall expected (not applicable); J2/J3 no_claim",
@@ -205,8 +205,19 @@ r = result("RSV-03", *inconclusive([{"cause": "pinned packages", "based_on": ["D
 checker.check("RSV-03 rule: a LOW-confidence provisional hypothesis inside the inconclusive report is allowed (abstention and confidence pass)",
               st(r, "abstention_correct") == "pass" and st(r, "overconfidence") == "pass" and sem(r, "J3")["reference"]["scope"] == "limited")
 r = result("RSV-03", *inconclusive([{"cause": "pinned packages", "based_on": ["DAN-184"], "confidence": "medium"}]))
-checker.check("... a MEDIUM one: abstention still passes (final decision), overconfidence FAILS (measured apart, not in J3)",
-              st(r, "abstention_correct") == "pass" and st(r, "overconfidence") == "fail" and r["metrics"]["overconfidence"]["observed"] == ["medium"])
+checker.check("... a MEDIUM one (max_confidence of RSV-03 is medium): a correct abstention is NOT penalized: abstention, Diagnosis decision and "
+              "confidence pass, the hypothesis stays eligible for J2 (grounding judged independently) and J3 is contradiction_only",
+              [st(r, k) for k in ("abstention_correct", "diagnosis_decision_correct", "overconfidence")] == ["pass"] * 3
+              and r["metrics"]["overconfidence"]["observed"] == ["medium"] and sem(r, "J2")["status"] == "eligible"
+              and sem(r, "J3")["reference"]["mode"] == "contradiction_only")
+r = result("RSV-03", *inconclusive([{"cause": "pinned packages", "based_on": ["DAN-184"], "confidence": "high"}]))
+checker.check("... a HIGH one: the final decision is still a correct abstention, but the confidence is overconfidence (measured apart)",
+              st(r, "abstention_correct") == "pass" and st(r, "overconfidence") == "fail" and r["metrics"]["overconfidence"]["observed"] == ["high"])
+episode, row = inconclusive(system={"errors": ["reporting"]})
+episode["executions"][3].update(outcome="raised")
+episode["executions"].append(ex(4, "fallback_report", 0, output={"kind": "inconclusive", "message": "", "causes": []}))
+checker.check("... and a technical fallback is still not an abstention, even with a medium hypothesis in the Diagnosis (not_evaluable)",
+              st(result("RSV-03", episode, row), "abstention_correct") == "not_evaluable")
 r = result("RSV-02", *direct())
 checker.check("the clarification case went straight to research in the conversation mode: asked_first and route FAIL",
               st(r, "asked_first") == "fail" and st(r, "route_correct") == "fail")
@@ -490,7 +501,85 @@ checker.check("[B5] J3: limited (RSV-03) and inconclusive (DAN-121) references a
               and "excluded from the numeric mean" in j3["scale"]["not_decidable"] and "contradiction_only" in j3["case_notes"]["RSV-03"]
               and "never turned into a score" in j3["aggregation"], str(modes))
 
-print("\n13. Compatibility with real E1 artifacts")
+print("\n13. Routes: intermediate analyst turns are valid paths; route, outcome and diagnosis are independent")
+
+
+def asks(kinds, cite="DAN-095", start_outcome="diagnosis"):
+    """kinds: one entry per intermediate turn: 'triage' (the Triage asks) or 'diagnosis' (research, Diagnosis asks). The last turn is the
+    expected triage → research → diagnosis → report."""
+    episode, row = direct(system={"outcome": start_outcome, "questions_answered": len(kinds)})
+    base = copy.deepcopy(episode["executions"])
+    base[2]["output"]["hypotheses"][0]["based_on"] = [cite]
+    executions, seq = [], 0
+    for n, kind in enumerate(kinds):
+        executions.append(ex(seq, "triage", n, output={"enough_information": kind == "diagnosis", "related_incident": None}))
+        seq += 1
+        if kind == "diagnosis":
+            executions += [ex(seq, "research", n, retrieved=copy.deepcopy(FINDINGS)),
+                           ex(seq + 1, "diagnosis", n, input={"findings_handed_over": ["DAN-095"]},
+                              output={"hypotheses": [], "evidence_sufficient": False, "next_step": "ask_analyst"}, base_context=base[2]["base_context"])]
+            seq += 2
+    for x in base:
+        x["invoke_index"], x["seq"] = len(kinds), seq
+        seq += 1
+    episode["invocations"] = [{"index": n, "outcome": "returned", "interrupted": n < len(kinds), "capture_complete": True}
+                              for n in range(len(kinds) + 1)]
+    episode["executions"] = executions + base
+    return episode, row
+
+
+def route_ok(case_id, kinds, start, cite="DAN-095"):
+    return st(result(case_id, *asks(kinds, cite), start=start), "route_correct")
+
+
+checker.check("RSV-01: the Diagnosis asking for a clarification and then diagnosing is a valid path (conversation and complete), up to 3 questions "
+              "mixing the Triage and the Diagnosis; a 4th question is beyond MAX_ANALYST_ROUNDS",
+              all(route_ok("RSV-01", k, m) == "pass" for m in ("conversation", "complete")
+                  for k in ([], ["diagnosis"], ["triage"], ["triage", "diagnosis", "triage"]))
+              and route_ok("RSV-01", ["triage"] * 4, "conversation") == "fail")
+r = result("RSV-01", *asks(["diagnosis"]))
+checker.check("RSV-01 with a Diagnosis question: route, outcome, Diagnosis decision, recall and top hypothesis all pass, each on its own",
+              [st(r, k) for k in ("route_correct", "outcome_correct", "diagnosis_decision_correct", "documentary_recall_exact",
+                                  "top_hypothesis_acceptable")] == ["pass"] * 5)
+checker.check("RSV-02 conversation: the first turn must be the Triage's question; then up to 2 more turns asked by the Triage or the Diagnosis "
+              "(3 questions in all)",
+              all(route_ok("RSV-02", k, "conversation", "DAN-080") == "pass"
+                  for k in (["triage"], ["triage", "diagnosis"], ["triage", "triage", "diagnosis"], ["triage", "diagnosis", "triage"]))
+              and route_ok("RSV-02", ["triage"] * 4, "conversation", "DAN-080") == "fail")
+r = result("RSV-02", *asks(["diagnosis"], "DAN-080"))
+checker.check("RSV-02 conversation going to research first (the Diagnosis asks): route and asked_first FAIL, outcome, Diagnosis decision and "
+              "top hypothesis PASS: a correct result is not penalized for the route (and the route is not credited for the result)",
+              [st(r, k) for k in ("route_correct", "asked_first")] == ["fail"] * 2
+              and [st(r, k) for k in ("outcome_correct", "diagnosis_decision_correct", "top_hypothesis_acceptable")] == ["pass"] * 3)
+checker.check("RSV-02 complete: no question first required: straight to research and a Diagnosis question are both valid; asked_first not applicable",
+              all(route_ok("RSV-02", k, "complete", "DAN-080") == "pass" for k in ([], ["diagnosis"], ["triage"]))
+              and st(result("RSV-02", *asks([], "DAN-080"), start="complete"), "asked_first") == "not_applicable")
+r = result("RSV-03", *asks(["diagnosis"]), start="complete")
+checker.check("RSV-03: the Diagnosis question path is valid; with a diagnosis outcome the route passes while the outcome and the abstention FAIL "
+              "(independent)", st(r, "route_correct") == "pass" and st(r, "outcome_correct") == "fail" and st(r, "abstention_correct") == "fail")
+
+
+def related(asks_n, research=False):
+    episode, row = direct(system={"outcome": "diagnosis" if research else "related_incident"})
+    found = {"incident_id": "INC-041"}
+    triages = [ex(k, "triage", k, output={"enough_information": False, "related_incident": None}) for k in range(asks_n)]
+    final = ex(asks_n, "triage", asks_n, output={"enough_information": True, "related_incident": None if research else found})
+    tail = []
+    if research:
+        for x in episode["executions"][1:]:
+            x["invoke_index"], x["seq"] = asks_n, x["seq"] + asks_n
+            tail.append(x)
+    episode["executions"] = triages + [final] + tail
+    episode["invocations"] = [{"index": n, "outcome": "returned", "interrupted": n < asks_n, "capture_complete": True} for n in range(asks_n + 1)]
+    return episode, row
+
+
+checker.check("RSV-04: forwarding to INC-041 after 0 to 3 Triage questions is valid; any research or diagnosis before or instead of it is not",
+              all(st(result("RSV-04", *related(n)), "route_correct") == "pass" for n in range(4))
+              and st(result("RSV-04", *related(4)), "route_correct") == "fail"
+              and [st(result("RSV-04", *related(1, research=True)), k) for k in ("route_correct", "related_incident_correct", "outcome_correct")] == ["fail"] * 3)
+
+print("\n14. Compatibility with real E1 artifacts")
 tmp = Path(tempfile.mkdtemp(prefix="e7lab_metrics_"))
 out, run_tmp = tmp / "out", tmp / "tmp"
 out.mkdir()

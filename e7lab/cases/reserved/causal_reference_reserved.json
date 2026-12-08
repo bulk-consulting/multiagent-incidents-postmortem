@@ -1,7 +1,7 @@
 {
  "schema_version": "2",
  "name": "causal_reference_reserved",
- "status": "preliminary: annotated by hand (Claude, 2026-12-07) from the corpus chunks, pending human review; reserved split: never used to tune the system",
+ "status": "preliminary: annotated by hand (Claude, 2026-12-07), adjusted 2026-12-08 after the preliminary human review (E02/E05 of DAN-095, E01/E05 of DAN-080); pending human review; reserved split: never used to tune the system",
  "annotation_method": "full reading of every chunk of each post-mortem in datasets/danluu-ingestion/data/chunks/danluu_chunks.jsonl (normalized as rag/busca.py _secao_e_texto); exact quotes; offsets and hashes computed by e7_cases.py build; no LLM",
  "same_vocabularies_as": "agents/orchestration/experiments/datasets/causal_evidence_reference.json (schema 2)",
  "incidents": [
@@ -51,7 +51,7 @@
      "importance": "important",
      "evidence_status": "confirmed",
      "hypothesis_expectation": "not_applicable",
-     "description": "Falhas em Actions e Pages e em operações de API e git (push/pull) com scoped tokens.",
+     "description": "Falhas em operações de API e git (push/pull) com scoped tokens. (As falhas em Actions e Pages estão na citação do E01.)",
      "parts": [
       {
        "part": "main",
@@ -131,7 +131,8 @@
        "end": 2113,
        "quote_sha256": "4d3c47c409a1a1ffd26fcffbb1a5730bb3385f6b1e94fcb8bb16815414369755"
       }
-     ]
+     ],
+     "note": "O resumo do corpus (DAN-095-000) afirma que o linting 'predated the column itself', o oposto do texto completo (a chave estrangeira é anterior ao linting). O corpus não foi alterado; este elemento é anotado pelo texto completo."
     },
     {
      "element_id": "DAN-095.E05",
@@ -139,7 +140,7 @@
      "importance": "supporting",
      "evidence_status": "confirmed",
      "hypothesis_expectation": "not_applicable",
-     "description": "Uma única Action recebeu concessões de acesso indevidas por pouco tempo; foram revogadas.",
+     "description": "Uma única Action recebeu concessões de acesso indevidas por pouco tempo; as concessões foram revogadas e nenhum acesso não autorizado foi confirmado.",
      "parts": [
       {
        "part": "main",
@@ -151,10 +152,10 @@
        "chunk_id": "DAN-095-002",
        "kind": "explanation",
        "part": "main",
-       "quote": "Given the nature of this overflow, only a single GitHub Action used on a single repository received unauthorized access grants for a short period of time.",
+       "quote": "Given the nature of this overflow, only a single GitHub Action used on a single repository received unauthorized access grants for a short period of time. We revoked these grants and confirmed that no unauthorized access was gained through the use of this Action in this repository.",
        "start": 0,
-       "end": 154,
-       "quote_sha256": "10e8295d285d9d27738ca08366e53849f026c33c3883dc2bc420e1898bffa76c"
+       "end": 282,
+       "quote_sha256": "083821fbac2768fcd01e599a1464a58ffe4f6e65de2ee848cc9f29d8b78e2431"
       }
      ]
     }
@@ -189,19 +190,32 @@
      "description": "Deploy com migração que recria chaves estrangeiras de tabelas novas apontando para tabelas muito usadas.",
      "parts": [
       {
-       "part": "main",
+       "part": "a",
        "description": "migração que recria chaves estrangeiras"
+      },
+      {
+       "part": "b",
+       "description": "as tabelas referenciadas são das mais usadas"
       }
      ],
      "evidence": [
       {
        "chunk_id": "DAN-080-003",
        "kind": "explanation",
-       "part": "main",
+       "part": "a",
        "quote": "The foreign key constraints on those tables had out of date names after the rename, so we decided to drop and recreate them2.",
        "start": 367,
        "end": 492,
        "quote_sha256": "1f1e6449d38e3ace130306c894568d488203d5302707f881e33b6f58c62bb632"
+      },
+      {
+       "chunk_id": "DAN-080-005",
+       "kind": "explanation",
+       "part": "b",
+       "quote": "While the tables we were adding the constraints to were unused by the app code at that point, the tables they referenced were some of the most heavily used.",
+       "start": 244,
+       "end": 400,
+       "quote_sha256": "741ebac3ea3ca24350a3024a2866462b18f641001465118be1b37aee44ac025b"
       }
      ]
     },
@@ -266,7 +280,8 @@
        "end": 536,
        "quote_sha256": "3dc913b03e62893916a3466c2b02c6821242daa4173322eb570d0f330532c1e8"
       }
-     ]
+     ],
+     "note": "A consulta longa não aparece nas entradas do analista. Uma hipótese semanticamente equivalente (uma consulta/transação longa concorrente que segura um lock na tabela referenciada) satisfaz o elemento, se preservar o mecanismo relevante (a fila de locks); a consulta exata do post-mortem não é exigida."
     },
     {
      "element_id": "DAN-080.E04",
@@ -299,7 +314,7 @@
      "importance": "supporting",
      "evidence_status": "confirmed",
      "hypothesis_expectation": "not_applicable",
-     "description": "Prevenção recomendada: lock_timeout nas migrações e eliminar consultas/transações longas.",
+     "description": "Prevenção recomendada: lock_timeout nas migrações, eliminar consultas/transações longas e dividir as mudanças de schema.",
      "parts": [
       {
        "part": "a",
@@ -308,6 +323,10 @@
       {
        "part": "b",
        "description": "sem consultas longas"
+      },
+      {
+       "part": "c",
+       "description": "dividir as mudanças de schema"
       }
      ],
      "evidence": [
@@ -328,8 +347,18 @@
        "start": 158,
        "end": 290,
        "quote_sha256": "9f8e3f4bac70b3ddf53adc35b90a8f8524d056f7313acf9fb6c86dd889976078"
+      },
+      {
+       "chunk_id": "DAN-080-006",
+       "kind": "explanation",
+       "part": "c",
+       "quote": "Split your schema changes up.",
+       "start": 570,
+       "end": 599,
+       "quote_sha256": "bbf93aa600d19ade67c388fe05514210ebaa2db85f49ee86d94c1ccf78e77be7"
       }
-     ]
+     ],
+     "note": "O vocabulário de papéis não tem papel para prevenção; `recovery` é usado por falta de opção, embora a prevenção não tenha restaurado o serviço. Como o elemento é supporting e not_applicable para hipóteses, o papel não afeta nenhuma nota. O vocabulário não foi ampliado."
     }
    ],
    "chunks": {

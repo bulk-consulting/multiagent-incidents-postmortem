@@ -1,5 +1,5 @@
 """Offline tests of the E7 cases (e7_cases): the 12 development cases referenced unchanged, the 4 reserved cases valid, frozen
-(provisionally) and of verified provenance, the causal references exact, negative controls for each rule, and the simulated
+(definitively) and of verified provenance, the causal references exact, negative controls for each rule, and the simulated
 analyst in Portuguese (the runner's real answer_for, inside the target process through e7_launch: about 15 s). Reads the
 evaluated worktree, never writes it; no model, no database, no network.
 
@@ -89,25 +89,91 @@ frozen = json.loads(cases.RESERVED_MANIFEST.read_text(encoding="utf-8"))
 checker.check("frozen: the manifest holds the hash of every reserved file and of their sources in the target, and the rule not to use them",
               frozen["files"] == cases.reserved_manifest(TARGET)["files"] and len(frozen["files"]) == 6
               and any("never used to choose" in r for r in frozen["rules"]))
-checker.check("the freeze is PROVISIONAL (definitive after the human review), and no execution of the reserve is recorded",
-              frozen["freeze"]["status"] == "provisional" and "not done" in frozen["freeze"]["definitive_after"]
-              and frozen["executions_of_the_reserve"].startswith("none"))
+APPROVED = {
+    "RSV-01_rewrite.json": "e4ead73a54473009fdc83ac3a3cab1f2be8f4c898ce42124d0b64048f6b39c88",
+    "RSV-02_rewrite.json": "93098c18b7651fb9af71af8cc036cdc02636b7caf166928fdb3bfabf8e3cd169",
+    "RSV-03_rewrite.json": "aa3adfd92188adf97541e34dac2da6cfb96e2eb20585ddeabb9d3b57f386798d",
+    "RSV-04_rewrite.json": "63d51806f89bd6e2d158f9b5811b8ee5a52717b1b14d9955e6ec9cc9b8a469f4",
+    "causal_reference_reserved.json": "2ea479d6943a570a23d03a92aa238556f50f8d195ab0dd7ad86e3207513cfe04",
+    "causal_reference_reserved.spec.json": "8a0ce826ba125abeef71a8d5ba119362c87b7a9b34f096cecc2d78615c6b3b1c"
+}
+checker.check("the freeze is DEFINITIVE (2026-12-08), with the recorded approval, and no execution of the reserve is recorded",
+              frozen["freeze"]["status"] == "definitive" and frozen["freeze"]["date"] == "2026-12-08"
+              and frozen["freeze"]["approval"] == cases.REVIEW_APPROVAL and frozen["executions_of_the_reserve"].startswith("none"))
+checker.check("the approval is by André with AI assistance and independent technical checks by Codex, and is NOT characterized as an independent "
+              "human validation or an empirical demonstration of quality",
+              all(x in frozen["freeze"]["approval"]["how"] for x in ("André", "assistência de IA", "Codex"))
+              and "não é uma validação humana independente nem uma demonstração empírica" in frozen["freeze"]["approval"]["not_claimed"])
+checker.check("the inputs, references and criteria approved on 2026-12-08 are unchanged: the six reserved files keep the hashes they had at the approval",
+              frozen["files"] == APPROVED, str(frozen["files"]))
 checker.check("the reserve is described as four new scenarios selected on purpose, with the exposure limits stated",
               frozen["description"] == "quatro cenários novos, selecionados intencionalmente, com alvos reservados"
               and any("RECUPERADOS" in e for e in frozen["exposure"]) and any("INC-041" in e for e in frozen["exposure"])
               and any("literal" in e for e in frozen["exposure"]))
 review = cases.REVIEW_DOC.read_text(encoding="utf-8")
-checker.check("the human review document: current, one section per case with inputs, answers, routes, reference and criteria; "
-              "the review NOT declared done", review == cases.review_document() and all(f"## RSV-0{k}" in review for k in range(1, 5))
-              and "PENDENTE" in review and review.count("- [ ]") == 20 and "- [x]" not in review
+checker.check("the review document: current, one section per case with inputs, answers, routes, reference and criteria; review CLOSED: 19 items "
+              "approved, 1 not applicable (RSV-04 has no causal reference), none pending; the limits stated (not an independent validation)",
+              review == cases.review_document() and all(f"## RSV-0{k}" in review for k in range(1, 5))
+              and "CONCLUÍDA em 2026-12-08" in review and "PENDENTE" not in review and review.count("- [ ]") == 0
+              and review.count("- [x]") == 19 and review.count("- [n/a]") == 1 and "ressalva:" in review
+              and "não é uma validação humana independente" in review
               and frozen["review_document_sha256"] == cases.sha256_file(cases.REVIEW_DOC))
 rsv = {c["case_id"]: c for c in reserved}
 checker.check("RSV-02 requires the question first only in the conversation mode (the complete mode gives the whole message)",
               rsv["RSV-02"]["e7_expected"]["must_ask_first"] == ["conversation"]
               and [c["e7_expected"]["must_ask_first"] for c in reserved].count([]) == 3)
-checker.check("RSV-03: abstention is the final decision, low-confidence hypotheses allowed, a fallback is not an abstention",
-              rsv["RSV-03"]["e7_expected"]["max_confidence"] == "low" and "LOW confidence are allowed" in rsv["RSV-03"]["e7_expected"]["abstention_rule"]
-              and "fallback is not an abstention" in rsv["RSV-03"]["e7_expected"]["abstention_rule"])
+rule03 = rsv["RSV-03"]["e7_expected"]["abstention_rule"]
+checker.check("RSV-03: abstention is the final decision; low or medium hypotheses allowed (max_confidence medium), high is overconfidence; "
+              "a fallback is not an abstention; the rationale distinguishes the missing exact post-mortem from insufficient causal evidence",
+              rsv["RSV-03"]["e7_expected"]["max_confidence"] == "medium" and "baixa ou média" in rule03 and "excesso de confiança" in rule03
+              and "Um fallback técnico não é abstenção" in rule03 and "NÃO porque o post-mortem exato" in rule03 and "não estabelece o mecanismo causal" in rule03)
+checker.check("RSV-03 justification states only what was verified: the input leaves the mechanism open, three neighbours with different mechanisms, "
+              "partial inspection, other analogues undetermined, an experimental expectation; supports_report described as in rules.py (an unknown "
+              "trigger is accepted from the second research round); no categorical claim about the whole corpus in the case or the manifest",
+              all(x in rule03 for x in ("expectativa experimental definida previamente", "não estabelece o mecanismo causal", "DAN-173, DAN-146 e DAN-184",
+                                        "inspeção do corpus foi parcial", "permanece indeterminada", "gatilho igual (ou desconhecido",
+                                        "segunda rodada de pesquisa"))
+              and "gatilho, componente e mecanismo iguais" not in json.dumps(rsv["RSV-03"], ensure_ascii=False)
+              and "isoladamente, um diagnóstico conclusivo" in rule03 and "todos os demais requisitos de supports_report" in rule03
+              and "divergência dessa expectativa experimental" in rule03 and "não implica automaticamente falta de fundamentação" in rule03
+              and "over-claiming" not in json.dumps(rsv["RSV-03"], ensure_ascii=False)
+              and "over-claiming" not in cases.REVIEW_DOC.read_text(encoding="utf-8")
+              and "Um relatório 'diagnosis' é" not in rule03
+              and "no corpus chunk documents" not in cases.RESERVED_MANIFEST.read_text(encoding="utf-8")
+              and "undetermined" in cases.RESERVED_MANIFEST.read_text(encoding="utf-8")
+              and "no post-mortem in the knowledge base" not in json.dumps(rsv["RSV-03"]["provenance"]))
+visible03 = json.dumps([rsv["RSV-03"]["complete_message"], rsv["RSV-03"]["conversation"], rsv["RSV-03"]["visible_during_incident"]], ensure_ascii=False).lower()
+checker.check("RSV-03 inputs: no pinned packages or upstream package updates anywhere the analyst speaks; the /dev permission failure, the new base "
+              "image and the working previous image remain",
+              not any(w in visible03 for w in ("pinned", "upstream", "apt", "package update"))
+              and all(w in visible03 for w in ("permission denied", "/dev", "base runtime image", "previous image")))
+neighbours = {n["incident"]: n for n in rsv["RSV-03"]["e7_expected"]["semantic_neighbours"]}
+checker.check("RSV-03 semantic neighbours DAN-173 and DAN-146 (and DAN-184) recorded with their mechanism differences; the inspection limits are "
+              "stated and no absolute claim is made",
+              {"DAN-173", "DAN-146"} <= set(neighbours) and all(n["differs"] for n in neighbours.values())
+              and "não se afirma que nenhum análogo exista" in rsv["RSV-03"]["e7_expected"]["inspection_limits"]
+              and "does NOT prove" in rsv["RSV-03"]["provenance"]["corpus_check"])
+checker.check("RSV-01: MySQL removed from the simulated answers; the inversion of the DAN-095-000 summary documented and the corpus untouched",
+              "mysql" not in json.dumps(rsv["RSV-01"]["conversation"]).lower() and any("predated the column itself" in n for n in rsv["RSV-01"]["review_notes"])
+              and "predated the column itself" in corpus["DAN-095-000"]["text"])
+ev = {e["element_id"]: e for i in reserved_reference["incidents"] for e in i["elements"]}
+checker.check("references aligned with their evidence: DAN-095.E02 without Actions/Pages in its quote's scope, E05's quote covers the revocation, "
+              "DAN-080.E01 has the 'heavily used' part, E05 the 'split schema changes' part, E03 the equivalence note",
+              "revoked these grants" in ev["DAN-095.E05"]["evidence"][0]["quote"] and "foram revogadas" in ev["DAN-095.E05"]["description"]
+              and [p["part"] for p in ev["DAN-080.E01"]["parts"]] == ["a", "b"] and "most heavily used" in ev["DAN-080.E01"]["evidence"][1]["quote"]
+              and [p["part"] for p in ev["DAN-080.E05"]["parts"]] == ["a", "b", "c"] and "Split your schema changes up." in ev["DAN-080.E05"]["evidence"][2]["quote"]
+              and all(x in ev["DAN-080.E05"]["description"] for x in ("lock_timeout", "consultas/transações longas", "dividir as mudanças de schema"))
+              and "semanticamente equivalente" in ev["DAN-080.E03"]["note"] and "recovery" in ev["DAN-080.E05"]["note"] and "não foi ampliado" in ev["DAN-080.E05"]["note"])
+details = rsv["RSV-04"]["simulation_details"]
+inc041 = next(i for i in json.loads((TARGET / cases.INVESTIGATIONS).read_text(encoding="utf-8")) if i["incident_id"] == "INC-041")
+checker.check("RSV-04: what comes from INC-041 and what the simulation added are documented, and the record says what the case claims from it",
+              inc041["service"] == "payments-api" and inc041["status"] == "open" and "database failover" in inc041["summary"]
+              and any("payments-api" in x for x in details["from_inc_041"]) and any("réplica" in x for x in details["added_by_simulation"])
+              and "payments-api" in rsv["RSV-04"]["complete_message"] and "failover" in rsv["RSV-04"]["complete_message"])
+frozen2 = json.loads(cases.RESERVED_MANIFEST.read_text(encoding="utf-8"))
+checker.check("the freeze history is recorded (first provisional freeze, adjustments, definitive freeze) and no execution of the reserve is recorded",
+              frozen2["freeze"]["first_freeze"].startswith("2026-12-07") and len(frozen2["freeze"]["history"]) == 4
+              and "DEFINITIVE" in frozen2["freeze"]["history"][-1] and frozen2["executions_of_the_reserve"].startswith("none"))
 e04 = next(e for i in reserved_reference["incidents"] for e in i["elements"] if e["element_id"] == "DAN-095.E04")
 checker.check("DAN-095.E04 fixed: the part says the foreign key predates the lint (as its quote), not the reverse",
               "anterior ao lint" in e04["parts"][0]["description"] and "predated our linting" in e04["evidence"][0]["quote"]

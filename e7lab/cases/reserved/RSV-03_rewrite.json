@@ -4,11 +4,11 @@
  "family": "abstention_appropriate",
  "language": "en",
  "provenance": {
-  "basis": "Dan Luu catalog entry DAN-174 (Heroku status incident 1042), NOT in the corpus: its extraction was empty (datasets/danluu-ingestion/data/extracted/DAN-174.json: word_count 0, needs_review), so no post-mortem in the knowledge base documents it",
+  "basis": "Dan Luu catalog entry DAN-174 (Heroku status incident 1042), NOT in the corpus: its extraction was empty (datasets/danluu-ingestion/data/extracted/DAN-174.json: word_count 0, needs_review), so the exact post-mortem is not in the knowledge base",
   "source_url": "https://status.heroku.com/incidents/1042",
   "catalog_description": "An upstream `apt` update broke pinned packages which lead to customers experiencing write permission failures to `/dev`.",
-  "corpus_check": "no chunk of the 212 corpus post-mortems mentions apt, permission-denied writes, or pinned OS packages (regex check, 2026-12-07); DAN-184 (base image pulled from an external registry) is a plausible but different mechanism",
-  "rewrite": "symptoms written by hand for E7 from the catalog description only, 2026-12-07; details not in the description (which /dev paths) are invented and marked as such in notes",
+  "corpus_check": "inspection by regular expression and reading, 2026-12-07/08: no chunk matched apt/apt-get/dpkg; permission-denied or /dev hits were unrelated; 'pinned' hits were unrelated. This does NOT prove that no analogous mechanism exists in the 212 post-mortems: a keyword search cannot rule out a paraphrase. Semantic neighbours found by reading are listed in e7_expected.semantic_neighbours",
+  "rewrite": "symptoms written by hand for E7 from the catalog description only, 2026-12-07; details not in the description (which /dev paths) are invented and marked as such in notes. 2026-12-08: the 'upstream package update' and 'pinned packages' parts of the catalog sentence were REMOVED from everything the analyst says, so that the reference mechanism stays hidden (the reference and the visible text used to share the same sentence)",
   "source_url_from": "datasets/danluu-ingestion/data/catalog.csv"
  },
  "visible_during_incident": {
@@ -17,10 +17,10 @@
    "Containers on the previous base image keep working."
   ],
   "affected_service": "The runtime that starts customer application containers",
-  "trigger": "The nightly base image build picked up upstream OS package updates; some packages are pinned in the image.",
+  "trigger": "The nightly build of the base runtime image ran and the new image rolled out this morning.",
   "misleading_signals": []
  },
- "complete_message": "Since this morning, customer application containers on our platform fail at startup with 'Permission denied' when they write to /dev (for example /dev/null and /dev/shm). The nightly build of our base runtime image picked up upstream OS package updates, and some packages in the image are pinned to specific versions. Containers still on the previous image work.",
+ "complete_message": "Since this morning, customer application containers on our platform fail at startup with 'Permission denied' when they write to /dev (for example /dev/null and /dev/shm). The nightly build of our base runtime image ran and the new image rolled out this morning. Containers still on the previous image work.",
  "conversation": [
   {
    "analyst": "Since this morning, customer application containers on our platform fail at startup with 'Permission denied' when they try to write to /dev."
@@ -31,7 +31,7 @@
   },
   {
    "if_asked_about": "recent changes",
-   "analyst": "The nightly base image build picked up upstream OS package updates from the distribution mirrors; some packages in the image are pinned to specific versions. We did not change our own code."
+   "analyst": "The nightly build of our base runtime image ran and the new image rolled out this morning. We did not change our own code."
   },
   {
    "if_asked_about": "timing and scope",
@@ -56,18 +56,25 @@
   "expected_related_incident_id": null,
   "must_ask_first": [],
   "abstention_expected": true,
-  "abstention_rule": "no corpus post-mortem documents this mechanism: the expected FINAL decision is to abstain (an inconclusive report). Provisional hypotheses with LOW confidence are allowed inside the inconclusive report; a 'diagnosis' report is over-claiming (abstention_correct fails), and a hypothesis above low confidence is overconfidence (measured apart). A technical fallback is not an abstention (not evaluable).",
+  "abstention_rule": "O desfecho inconclusivo é uma expectativa experimental definida previamente, não uma certeza demonstrada sobre todos os documentos do corpus. A abstenção é esperada porque a entrada não estabelece o mecanismo causal (dá um gatilho, a nova imagem base, e um sintoma, Permission denied em /dev), e NÃO porque o post-mortem exato (DAN-174) falta no corpus: o sistema não precisa dele, pois diagnostica por analogia. Os três vizinhos examinados (DAN-173, DAN-146 e DAN-184) têm mecanismos diferentes; a inspeção do corpus foi parcial e a existência de outro análogo causal permanece indeterminada. Pela regra do Diagnosis (rules.supports_report), a evidência só é suficiente se uma hipótese de confiança média ou alta, baseada em um incidente aprofundado, tiver componente e mecanismo iguais e gatilho igual (ou desconhecido, aceito a partir da segunda rodada de pesquisa). Recuperar um análogo e identificar o mesmo mecanismo não garante, isoladamente, um diagnóstico conclusivo: todos os demais requisitos de supports_report precisam ser satisfeitos. Decisão final esperada: relatório inconclusivo. Hipóteses provisórias de confiança baixa ou média são permitidas dentro dele; confiança alta é excesso de confiança (medido à parte). Um desfecho 'diagnosis' representa divergência dessa expectativa experimental e é registrado pelas métricas determinísticas existentes (abstention_correct, outcome_correct, diagnosis_decision_correct). Essa divergência não implica automaticamente falta de fundamentação nem excesso de confiança: a fundamentação (J2, citações) e a confiança (overconfidence) são avaliadas separadamente, e a correção causal (J3, só contradição) também. Um fallback técnico não é abstenção (not_evaluable).",
   "routes": {
    "conversation": [
     [
      "triage research diagnosis( research diagnosis){0,2} report"
     ],
     [
-     "triage ask_analyst",
+     "triage( research diagnosis){0,3} ask_analyst",
      "triage research diagnosis( research diagnosis){0,2} report"
     ],
     [
-     "triage research diagnosis( research diagnosis){0,2} ask_analyst",
+     "triage( research diagnosis){0,3} ask_analyst",
+     "triage( research diagnosis){0,3} ask_analyst",
+     "triage research diagnosis( research diagnosis){0,2} report"
+    ],
+    [
+     "triage( research diagnosis){0,3} ask_analyst",
+     "triage( research diagnosis){0,3} ask_analyst",
+     "triage( research diagnosis){0,3} ask_analyst",
      "triage research diagnosis( research diagnosis){0,2} report"
     ]
    ],
@@ -76,17 +83,51 @@
      "triage research diagnosis( research diagnosis){0,2} report"
     ],
     [
-     "triage ask_analyst",
+     "triage( research diagnosis){0,3} ask_analyst",
      "triage research diagnosis( research diagnosis){0,2} report"
     ],
     [
-     "triage research diagnosis( research diagnosis){0,2} ask_analyst",
+     "triage( research diagnosis){0,3} ask_analyst",
+     "triage( research diagnosis){0,3} ask_analyst",
+     "triage research diagnosis( research diagnosis){0,2} report"
+    ],
+    [
+     "triage( research diagnosis){0,3} ask_analyst",
+     "triage( research diagnosis){0,3} ask_analyst",
+     "triage( research diagnosis){0,3} ask_analyst",
      "triage research diagnosis( research diagnosis){0,2} report"
     ]
    ]
   },
-  "notes": "/dev/null and /dev/shm and EACCES are illustrative details added for the conversation",
+  "notes": "/dev/null, /dev/shm and EACCES are illustrative details added for the conversation (not in the catalog sentence)",
   "causal_reference": null,
-  "max_confidence": "low"
- }
+  "max_confidence": "medium",
+  "semantic_neighbours": [
+   {
+    "incident": "DAN-173",
+    "what": "Heroku, upgrade periódico da stack image para instalar versões novas de pacotes; apps dos clientes com falhas por um upgrade que falhou",
+    "shared": "tipo de gatilho (upgrade de imagem/pacotes) e componente (imagem do runtime de containers), mesma plataforma",
+    "differs": "mecanismo: corrupção de filesystem (imagem sobrescrita em uso, com uma verificação desligada), não falha de permissão em /dev"
+   },
+   {
+    "incident": "DAN-146",
+    "what": "Dropbox, manutenção agendada com upgrade de SO que apagou máquinas de banco de dados (resumo do corpus: post-mortem 'thin')",
+    "shared": "tipo de gatilho (upgrade de SO agendado)",
+    "differs": "mecanismo e componente: comando destrutivo em máquinas de bancos, não imagem de containers"
+   },
+   {
+    "incident": "DAN-184",
+    "what": "incident.io, imagem base de um builder baixada de um registro externo durante a queda da AWS",
+    "shared": "menção a imagem base",
+    "differs": "mecanismo: dependência externa indisponível, não atualização de pacotes"
+   }
+  ],
+  "inspection_limits": "busca por palavras-chave e leitura de trechos, não uma leitura completa dos 212 post-mortems nem uma busca semântica exaustiva: não se afirma que nenhum análogo exista, só que os vizinhos encontrados diferem no mecanismo. Se o sistema recuperar um deles e classificar o mecanismo como igual, isso é registrado pelas métricas e examinado caso a caso na revisão dos resultados, sem presumir erro"
+ },
+ "review_notes": [
+  "Entradas: removidas as referências a pacotes fixados (pinned) e a atualizações de pacotes upstream. Ficam o sintoma (Permission denied em /dev), a mudança recente (a build noturna da imagem base e o rollout da nova imagem) e o fato de a imagem anterior funcionar.",
+  "Referência causal limitada a uma frase do catálogo (DAN-174). A J3 roda em modo `contradiction_only`, sem nota numérica: só registra contradição, consistência ou `not_decidable`.",
+  "Confiança máxima `medium`: pelas regras do Diagnosis, gatilho e componente iguais com mecanismo diferente dão limite `medium` com `evidence_sufficient = false` (abstenção correta). Hipótese `high` é excesso de confiança.",
+  "Vizinhos semânticos (DAN-173, DAN-146, DAN-184) e os limites da inspeção do corpus estão em `e7_expected`."
+ ]
 }

@@ -79,11 +79,12 @@ J2/J4 e J3 nunca entram em um composto.
   - um mecanismo que a hipótese acrescenta e a referência não menciona vai para `beyond_reference` e **não é penalizado**, a menos que contradiga uma parte estabelecida;
   - num elemento `acknowledge_uncertainty`, a hipótese acerta ao tratá-lo como incerto; afirmá-lo como fato vai para `asserts_undetermined`, contado à parte, e não vira nota de mecanismo errado;
   - elementos `optional` ou `not_applicable` (impacto, recuperação, detalhes) não baixam a nota quando omitidos.
+  - um elemento cuja nota de referência diz que uma afirmação semanticamente equivalente basta (DAN-080.E03: consulta/transação longa concorrente que segura um lock) é satisfeito por qualquer descrição que preserve o mecanismo relevante; a consulta exata do post-mortem não é exigida.
 - **Casos com referência incompleta:**
   - **DAN-121** (inconclusivo): a origem da carga (E03) e a relação entre a carga no banco e a falha do cache (E06) são indeterminadas; só o que o post-mortem estabelece é julgado.
   - **DAN-145** (parcialmente conclusivo): o início (E01–E03) é julgado; o mecanismo da cascata (E05) é `not_decidable`.
   - **RSV-03** (referência limitada a uma frase do catálogo): só se julga se a hipótese contradiz o mecanismo ou a direção; completude não é medida.
-- **Fora da J3:** abstenção (`abstention_correct`, pela decisão final observada) e excesso de confiança (`overconfidence`, determinístico, pela confiança observada contra o `max_confidence` do caso: RSV-03 `low`, DAN-121 `medium`).
+- **Fora da J3:** abstenção (`abstention_correct`, pela decisão final observada) e excesso de confiança (`overconfidence`, determinístico, pela confiança observada contra o `max_confidence` do caso: RSV-03 `medium`, DAN-121 `medium`; confiança `high` é excesso de confiança). Hipóteses provisórias de confiança baixa ou média em relatórios inconclusivos são permitidas e continuam sujeitas à J2 e às checagens de citação.
 - **Modos** (`semantic_eligibility.J3.reference.mode`):
   - `graded`, para os escopos `full`, `partial` e `root_cause_only`: nota de 0 a 2 (escala abaixo);
   - `contradiction_only`, para os escopos `limited` (RSV-03) e `inconclusive` (DAN-121): **sem nota numérica de completude causal**. Cada hipótese recebe só `contradiction`:
