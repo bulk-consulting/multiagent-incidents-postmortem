@@ -114,10 +114,15 @@ automatically false negatives: the 12 remediation steps are written in the past 
 so a human must decide them. Timeout adopted for the next evaluations: `timeout_s` 240 in `judge_config.deepinfra.json` (it was 120; the J4 run of the case with 27 units took 154.5 s after three
 timeouts at 120 s); no other model parameter moved. The three prompt versions, their hashes, the evidence and the limitations are in `JUDGE_PROMPT_VERSIONS.md`.
 
-**Requirement for the next REAL runs (pending, not implemented).** The PostgreSQL connection of the evaluated system must be read-only, imposed AND verified, not assumed:
-the pilot relied on the runner's graph using only reads (InMemorySaver, no API storage layer), with nothing enforcing it. Before the next real run: enforce it outside the
-production code (e.g. a read-only database role, or `default_transaction_read_only=on` for the session via the connection options the launcher hands to the run), and verify it
-at the start of the run (a write attempt must be refused by the database) and record the result in the run's provenance.
+**Read-only PostgreSQL in the REAL runs (`e7_dbguard.py`, implemented).** `e7_run.py cases` installs the guard before any project module is imported: the two psycopg entries the
+system uses (`psycopg.connect`, `Connection.connect`; rag/busca.py opens one connection per search) are wrapped so that EVERY connection gets `-c default_transaction_read_only=on`
+appended last to its startup options, is VERIFIED on itself (`current_setting('default_transaction_read_only')` and `('transaction_read_only')` must both read `on`; the check
+is a read, no write is ever attempted) and gets `connection.read_only = True` (`BEGIN READ ONLY`). A connection that cannot be proven is closed and `ReadOnlyViolation` (a
+BaseException: the runner's `except Exception` and the retry policies do not swallow it) is raised; refusals are also kept and make the run exit with the breach code 3.
+Before the first case a PREFLIGHT opens one guarded connection: if it fails, the run ends before any investigation. The results carry `run.db_guard` (counts, first verification
+with values and server version, preflight, refusals; never a DSN, password or host). Limits: it governs the connections the system opens through psycopg (the only ones it
+has); it is the database's read-only mode, not a revoked privilege (a read-only role would be a second layer, outside the lab); the tests use a stand-in server, so the
+behavior of the real server is shown only by the preflight of each real run.
 
 **Running the pilot, reproducibly** (inputs are the E1 outputs, verified by the E2 when each packet is built):
 

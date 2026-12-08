@@ -28,7 +28,7 @@ existing file, never through a symlink, never inside the evaluated tree). The ru
 no partial or temporary result file. (The test harness itself writes a temporary `.env` holding only its synthetic key.)
 
 Exit codes: 0/payload code; 2 bad start; 3 offline breach (a blocked connection, a real `.env` open, a write into the evaluated
-tree, a database connection: even if the payload caught the error); 4 origin violation; 5 a write destination refused. A capture problem is NOT an exit
+tree, a database connection, a refusal of the read-only protection of e7_dbguard: even if the payload caught the error); 4 origin violation; 5 a write destination refused. A capture problem is NOT an exit
 code: it is reported in the summary (`capture`) and makes the episodes ineligible for semantic evaluation.
 """
 from __future__ import annotations
@@ -107,6 +107,10 @@ def run_cases(case_ids, start, out_name, cases_dir=None, reference=None, pt_anal
     graph = e7.build_graph(InMemorySaver(serde=e7.make_serializer()))
     cases = list(case_ids or e7.case_ids())
     references = e7.load_reference()
+    import e7_dbguard
+    if e7_dbguard.installed():  # BEFORE the first investigation: if the protection cannot be imposed and verified, the run ends here (ReadOnlyViolation)
+        importlib.import_module("rag.busca")  # the system's own import fills DATABASE_URL from its `.env`, as the first search would
+        e7_dbguard.preflight(os.environ)
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=e7.ROOT, capture_output=True, text=True).stdout.strip()
     import e7_isolation
     import e7_observe
@@ -122,7 +126,7 @@ def run_cases(case_ids, start, out_name, cases_dir=None, reference=None, pt_anal
         identities.append(_identity(recorder, known, run_id, ordinal, case_id, start))
         print(f"{case_id}: " + (row.get("error") or f"outcome={row.get('system', {}).get('outcome')}"), flush=True)
     result = {"commit": commit, "start": start, "cases": cases, "rows": rows, "summary": e7.summarize(rows),
-              "run": {"run_id": run_id, "start": start}, "identities": identities,
+              "run": {"run_id": run_id, "start": start, **({"db_guard": e7_dbguard.summary()} if e7_dbguard.installed() else {})}, "identities": identities,
               "simulated_analyst": "runner KEYWORDS + Portuguese (lab)" if pt_analyst else "runner KEYWORDS (English)"}
     write_output(out_name, result)
     return result
@@ -174,6 +178,9 @@ def _prepare_and_run(args, target):
                               "DATABASE_URL": "postgresql://offline:offline@127.0.0.1:9/offline_dummy"})
         harness.point_clients_at()
         harness.install_fake_rag()
+    if args.mode == "cases":  # a REAL run: the database is read-only, imposed and verified on every connection (e7_dbguard), before the project is imported
+        import e7_dbguard
+        e7_dbguard.install()
     from agents.shared.redaction import redact
     import e7_isolation
     e7_isolation.OUTPUT["redact"] = lambda text: redact(text)[0]  # the system's own masking, for everything persisted
@@ -252,7 +259,10 @@ def main(argv=None) -> int:
 
     # 2. the origins AFTER the run (every module that really got imported)
     violations = e7_isolation.verify_origins(target, JUDGE_ROOT, LAB)
-    breach = {"blocked_connections": [], "env_open_attempts": [], "write_attempts": [], "db_attempts": [], "env_redirected": []}
+    breach = {"blocked_connections": [], "env_open_attempts": [], "write_attempts": [], "db_attempts": [], "env_redirected": [], "db_guard_refusals": []}
+    if "e7_dbguard" in sys.modules and sys.modules["e7_dbguard"].installed():
+        guard = sys.modules["e7_dbguard"]
+        breach["db_guard_refusals"] = list(guard.summary()["refusals"]) + ([] if guard.still_guarded() else [{"kind": "entries_replaced_during_run"}])
     if "agents.shared.offline_guard" in sys.modules:
         breach["blocked_connections"] = list(sys.modules["agents.shared.offline_guard"].BLOCKED)
     if "e7_offline" in sys.modules:
@@ -262,6 +272,8 @@ def main(argv=None) -> int:
                       env_redirected=list(offline.REDIRECTED))
     summary = {"run_id": run_id, "mode": args.mode, "payload_started": True, "payload_exit_code": code, "violations": violations,
                "observed": recorder is not None, **breach}
+    if "e7_dbguard" in sys.modules and sys.modules["e7_dbguard"].installed():
+        summary["db_guard"] = sys.modules["e7_dbguard"].summary()
     rejected = [f"origin violations: {len(violations)}"] if violations else []
     rejected += [f"{k}: {len(v)}" for k, v in breach.items() if v and k != "env_redirected"]
     summary["rejected_by_isolation"] = rejected
@@ -278,7 +290,7 @@ def main(argv=None) -> int:
     print("E7RUN " + json.dumps(summary), flush=True)
     if violations:
         return EXIT_ISOLATION
-    if breach["blocked_connections"] or breach["env_open_attempts"] or breach["write_attempts"] or breach["db_attempts"]:
+    if breach["blocked_connections"] or breach["env_open_attempts"] or breach["write_attempts"] or breach["db_attempts"] or breach["db_guard_refusals"]:
         return EXIT_BREACH
     return code
 
