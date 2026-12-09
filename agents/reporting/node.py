@@ -11,6 +11,7 @@ How to plug it into the main graph:
     graph.add_node("reporting", reporting_node)
 """
 from agents.reporting.agent import fallback_report, run_reporting_agent
+from agents.shared.redaction import redact
 
 
 def reporting_node(state: dict) -> dict:
@@ -18,8 +19,12 @@ def reporting_node(state: dict) -> dict:
     try:
         report, _messages_history, attempts, problems = run_reporting_agent(state)
     except Exception as error:  # the model call itself failed (network, key, busy server...)
-        report = fallback_report(state, [str(error)])
-        attempts, problems = 0, [f"the model call failed: {error}"]
+        # the message can echo what the provider received: the known secrets are removed before it goes into the state
+        message = redact(str(error))[0]
+        report = fallback_report(state)
+        attempts, problems = 0, [f"the model call failed: {message}"]
+    # what leaves the node (report_problems, errors) without known secrets; the agent's correction prompts are not changed
+    problems = [redact(str(problem))[0] for problem in problems]
 
     # `errors` is a list that the graph adds to, so we return only what is new.
     errors = [{"node": "reporting", "error": "; ".join(problems)}] if problems else []

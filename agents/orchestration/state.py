@@ -15,8 +15,8 @@ Who writes what:
     search_request                   diagnosis        (read by research in a refinement)
     diagnosis                        diagnosis        (agents/diagnosis)
     pending_questions                routing          (questions from triage or diagnosis)
-    report, report_problems, ...     report / validate_report (agents/report)
-    route, errors, trace             every node
+    report, report_problems, ...     report (agents/reporting) / validate_report (optional, see graph.py)
+    trace                            every node; errors: only the nodes that record a failure (see orchestration/trace.py)
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from agents.diagnosis.schema import DiagnosisResult
 from agents.triage.schema import TriageResult
 
 MAX_RESEARCH_ROUNDS = 3   # the first research + up to 2 refinements asked by the Diagnosis agent
-MAX_REPORT_FIXES = 2      # times the Report agent can fix a report that failed validation
+MAX_REPORT_FIXES = 2      # times a report that failed validation goes back to the report node (only with the optional validate_report node)
 
 
 class InvestigationState(TypedDict, total=False):
@@ -52,13 +52,13 @@ class InvestigationState(TypedDict, total=False):
     # data request (interrupt)
     pending_questions: list[str]         # questions sent to the analyst
 
-    # Report agent
-    report: Any                          # agents.reporting.schema.Report (Mari's agent), or a dict (code)
-    report_problems: list[str]           # what the validation found wrong; goes back to the Report agent
-    report_attempts: int                 # limit: MAX_REPORT_FIXES
+    # Reporting agent
+    report: Any                          # agents.reporting.schema.Report (the Reporting agent), or a dict (code)
+    report_problems: list[str]           # what the validation found wrong (or why the Reporting agent used its fallback)
+    report_attempts: int                 # the Reporting agent's own attempts (up to its MAX_ATTEMPTS); the optional validate_report node adds 1 at every validation with problems, the last one included (also when the limit MAX_REPORT_FIXES is reached and the graph ends)
 
     # control
-    route: str                           # last routing decision (for the log and the demo)
+    route: str                           # last routing decision; kept in the contract, but no node writes it today (the routing is in graph.py)
     errors: Annotated[list[dict], operator.add]  # {"node": ..., "error": ...}: what failed and where
     trace: Annotated[list[dict], operator.add]   # {"node": ..., "seconds": ..., "summary": ...}: step by step
 

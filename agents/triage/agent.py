@@ -11,8 +11,8 @@ run_agent(user_message) returns the TriageResult (the checked answer).
 """
 import json
 
-from agents.triage.llm import call_llm_model
-from agents.triage.prompts import SYSTEM_PROMPT
+from agents.shared.llm_client import call_llm_model
+from agents.triage.prompts import system_prompt
 from agents.triage.schema import TriageResult, parse_triage_answer
 from agents.triage.tools import TOOLS, clean_tool_name, run_tool
 from agents.triage.validation import check_related_incident, check_tool_was_used
@@ -23,14 +23,16 @@ MAX_TURNS = 5
 
 
 def run_agent(user_message: str) -> TriageResult:
+    system_text = system_prompt()  # BASE_HEAD + the incident-triage skill + BASE_TAIL (prompts.py)
+
     # The messages history is the agent's memory during one run. It starts with the instructions and the
     # analyst's message; every turn adds more messages to the end of the list.
     message_history = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_text},
         {"role": "user", "content": user_message},
     ]
 
-    for turn in range(1, MAX_TURNS + 1):
+    for _ in range(MAX_TURNS):
         # 1. Send the whole conversation to the model.
         model_response = call_llm_model(message_history, tools=TOOLS)
 
@@ -38,11 +40,8 @@ def run_agent(user_message: str) -> TriageResult:
         if model_response.get("tool_calls"):
             use_tool_and_update_message_history(model_response, message_history)
             continue
-        else:
-            # The model did not ask for a tool, so it is giving its final answer. We check it below.
-            pass
 
-        # 3. The model gave its final answer. "content" can be None, so we use "" in that case.
+        # 3. The model did not ask for a tool, so this is its final answer. "content" can be None, so we use "" in that case.
         answer_text = model_response.get("content") or ""
         message_history.append({"role": "assistant", "content": answer_text})
 
@@ -62,7 +61,7 @@ def run_agent(user_message: str) -> TriageResult:
 
     raise RuntimeError(f"The agent did not produce a valid answer in {MAX_TURNS} turns")
 
-# Funtion to run the tools the model asked for and update the message history with the results
+
 def use_tool_and_update_message_history(reply: dict, messages: list) -> None:
     """Runs the tools the model asked for and adds, to the end of `messages`, the request and each result.
 
@@ -87,7 +86,7 @@ def use_tool_and_update_message_history(reply: dict, messages: list) -> None:
         messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(tool_result)})
 
 
-# Function python code validator
+
 def check_final_answer(answer_text: str, messages: list) -> tuple:  # usually (TriageResult, None)
     """Checks the model's final answer and returns two values: (result, problem).
 

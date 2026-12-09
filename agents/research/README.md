@@ -91,7 +91,7 @@ teve ganho próprio e foi descartado (`agents/orchestration/experiments/results/
 | `seen_ids` | todos os incidentes já vistos (ficam de fora das próximas buscas) |
 | `plan` | o que o modelo decidiu: incidentes aprofundados (com `auto: true` quando foi o código), consultas, avisos |
 | `search_log` | cada busca feita: etapa, consulta, filtro e IDs encontrados |
-| `llm_calls` | tempo, tokens e ferramentas chamadas em cada chamada ao modelo |
+| `llm_calls` | uma entrada por resposta do modelo (inclusive a nova tentativa dentro do nó), com o tempo (`seconds`) e as ferramentas pedidas (`tool_calls`); o tamanho da lista é o contador de `MAX_LLM_CALLS` |
 
 Cada trecho traz `section`, `content`, `similarity` e `origin`: `similar` (veio da busca por incidentes) ou
 `deep_search` (veio do aprofundamento), com a consulta que o trouxe (`query`) e de onde ela veio (`query_source`:
@@ -115,6 +115,11 @@ com `tool_choice="auto"`. Usa **temperatura 1.0, com o raciocínio ligado** e at
 `MAX_TOKENS` no topo de `agent.py`). É diferente do Diagnóstico (temperatura 0, sem raciocínio), e essas escolhas
 nunca foram comparadas num teste de configurações, como foi feito no Diagnóstico.
 
+**Provedor.** Só o NVIDIA NIM (`agents/shared/llm_config.py`; a configuração é fixada na primeira chamada do processo).
+A DeepInfra, usada em experimentos da E5, foi removida na etapa 3 da refatoração da E7: `LLM_PROVIDER=deepinfra` dá erro
+explícito, sem fallback para o NIM (os experimentos estão na tag `e7-pre-refactor`; o histórico, em
+`docs/E5_Orchestrated_Multi_Agent_System/E5_DeepInfra_Integration.md`).
+
 ## Arquivos
 
 | Arquivo | O que tem |
@@ -129,21 +134,46 @@ nunca foram comparadas num teste de configurações, como foi feito no Diagnóst
 
 No grafo, o agente é chamado pelo nó `research` (`agents/orchestration/graph.py`, função `_run_research`).
 
+## Skills e prompt
+
+O prompt de sistema é montado com as 3 skills de `skills/` (`incident-search`, `incident-selection`, `research-refinement`):
+`BASE_HEAD` + as skills + `BASE_TAIL` (`prompts.system_prompt()`), sempre as três, nessa ordem. Há um só caminho, o do grafo principal e
+o da demo (`demo.py`). O texto é o mesmo do baseline da E7 (53b4c2d), byte a byte (`test_skills` confere tamanho e SHA-256). Os modos
+`legacy`, `modular_all`, `conditional` e `conditional_procedural`, a seleção de skills por etapa e a pasta `skills_procedural/` saíram na
+etapa 7 da refatoração da E7 (avaliados e não adotados; ver `docs/E5_Orchestrated_Multi_Agent_System/E5_Research_Skills_Evaluation_Results.md`);
+o baseline e os experimentos estão na tag `e7-pre-refactor`.
+
+**Quando o prompt é montado.** Uma vez por execução do nó `agent` (as skills são lidas de novo a cada vez, sem cache).
+A retentativa do grafo (`RetryPolicy`, em erro da chamada) executa o nó de novo e, portanto, monta o prompt de novo. A
+segunda tentativa por resposta vazia ou malformada acontece dentro do mesmo nó e reutiliza o prompt já montado. A demo lê as três skills
+da mesma forma (até a etapa 7 ela usava o prompt `legacy` e não lia nenhuma).
+
 ## Como rodar os testes
 
 A partir da raiz do repositório:
 
 ```bash
 # sem o modelo e sem o banco (~1 s): 1ª rodada, lembrete, aprofundamento por código, limite de chamadas,
-# refinamento, validação dos IDs, conserto das chamadas e nova tentativa (36 verificações)
+# refinamento, validação dos IDs, conserto das chamadas, nova tentativa, o registro de cada chamada e o que é
+# enviado ao provedor (43 verificações)
 multiagent_env/bin/python -m agents.research.tests.test_agent_flow
 
-# com o modelo, nos 12 casos reescritos, a partir das conversas da Triagem (banco no ar, ~8 min)
-multiagent_env/bin/python -I agents/orchestration/experiments/run_research_scenarios.py --inputs concat
+# com o modelo: o sistema inteiro nos 12 casos reescritos (avaliação da E7; banco no ar, só com autorização)
+multiagent_env/bin/python -I agents/evaluation/run_e7_eval.py
+# o experimento histórico (run_research_scenarios.py) está na tag e7-pre-refactor:
+# ver agents/orchestration/experiments/README.md
 
 # demonstração passo a passo
 multiagent_env/bin/python -I agents/research/demo.py [--example mars] [--pause 3]
 ```
+
+## Telemetria e captura de contexto (removidas)
+
+Até a etapa 5 da refatoração da E7, `run_agent` aceitava `trace_config` (captura experimental do contexto, com o registro
+em `state["context_trace"]`), `tools.HIDDEN_IDS` escondia incidentes do corpus nos experimentos, e cada entrada de `llm_calls`
+trazia tokens, `finish_reason`, custo, provedor, modelo, host, tamanhos, modo, skills e hash do prompt. Saiu tudo isso, e também
+`timings`. Ficaram o algoritmo, os limites, as mensagens, os achados e a entrada mínima de `llm_calls` (`seconds`, `tool_calls`).
+A versão anterior está na tag `e7-pre-refactor`.
 
 ## Resultados
 

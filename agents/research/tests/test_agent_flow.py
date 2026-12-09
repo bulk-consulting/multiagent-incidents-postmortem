@@ -4,11 +4,14 @@
 What it checks: the first round (the LLM searches, the description's search is added in code, then it deepens),
 the reminder after 2 searches without deepening, the safety net when nothing is deepened, the limit of LLM calls,
 the refinement (a new round asked by the Diagnosis agent), the tool's validation of IDs, the fixes of the
-arguments' format and the second try after a malformed or empty answer.
+arguments' format, the second try after a malformed or empty answer, the metrics logged for each LLM call, and
+that the token counts are not sent back to the provider.
 
 Run from the repository root:
     python -m agents.research.tests.test_agent_flow
 """
+import json
+
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from agents.research import agent, prompts, tools
@@ -104,12 +107,16 @@ print("First round: the LLM searches, then deepens")
 state, fake = run([find("storage outage", "cluster failure"), deepen("DAN-012", "DAN-003")])
 first = fake.histories[0]
 checker.check("2 LLM calls", len(fake.histories) == 2)
-checker.check("the system prompt goes first", first[0].content == prompts.SYSTEM_PROMPT)
+checker.check("the system prompt goes first", first[0].content == prompts.system_prompt())
 checker.check("the first message starts the search", "Start searching with find_similar_incidents" in first[1].content
               and "reads fail" in first[1].content)
 checker.check("the first search also uses the description (in code)", SEARCHES[0][0] == DESCRIPTION)
-checker.check("10 from the description + up to 5 new from the LLM queries",
-              len(state["new_post_mortems"]) == 15 and ids(state["new_post_mortems"])[10] == "DAN-011")
+# The baseline since 2026-12-02 is 10 + 10 (tools.EXTRA_FROM_LLM = 10, configuration D of the integrated evaluation). In this fixture
+# the description finds DAN-001..010 and each LLM query finds DAN-011..020, so the 10 extras are exactly DAN-011..020.
+checker.check("10 from the description + up to 10 new from the LLM queries (the baseline: EXTRA_FROM_LLM = 10)",
+              tools.EXTRA_FROM_LLM == 10 and len(state["new_post_mortems"]) == 20
+              and ids(state["new_post_mortems"])[:10] == [f"DAN-{n:03d}" for n in range(1, 11)]
+              and ids(state["new_post_mortems"])[10:] == [f"DAN-{n:03d}" for n in range(11, 21)])
 checker.check("the deepened ones come first, in the LLM's order", ids(state["findings"])[:2] == ["DAN-012", "DAN-003"])
 checker.check("at most 8 findings", len(state["findings"]) == agent.MAX_FINDINGS)
 top = state["findings"][0]
@@ -158,6 +165,33 @@ checker.check("the new deepened one comes first, then the ones deepened before",
               ids(state["findings"])[:3] == ["DAN-021", "DAN-012", "DAN-003"])
 checker.check("seen_ids keeps the earlier rounds", set(first_state["seen_ids"]) <= set(state["seen_ids"]))
 
+print("\nRefinement: an incident only LISTED (never deepened) in an earlier round can be looked at again")
+listed_only = [r["post_mortem_id"] for r in first_state["findings"] if not r["deepened"]]
+checker.check("setup: the first round listed incidents it did not deepen (DAN-001 among them)", "DAN-001" in listed_only)
+candidates = ids(state["refinement_candidates"])
+back = [i for i in candidates if i in listed_only]
+checker.check("the new candidates are still N_REFINEMENT_CANDIDATES, plus at most N_REFINEMENT_REVISIT listed ones",
+              len(candidates) == agent.N_REFINEMENT_CANDIDATES + agent.N_REFINEMENT_REVISIT and len(back) == agent.N_REFINEMENT_REVISIT)
+checker.check("the ones that come back are the best for the request among those only listed (here the first in the fake ranking)",
+              back == listed_only[:agent.N_REFINEMENT_REVISIT] and "[DAN-001]" in message)
+checker.check("the incidents already examined (deepened) do not come back as candidates", not {"DAN-012", "DAN-003"} & set(candidates))
+checker.check("an incident seen in the first round that was NOT listed in its findings (cut by MAX_FINDINGS) does not come back",
+              not (set(first_state["seen_ids"]) - set(ids(first_state["findings"])) - {"DAN-012", "DAN-003"}) & set(candidates))
+entry = [e for e in state["search_log"] if e["step"] == "refinement_search (listed, not deepened)"]
+checker.check("the extra search is in the log, with the incidents examined left out",
+              len(entry) == 1 and entry[0]["filter"] == {"exclude": ["DAN-003", "DAN-012"]} and entry[0]["ids"] == back)
+revisited, fake_r = run([deepen(back[0])], request="REQ metadata overload", previous=first_state)
+checker.check("the model can deepen a revisited incident: it is deepened, has passages and comes first",
+              ids(revisited["findings"])[0] == back[0] and revisited["findings"][0]["deepened"] and revisited["findings"][0]["passages"])
+checker.check("the incidents deepened before are still carried, right after it",
+              ids(revisited["findings"])[1:3] == ["DAN-012", "DAN-003"])
+_, _ = run([], request="", previous=first_state)
+checker.check("without a request there is only the description search, and it leaves out everything seen (nothing revisited)",
+              len(SEARCHES) == 1 and SEARCHES[0][0] == DESCRIPTION and set(first_state["seen_ids"]) <= set(SEARCHES[0][1]))
+only_deepened = {**first_state, "findings": [r for r in first_state["findings"] if r["deepened"]]}
+_, _ = run([], request="REQ x", previous=only_deepened)
+checker.check("when the earlier round listed nothing without deepening, no revisit search is made", len(SEARCHES) == 2)
+
 print("\nThe tool checks the IDs")
 state, _ = run([find("a"), deepen("DAN-999", "DAN-002")])
 checker.check("an incident never found is ignored, with a warning",
@@ -187,5 +221,46 @@ checker.check("the malformed message does not stay in the history",
               not any(isinstance(m, AIMessage) and m.invalid_tool_calls for m in state["messages"]))
 checker.check("the tools ran normally after the second try",
               sum(isinstance(m, ToolMessage) for m in state["messages"]) == 2)
+
+print("\nThe entry of each LLM call (state['llm_calls'])")
+
+
+def answer_with_usage(call, usage, finish_reason):
+    """An answer shaped as ChatNVIDIA returns it: tool call (also raw), token counts and response metadata."""
+    tool_call = {**call, "id": "call-1", "type": "tool_call"}
+    raw = {"id": "call-1", "type": "function",
+           "function": {"name": call["name"], "arguments": json.dumps(call["args"])}}
+    return AIMessage("", tool_calls=[tool_call], additional_kwargs={"tool_calls": [raw]},
+                     usage_metadata=usage, response_metadata={"finish_reason": finish_reason, "model_name": "fake"})
+
+
+USAGE = {"input_tokens": 1200, "output_tokens": 85, "total_tokens": 1285}
+state, fake = run([answer_with_usage(find("storage outage"), USAGE, "tool_calls"), deepen("DAN-012")])
+first_call, second_call = state["llm_calls"]
+checker.check("one entry per call, with only the seconds and the tool calls (the counter of MAX_LLM_CALLS; demo.py "
+              "shows both)", all(set(call) == {"seconds", "tool_calls"} and isinstance(call["seconds"], float)
+                                 for call in (first_call, second_call)))
+checker.check("the tool calls of each answer, name and arguments",
+              first_call["tool_calls"] == [{"name": "find_similar_incidents", "args": {"queries": ["storage outage"]}}]
+              and [c["name"] for c in second_call["tool_calls"]] == ["search_inside_incidents"])
+sent = fake.histories[1]
+checker.check("the log stays out of the messages", all("llm_calls" not in m.additional_kwargs for m in state["messages"]))
+
+print("\nThe token counts are not sent back to the provider")
+from langchain_nvidia_ai_endpoints import ChatNVIDIA  # noqa: E402
+
+# Only builds the request body (no network): the same conversion ChatNVIDIA does before each call.
+client = ChatNVIDIA(model="nvidia/nemotron-3.5-super-vl-120b-a12b", api_key="nvapi-offline-test",
+                    temperature=agent.TEMPERATURE, max_completion_tokens=agent.MAX_TOKENS)
+_, body, _ = client._prepare_inputs_and_payload(sent)
+assistant = [m for m in body["messages"] if m["role"] == "assistant"]
+body_text = json.dumps(body)
+checker.check("the history of the 2nd call has the earlier answer with its counts",
+              any(isinstance(m, AIMessage) and m.usage_metadata == USAGE for m in sent))
+checker.check("the request body keeps the earlier tool call", assistant and assistant[0].get("tool_calls"))
+checker.check("but not the token counts nor the response metadata",
+              not any(word in body_text for word in ("usage", "input_tokens", "total_tokens", "finish_reason")))
+checker.check("temperature and max_tokens in the body are the agent's",
+              body["temperature"] == agent.TEMPERATURE and body["max_tokens"] == agent.MAX_TOKENS)
 
 checker.finish()

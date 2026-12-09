@@ -14,6 +14,11 @@ DATA_FILE = Path(__file__).parent / "data" / "investigations.json"
 
 def list_investigations(service: Optional[str] = None) -> dict:
     """The tool: return the recent investigations, of one service if `service` is given."""
+    # The answer always starts with "service_filter" (None when no service was asked), then the optional "note",
+    # then "investigations": this is the text the model reads in the tool result, and it is kept as it was before
+    # the simplification of 2026-12-03 (the key order is part of that text).
+    service_filter = service or None
+
     # 1. If the model asked for a service, search only that one.
     incidents = []
     if service:
@@ -21,14 +26,15 @@ def list_investigations(service: Optional[str] = None) -> dict:
 
     # 2. Something found: return it.
     if incidents:
-        return {"investigations": incidents}
+        return {"service_filter": service_filter, "investigations": incidents}
 
     # 3. Nothing found, or no service asked: search without the filter. The model may have guessed
     #    the service name wrong, and that must not hide the investigation we are looking for.
     all_incidents = search_incidents()
-    result = {"investigations": all_incidents}
+    result = {"service_filter": service_filter}
     if service:
         result["note"] = "No investigation has this service, so all investigations are shown."
+    result["investigations"] = all_incidents
     return result
 
 

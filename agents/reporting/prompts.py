@@ -1,12 +1,15 @@
 """The instructions of the Reporting agent, and the function that builds the message it reads.
 
-SYSTEM_PROMPT   who the agent is, how to write, and the exact shape of the answer
+system_prompt()   BASE_HEAD (who the agent is) + the two skills (how to write) + BASE_TAIL (the exact shape of the answer)
 build_user_message(state)   turns the shared state (description, triage, findings, diagnosis) into text
 """
 import json
+from pathlib import Path
 
 from agents.reporting.related import analyst_language
 from agents.reporting.validation import _as_dict
+from agents.shared import skill_loader
+from agents.shared.prompt_builder import build_system_prompt
 
 # The model must not copy this example. The incident, id and link are invented on purpose.
 EXAMPLE_ANSWER = json.dumps(
@@ -61,7 +64,7 @@ EXAMPLE_ANSWER = json.dumps(
     ensure_ascii=False,
 )
 
-SYSTEM_PROMPT = """You are the Reporting agent of an incident investigation assistant.
+BASE_HEAD = """You are the Reporting agent of an incident investigation assistant.
 You are the last step: you write the final answer that the analyst reads in the chat.
 You do not diagnose and you do not search. The Diagnosis agent already ranked the likely causes, and
 the Research agent already found past incidents. Your job is to present them clearly, using only
@@ -75,17 +78,9 @@ You receive:
 - the PAST INCIDENTS: title, link, summary and, for some of them, passages of the post-mortem.
 
 How to write:
-1. KIND "diagnosis": write one cause for each hypothesis, in the same order and with the same
-   confidence. For each cause:
-   - root_cause: the cause in the past incident and why it applies to the current one (1 to 3 sentences);
-   - remediation_steps: what the post-mortem says was done to fix it;
-   - changes: code or configuration that was changed, only if the text says so, otherwise null;
-   - prevention_checklist: what to do so it does not happen again;
-   - sources: the past incidents the hypothesis is based on.
-2. KIND "inconclusive": there is no confirmed cause. Say in the summary and in the message what could
-   not be found. Fill gaps (what is missing) and suggested_checks (what the analyst can check now).
-   You may list a hypothesis in causes, but only with confidence "low".
-3. Be honest. Use only the summaries and passages you were given. remediation_steps and
+"""
+
+BASE_TAIL = """3. Be honest. Use only the summaries and passages you were given. remediation_steps and
    prevention_checklist may contain ONLY what the post-mortem text says. Do not add your own general advice
    there, even if it sounds reasonable. If the text does not say how the problem was fixed, leave
    remediation_steps empty and say in the message that the post-mortem we have does not describe the fix.
@@ -128,6 +123,20 @@ Answer with ONLY a JSON object, with no text before or after it. Fields:
 This is only an example of the shape. The incident, the id and the link in it are invented. Do not
 copy them. Use only the incidents and links you receive.
 """ + EXAMPLE_ANSWER
+# ---------------------------------------------------------------- the system prompt
+# The prompt the model reads is BASE_HEAD + the bodies of the two skills in skills/ (step 1 "diagnostic-report" and step 2
+# "inconclusive-report" of "How to write") + BASE_TAIL (steps 3-6, the fields and the example), joined with nothing in between.
+# Both skills are always loaded, in this order: the prompt has the rules of both kinds even though code decides the kind of each
+# report (validation.expected_kind). The checks of the report (validation.py) stay in code.
+
+SKILLS_DIR = Path(__file__).resolve().parent / "skills"
+SKILL_ORDER = ("diagnostic-report", "inconclusive-report")  # steps 1 | 2 of "How to write"
+
+
+def system_prompt() -> str:
+    """The system prompt of the agent. The skills are read at every call (no cache): a missing or invalid skill is an error here."""
+    return build_system_prompt(BASE_HEAD, [skill_loader.load_skill(SKILLS_DIR, name) for name in SKILL_ORDER], BASE_TAIL).text
+
 
 # How much of each passage the model reads. The passages in the findings can be long.
 MAX_PASSAGE_CHARS = 1200

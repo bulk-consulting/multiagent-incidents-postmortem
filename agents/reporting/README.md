@@ -76,11 +76,11 @@ corrigido, o agente deve dizer isso e não inventar.
 |---|---|
 | `schema.py` | o molde do `Report` (Pydantic) e a leitura da resposta do modelo |
 | `validation.py` | as regras em código |
-| `prompts.py` | as instruções do agente e a montagem do texto que o modelo lê |
-| `agent.py` | `run_reporting_agent`: o laço com validação |
+| `prompts.py` | as instruções do agente (`BASE_HEAD` e `BASE_TAIL`), a montagem delas com as skills (`system_prompt()`) e a montagem do texto que o modelo lê |
+| `skills/diagnostic-report/SKILL.md` e `skills/inconclusive-report/SKILL.md` | os passos 1 e 2 do prompt (um relatório de cada tipo) como Agent Skills. O prompt é montado com as duas, sempre, na ordem original, num só caminho (`BASE_HEAD` + as skills + `BASE_TAIL`), idêntico byte a byte ao baseline da E7; o tipo do relatório continua decidido pelo código (`expected_kind`) |
+| `agent.py` | `run_reporting_agent`: o laço com validação. O modelo é chamado por `agents/shared/llm_client.py` (o cliente HTTP compartilhado com o Triagem e o Diagnóstico; o modelo vem de `LLM_MODEL` no `.env`); até a etapa 6 da refatoração da E7, por `llm.py`, que só reexportava o cliente do Triagem |
 | `node.py` | `reporting_node`: o agente como nó do LangGraph |
 | `related.py` | `related_incident_node`: a resposta para um incidente já em investigação (código) |
-| `llm.py` | o cliente do modelo (o mesmo do Triagem; o modelo vem de `LLM_MODEL` no `.env`) |
 | `tests/` | testes e entradas simuladas |
 
 ### Como usar como nó do grafo
@@ -107,6 +107,7 @@ por `.venv/bin/python`.
 .venv/Scripts/python.exe -m agents.reporting.tests.test_prompt
 .venv/Scripts/python.exe -m agents.reporting.tests.test_agent_rules
 .venv/Scripts/python.exe -m agents.reporting.tests.test_node
+.venv/Scripts/python.exe -m agents.reporting.tests.test_skills
 ```
 
 | Teste | O que confere |
@@ -117,6 +118,7 @@ por `.venv/bin/python`.
 | `test_prompt` | o texto que o modelo lê tem tudo o que precisa |
 | `test_agent_rules` | o laço funciona quando o modelo erra (usa um modelo de mentira) |
 | `test_node` | o nó funciona dentro de um grafo LangGraph de verdade |
+| `test_skills` | as skills: o prompt montado é idêntico ao do baseline, os fluxos de diagnóstico e inconclusivo mandam esse prompt, as duas skills são lidas uma vez por execução e uma skill ausente é erro antes da chamada ao modelo (17/17) |
 
 ### Com o modelo (precisa de `NVIDIA_API_KEY` no `.env` da raiz)
 

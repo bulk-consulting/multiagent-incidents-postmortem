@@ -7,8 +7,10 @@
 
     refinement_search  code, only in a refinement (a new round asked by the Diagnosis agent): searches with the
                        request and the description, leaving out the incidents already seen, so the LLM reads
-                       only NEW candidates
-    agent              LLM (LLM_MODEL in .env, on NVIDIA NIM, via ChatNVIDIA) with tool_choice="auto": decides
+                       NEW candidates; plus up to N_REFINEMENT_REVISIT incidents that an earlier round only
+                       listed (title and summary, never deepened) when they match the request best
+    agent              LLM (NVIDIA NIM, LLM_MODEL in .env, see agents/shared/llm_config.py; via ChatNVIDIA)
+                       with tool_choice="auto": decides
                        whether to call find_similar_incidents, search_inside_incidents or none
     tools              LangGraph ToolNode: runs the tools the LLM asked for (tools.py)
     build_findings     code: incidents + passages (similar / deep search) + log of every search
@@ -29,10 +31,8 @@ from __future__ import annotations
 import json
 import operator
 import time
-from pathlib import Path
 from typing import Annotated, Literal, TypedDict
 
-from dotenv import dotenv_values
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
@@ -40,11 +40,11 @@ from langgraph.prebuilt import ToolNode
 from langgraph.types import RetryPolicy
 
 from agents.research import prompts, tools
+from agents.shared import llm_config, redaction
 from rag import limite_llm  # calls per minute and long waits on HTTP 429
 
-ROOT = Path(__file__).resolve().parents[2]  # the repository root, where the .env is
-
-N_REFINEMENT_CANDIDATES = 10  # incidents the LLM reads in a refinement (title and summary of each one)
+N_REFINEMENT_CANDIDATES = 10  # NEW incidents the LLM reads in a refinement (title and summary of each one)
+N_REFINEMENT_REVISIT = 3      # incidents only listed (never deepened) in an earlier round that can come back, the best for the request
 MAX_FINDINGS = 8              # incidents in the output: the deepened ones first, then the most similar
 MAX_LLM_CALLS = 4             # per run of the agent
 # 2026-11-30 (feedback: weaker models need firmer structure). The LLM sometimes spent all its calls on
@@ -80,8 +80,9 @@ class ResearchState(TypedDict, total=False):
     new_post_mortems: list[dict]                      # incidents from find_similar_incidents
     plan: dict                                        # summary of the LLM's decisions (for reports)
     search_log: Annotated[list[dict], operator.add]   # every search made (traceability)
+    # one entry per LLM answer, the second try inside a node included: its length is the counter of MAX_LLM_CALLS
+    # (after_tools); seconds and tool_calls are what demo.py shows
     llm_calls: Annotated[list[dict], operator.add]
-    timings: Annotated[dict, operator.or_]
 
 
 # ---------------------------------------------------------------- refinement search (code)
@@ -112,7 +113,6 @@ def _merge_by_post_mortem(lists: list[list[dict]]) -> list[dict]:
 
 def refinement_search(state: ResearchState) -> dict:
     """Searches with the Diagnosis agent's request and with the description, without the incidents already seen."""
-    start = time.time()
     lists, log = [], []
     exclude = sorted(state.get("seen_ids", []))
     for query in [q for q in (state.get("search_request", ""), state["description"]) if q.strip()]:
@@ -120,8 +120,28 @@ def refinement_search(state: ResearchState) -> dict:
         lists.append(_tag_origin(found, query))
         log.append({"step": "refinement_search", "query": query, "filter": {"exclude": exclude} if exclude else None,
                     "ids": [incident["post_mortem_id"] for incident in found]})
-    return {"refinement_candidates": _merge_by_post_mortem(lists)[:N_REFINEMENT_CANDIDATES], "search_log": log,
-            "timings": {"refinement_search": round(time.time() - start, 1)}}
+    candidates = _merge_by_post_mortem(lists)[:N_REFINEMENT_CANDIDATES]
+    revisit, entry = _revisit_listed(state)
+    candidates = sorted(candidates + revisit, key=lambda incident: -incident["similarity"])
+    return {"refinement_candidates": candidates, "search_log": log + entry}
+
+
+def _revisit_listed(state: ResearchState) -> tuple[list[dict], list[dict]]:
+    """The incidents that an earlier round only LISTED (title and summary, never deepened) and that match the request
+    best, up to N_REFINEMENT_REVISIT. seen_ids leaves every incident ever listed out of the searches above, so a first-round
+    decision not to open an incident could never be reviewed, even when the Diagnosis agent's request describes it. The
+    incidents already EXAMINED (deepened) stay out: their passages are carried to the new findings anyway. Returns (incidents, log)."""
+    request = state.get("search_request", "")
+    previous = state.get("previous_findings", [])
+    listed = {finding["post_mortem_id"] for finding in previous if not finding.get("deepened")}
+    if not request.strip() or not listed:
+        return [], []
+    examined = sorted({finding["post_mortem_id"] for finding in previous if finding.get("deepened")})
+    found = _tag_origin(tools.search_post_mortems(request, N_REFINEMENT_CANDIDATES, tools.N_SIMILAR_PASSAGES, examined), request)
+    back = [incident for incident in found if incident["post_mortem_id"] in listed][:N_REFINEMENT_REVISIT]
+    entry = [{"step": "refinement_search (listed, not deepened)", "query": request, "filter": {"exclude": examined} if examined else None,
+              "ids": [incident["post_mortem_id"] for incident in back]}]
+    return back, entry
 
 
 # ---------------------------------------------------------------- agent (LLM with tools)
@@ -130,15 +150,13 @@ _llm = None
 
 
 def llm_with_tools():
-    """ChatNVIDIA with the two tools and tool_choice="auto" (the model decides if and which one to call)."""
+    """ChatNVIDIA with the two tools and tool_choice="auto" (the model decides if and which one to call). The NIM
+    endpoint, model and key come from agents/shared/llm_config.py (a configuration that asks for another provider is an
+    error here, with no fallback); they are fixed on the first call of the process."""
     global _llm
     if _llm is None:
-        from langchain_nvidia_ai_endpoints import ChatNVIDIA
-        env = dotenv_values(ROOT / ".env")
-        model = ChatNVIDIA(model=env.get("LLM_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
-                           api_key=env["NVIDIA_API_KEY"],
-                           base_url=env.get("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1"),
-                           temperature=TEMPERATURE, max_completion_tokens=MAX_TOKENS, timeout=TIMEOUT)
+        config = llm_config.resolve()
+        model = llm_config.make_chat_model(config, temperature=TEMPERATURE, max_completion_tokens=MAX_TOKENS, timeout=TIMEOUT)
         _llm = model.bind_tools(tools.TOOLS, tool_choice="auto")
     return _llm
 
@@ -150,10 +168,11 @@ def agent(state: ResearchState) -> dict:
     searches, deepened = _tool_calls_so_far(state.get("messages", []))
     if searches >= MAX_FIND_SIMILAR and not deepened:  # first guard: tell the LLM to deepen now
         new.append(HumanMessage(prompts.DEEPEN_NOW.format(n=searches)))
-    history = [SystemMessage(prompts.SYSTEM_PROMPT)] + list(state.get("messages", [])) + new
-    msg, infos, notices = _call_with_retry(history)
-    return {"messages": new + notices + [msg], "llm_calls": infos,
-            "timings": {f"agent_{len(state.get('llm_calls', [])) + 1}": round(sum(i["seconds"] for i in infos), 1)}}
+    # The system prompt is built once each time this node runs (the three skills are read here). A retry of the node by the graph
+    # (RetryPolicy) runs it again and builds it again; the second try inside _call_with_retry reuses this history.
+    history = [SystemMessage(prompts.system_prompt())] + list(state.get("messages", [])) + new
+    msg, calls, notices = _call_with_retry(history)
+    return {"messages": new + notices + [msg], "llm_calls": calls}
 
 
 def _first_message(state: ResearchState) -> HumanMessage:
@@ -173,11 +192,11 @@ def _tool_calls_so_far(messages: list) -> tuple[int, int]:
 
 def _call_with_retry(history: list) -> tuple[AIMessage, list[dict], list[HumanMessage]]:
     """Calls the LLM; if the answer is malformed (only broken tool calls) or empty, asks once more.
-    Returns (the answer kept, the info of each call, the notices added to the history)."""
-    history, infos, notices = list(history), [], []
+    Returns (the answer kept, one llm_calls entry per call, the notices added to the history)."""
+    history, calls, notices = list(history), [], []
     for attempt in range(2):
-        msg, info = _call_llm(history)
-        infos.append(info)
+        msg, call = _call_llm(history)
+        calls.append(call)
         malformed = bool(msg.invalid_tool_calls) and not msg.tool_calls
         empty = not msg.tool_calls and not msg.invalid_tool_calls and not str(msg.content or "").strip()
         if attempt == 1 or not (malformed or empty):  # a good answer, or the second try: keep it
@@ -190,37 +209,39 @@ def _call_with_retry(history: list) -> tuple[AIMessage, list[dict], list[HumanMe
         # Malformed call (invalid JSON in the arguments): the bad message does not go into the history
         # (NIM would refuse a tool_call without an answer); the model gets the error and tries again.
         error = "; ".join(str(call.get("error") or "invalid arguments")[:200] for call in msg.invalid_tool_calls)
-        print(f"[agent] malformed tool call ({error}); asking again", flush=True)
+        # the printed copy without known secrets, masked before the cut (the notice to the model keeps the original text)
+        shown = "; ".join(redaction.redact(str(call.get("error") or "invalid arguments"))[0][:200]
+                          for call in msg.invalid_tool_calls)
+        print(f"[agent] malformed tool call ({shown}); asking again", flush=True)
         notice = HumanMessage(f"Your tool call was malformed ({error}). Call the tool again, with the arguments "
                               "in valid JSON, following the tool's format.")
         notices.append(notice)
         history.append(notice)
-    return msg, infos, notices
+    return msg, calls, notices
 
 
 def _call_llm(history: list) -> tuple[AIMessage, dict]:
-    """One LLM call (through rag/limite_llm.py) and what is logged about it."""
+    """One LLM call (through rag/limite_llm.py) and its entry in state["llm_calls"] (never in the messages sent to
+    the model): the seconds, with limite_llm's waits, and the tool calls asked for."""
     start = time.time()
     try:
         msg = limite_llm.chamar(lambda: llm_with_tools().invoke(history), aviso="research agent")
     except Exception as e:
-        print(f"[agent] failed ({type(e).__name__}: {str(e)[:120]}); the graph will try again", flush=True)
+        # the message is printed with the known secrets removed (a provider error can echo what it received); the exception itself
+        # is raised unchanged, so the retries and the 429 recognition do not change
+        print(f"[agent] failed ({type(e).__name__}: {redaction.redact(str(e))[0][:120]}); the graph will try again", flush=True)
         raise
-    info = {"seconds": round(time.time() - start, 1),
-            "tool_calls": [{"name": call["name"], "args": call["args"]} for call in msg.tool_calls],
-            "invalid": [{"name": call.get("name"), "args": str(call.get("args"))[:500],
-                         "error": str(call.get("error"))[:300]} for call in msg.invalid_tool_calls],
-            "text": msg.content if isinstance(msg.content, str) else str(msg.content),
-            "usage": dict(msg.usage_metadata or {})}
-    info["fields_filled"] = fill_missing_arguments(msg)
-    return msg, info
+    call = {"seconds": round(time.time() - start, 1),  # with the waits for the calls-per-minute limit and HTTP 429
+            "tool_calls": [{"name": tool_call["name"], "args": tool_call["args"]} for tool_call in msg.tool_calls]}
+    fill_missing_arguments(msg)
+    return msg, call
 
 
 def fill_missing_arguments(msg: AIMessage) -> int:
     """Fixes arguments in the wrong format before the tool validates them: a list sent as text (JSON inside
     a string) becomes a list, and a missing why in search_inside_incidents gets a neutral value so the tool
-    still runs instead of failing validation. Returns how many fields were filled (it is logged: a sign
-    that the model did not follow the format)."""
+    still runs instead of failing validation. Returns how many fields were filled (a sign that the model did
+    not follow the format)."""
     n = 0
     for call in msg.tool_calls:
         # List sent as text with JSON inside (seen with Nemotron 3.5 on 2026-11-18:
@@ -381,7 +402,8 @@ def build_findings(state: ResearchState) -> dict:
     findings = _merge_passages(incidents, deepened, reasons)
     previous = state.get("previous_findings", [])
     seen = set(state.get("seen_ids", [])) | {finding["post_mortem_id"] for finding in findings + previous}
-    findings = _order_findings(findings, plan, deepened, previous)[:MAX_FINDINGS]  # the rest stay in seen_ids
+    ordered = _order_findings(findings, plan, deepened, previous)
+    findings = ordered[:MAX_FINDINGS]  # the rest stay in seen_ids
     return {"findings": findings, "deepened": deepened, "new_post_mortems": new_post_mortems, "plan": plan,
             "seen_ids": sorted(seen), "search_log": log}
 

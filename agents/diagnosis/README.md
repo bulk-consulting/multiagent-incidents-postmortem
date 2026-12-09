@@ -78,7 +78,8 @@ E, para a investigação: `gaps`, `search_request` (sempre escrito, em palavras-
 
 ## Configuração do modelo
 
-Mesmo modelo do sistema (`LLM_MODEL` no `.env`), chamado por `agents/triage/llm.py`, com **raciocínio desligado e
+Mesmo modelo do sistema (`LLM_MODEL` no `.env`), chamado por `agents/shared/llm_client.py` (só NVIDIA NIM; a DeepInfra dos
+experimentos da E5 foi removida na refatoração da E7, e `LLM_PROVIDER=deepinfra` dá erro, sem fallback), com **raciocínio desligado e
 temperatura 0**. Foi a configuração escolhida num teste de 7 configurações × 6 casos × 3 repetições sobre os mesmos
 achados (`experiments/results/diagnosis_config_2026-11-24_1824.json`): a mais rápida (29 s por chamada), sem
 resposta inválida, e a única que não aceitou a causa errada no DAN-018. Com o raciocínio ligado, os 4.096 tokens às
@@ -89,13 +90,23 @@ vezes acabavam antes da resposta.
 | Arquivo | O que tem |
 |---|---|
 | `agent.py` | `run_agent`: o laço modelo → validação → regras, com até 3 tentativas |
-| `prompts.py` | o prompt de sistema (com um exemplo inventado de resposta) e o texto dos achados que o modelo lê |
+| `prompts.py` | o prompt de sistema (`BASE_HEAD` e `BASE_TAIL`, com um exemplo inventado de resposta, e `system_prompt()`, que os junta à skill) e o texto dos achados que o modelo lê |
+| `skills/causal-diagnosis/SKILL.md` | os passos 1–4 do prompt (como comparar e escrever as hipóteses) como Agent Skill. **O prompt de produção é montado com ela**: `BASE_HEAD` + a skill + `BASE_TAIL` (`prompts.system_prompt()`) |
 | `schema.py` | o formato da resposta: `Hypothesis`, `DiagnosisDraft` (o que o modelo escreve) e `DiagnosisResult` (o que o agente devolve) |
 | `rules.py` | as regras em código: `decide`, `check_based_on`, `repeats` |
 | `tests/` | testes sem o modelo |
 | `diagnosis_agent_flow.svg` | o desenho do fluxo |
 
 No grafo, o agente é chamado pelo nó `diagnosis` (`agents/orchestration/graph.py`, função `_run_diagnosis`).
+
+## Skill e prompt
+
+Há um só caminho para montar o prompt. Ele tem três partes: o papel e as regras (`BASE_HEAD` e `BASE_TAIL`, texto literal em `prompts.py`)
+e a skill `causal-diagnosis` no meio (o "como comparar": passos 1–4). O Diagnóstico não tem ferramentas, então há uma skill só, sempre
+carregada; ela é lida a cada execução de `run_agent` (sem cache). O texto final é o mesmo do baseline da E7 (53b4c2d), byte a byte
+(`test_skills` confere tamanho e SHA-256). As regras de decisão ficam em `rules.py`, nunca na skill. A skill é um arquivo de texto e
+escreve o número de hipóteses por extenso; o teste `test_skills` confere que ele é o `MAX_HYPOTHESES` de `schema.py`. Os modos `legacy` e
+`procedural` (e a pasta `skills_procedural/`) saíram na etapa 7 da refatoração da E7; o baseline e os experimentos estão na tag `e7-pre-refactor`.
 
 ## Como rodar os testes
 
@@ -105,10 +116,14 @@ A partir da raiz do repositório:
 # sem o modelo (instantâneos)
 multiagent_env/bin/python -m agents.diagnosis.tests.test_schema        # formato e regras de decisão
 multiagent_env/bin/python -m agents.diagnosis.tests.test_agent_rules   # o laço, com um modelo falso
+multiagent_env/bin/python -m agents.diagnosis.tests.test_skills        # a skill e o prompt montado (idêntico ao do baseline da E7)
+multiagent_env/bin/python -m agents.diagnosis.tests.test_findings_budget           # o orçamento dinâmico do texto dos achados
+multiagent_env/bin/python -m agents.diagnosis.tests.test_findings_text_reference   # a regra original do texto, byte a byte
 
-# com o modelo, nos 12 casos reescritos (banco no ar e NVIDIA_API_KEY no .env)
-multiagent_env/bin/python -I agents/orchestration/experiments/run_diagnosis_cases.py --loop
-multiagent_env/bin/python -I agents/orchestration/experiments/run_diagnosis_cases.py --loop --hide-right   # post-mortem certo escondido
+# com o modelo: o sistema inteiro nos 12 casos reescritos (avaliação da E7; banco no ar, só com autorização)
+multiagent_env/bin/python -I agents/evaluation/run_e7_eval.py
+# os experimentos históricos (run_diagnosis_cases.py --loop [--hide-right]) estão na tag e7-pre-refactor:
+# ver agents/orchestration/experiments/README.md
 ```
 
 ## Resultados (24/11, configuração final)
@@ -125,3 +140,17 @@ multiagent_env/bin/python -I agents/orchestration/experiments/run_diagnosis_case
 - **Custo da regra do gatilho desconhecido:** quando o gatilho não é conhecido, o agente sempre gasta uma rodada a
   mais antes de aceitar. Em 3 casos (DAN-004, 121, 154), a resposta final foi a mesma da 1ª rodada.
 - **Depende dos trechos do Pesquisa:** sem um incidente aprofundado, a evidência nunca basta.
+
+## Melhorias futuras (não implementadas)
+
+Separar as evidências do incidente atual das históricas; calibrar a confiança; priorizar as hipóteses; perguntas discriminantes ao
+analista. Detalhes na seção 23.2 de `docs/E5_Orchestrated_Multi_Agent_System/E5_Agent_Skills_Implementation_Plan.md`. Os experimentos de
+otimização do Diagnóstico estão encerrados.
+
+## Telemetria e captura de contexto (removidas)
+
+Até a etapa 4 da refatoração da E7, `run_agent` aceitava `trace_config`/`trace_out` (captura experimental do contexto) e
+`telemetry_out` (metadados e totais de cada chamada ao modelo), usados pelos experimentos da E5, e `prompts.py` tinha o seletor
+`FINDINGS_BUDGET` (`legacy` ou `dynamic`). Saíram os três: o agente devolve só `(DiagnosisResult, mensagens)`, e o texto dos achados
+usa sempre o orçamento dinâmico (a regra original continua sendo o seu primeiro passo). A versão anterior está na tag
+`e7-pre-refactor`; detalhes em `docs/E5_Orchestrated_Multi_Agent_System/E5_DeepInfra_Integration.md`, seção 11.

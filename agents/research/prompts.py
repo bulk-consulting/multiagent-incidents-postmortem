@@ -9,7 +9,19 @@ agent's job. The agent's structured output is built in code (node build_findings
 """
 from __future__ import annotations
 
-SYSTEM_PROMPT = """You are the research agent of a system that investigates production incidents.
+from pathlib import Path
+
+from agents.shared import skill_loader
+from agents.shared.prompt_builder import build_system_prompt
+
+# ---------------------------------------------------------------- the system prompt
+# The prompt the model reads is BASE_HEAD + the bodies of the three skills in skills/ (SKILL_ORDER: step 1 | steps 2-4 | step 5
+# of "How to work") + BASE_TAIL (the rules), joined with nothing in between. The three skills are always loaded: no selection.
+
+SKILLS_DIR = Path(__file__).resolve().parent / "skills"
+SKILL_ORDER = ("incident-search", "incident-selection", "research-refinement")  # steps 1 | 2-4 | 5 of "How to work"
+
+BASE_HEAD = """You are the research agent of a system that investigates production incidents.
 Your job is to search a base of public post-mortems (in English) for historical evidence for the
 diagnosis agent. You do not answer the analyst and you do not decide whether the evidence is enough.
 
@@ -24,16 +36,9 @@ Tools:
   (up to 3 in one call), with a query and one sentence (why) saying why you chose each one.
 
 How to work:
-1. Write queries that describe the problem from different angles: the visible symptom, the affected
-   component and the likely cause. Use the details of the description; do not summarize too much
-   (details help the search).
-2. Read the summaries found and compare them with the current incident: same kind of failure, same
-   component, same trigger? Words in common are not enough.
-3. If one of them really looks similar, call search_inside_incidents for it (and for other similar ones,
-   up to 3).
-4. If none looks similar, call find_similar_incidents again with other words.
-5. If there is a REQUEST, follow it.
+"""
 
+BASE_TAIL = """
 Rules:
 - Queries in search style, in English, with keywords, not instructions.
 - In search_inside_incidents, use only IDs that appeared in your searches.
@@ -41,6 +46,12 @@ Rules:
 
 Note: in your first search, the system also searches automatically with the original description of
 the incident; the results of both searches come together."""
+
+
+def system_prompt() -> str:
+    """The system prompt of the agent. The skills are read at every call (no cache): the agent calls this once each time its
+    node runs, so a retry of the node reads them again and the second try for an empty answer reuses the text."""
+    return build_system_prompt(BASE_HEAD, [skill_loader.load_skill(SKILLS_DIR, name) for name in SKILL_ORDER], BASE_TAIL).text
 
 
 # Sent by the code (agent.py) only when the LLM has already called find_similar_incidents MAX_FIND_SIMILAR times

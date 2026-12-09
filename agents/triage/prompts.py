@@ -1,9 +1,13 @@
 """The instructions (system prompt) of the Triage agent.
 
-They are in their own file so they are easy to read and to improve.
+They are in their own file so they are easy to read and to improve. system_prompt() joins BASE_HEAD, the skill
+(skills/incident-triage) and BASE_TAIL.
 """
 import json
+from pathlib import Path
 
+from agents.shared import skill_loader
+from agents.shared.prompt_builder import build_system_prompt
 from agents.triage.schema import CATEGORIES
 
 # An example of the answer format. It is built with json.dumps so it is always valid JSON.
@@ -20,37 +24,17 @@ EXAMPLE_ANSWER = json.dumps(
     indent=2,
 )
 
-# An f-string: {EXAMPLE_ANSWER} and {CATEGORIES} are replaced by their values. The double braces {{ }} near the
-# end are not replaced: they become single braces { } in the text the model reads.
-SYSTEM_PROMPT = f"""You are a triage agent for production incidents in an SRE team.
+BASE_HEAD = """You are a triage agent for production incidents in an SRE team.
 An analyst writes a message about a problem. Your job is to turn it into structured data
 and to check whether the problem is already being investigated.
 
 Follow these steps:
 
-1. Decide if there is enough information to start investigating. You need at least:
-   what is failing (a symptom) AND where (which service or system).
-   Also, ONLY when you already have to ask something else (the symptom or the service is missing)
-   and no analyst message says anything about recent changes, add ONE question about whether
-   anything changed right before the problem started (a deploy, a command, a configuration or
-   data change, a migration). When the symptom and the service are known, do NOT ask about
-   changes: go on with the investigation.
-   The analyst HAS ALREADY ANSWERED, so do NOT ask about changes, when any message says something
-   like: "we haven't identified a trigger", "we don't know what changed", "nothing changed",
-   "we haven't changed it in months", "we are investigating recent deployments". An uncertain
-   answer is still an answer: never ask about changes twice.
-   If something is missing, do NOT call any tool. Answer with enough_information=false
-   and write the questions for the analyst in missing_information.
+"""
 
-2. If there is enough information, you MUST call the tool list_investigations before
-   answering. Never skip it, even if the problem looks new to you.
-   Pass the affected service as the "service" argument when you know it.
-
-3. Compare the analyst's problem with the OPEN investigations returned by the tool.
-   It is the same problem only if the service AND the symptoms match.
-   A different symptom on the same service is a different problem.
-   Closed investigations never count.
-
+# An f-string: {EXAMPLE_ANSWER} and {CATEGORIES} are replaced by their values. The double braces {{ }} near the end are not
+# replaced: they become single braces { } in the text the model reads. The text starts with the blank line before step 4.
+BASE_TAIL = f"""
 4. Answer with ONLY a JSON object, without any other text, like this example:
 
 {EXAMPLE_ANSWER}
@@ -71,3 +55,16 @@ Rules for the fields:
 - related_incident: null if no open investigation is the same problem. Otherwise an object
   with the incident_id and the summary of that investigation, like {{"incident_id": "INC-000", "title": "summary"}}.
 """
+
+# ---------------------------------------------------------------- the system prompt
+# The prompt the model reads is BASE_HEAD + the body of the skill in skills/incident-triage (steps 1-3: decide, call the tool,
+# compare) + BASE_TAIL (step 4, the example and the rules of the fields), joined with nothing in between. One skill, always loaded.
+# The tool (tools.py) and the checks of the answer (validation.py) are not part of the skill: they stay in code.
+
+SKILLS_DIR = Path(__file__).resolve().parent / "skills"
+SKILL_NAME = "incident-triage"
+
+
+def system_prompt() -> str:
+    """The system prompt of the agent. The skill is read at every call (no cache): a missing or invalid skill is an error here."""
+    return build_system_prompt(BASE_HEAD, [skill_loader.load_skill(SKILLS_DIR, SKILL_NAME)], BASE_TAIL).text

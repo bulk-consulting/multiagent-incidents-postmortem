@@ -11,11 +11,15 @@ em [`docs/E5_Orchestrated_Multi_Agent_System/E5_Estado_e_Formatos.md`](../../doc
 | Arquivo | O que é |
 |---|---|
 | `state.py` | o estado compartilhado (`InvestigationState`), os limites (`MAX_RESEARCH_ROUNDS = 3`, `MAX_REPORT_FIXES = 2`) e o serializador do checkpointer (`STATE_CLASSES`) |
-| `graph.py` | os nós, o roteamento e `build_graph()` |
+| `graph.py` | os nós, o roteamento e `build_graph()`; o início do arquivo tem o mapa nó → função → agente |
+| `trace.py` | as linhas de `trace` e de `errors` do estado: `trace_step` escreve só a linha de `trace` (nó que terminou); `trace_error` escreve `errors` e `trace` (nó que falhou). Cada nó decide qual usar: `errors` só aparece quando o nó registra uma falha (o Relatório também, quando houve problemas) |
 | `run.py` | a demonstração no terminal, com o estado salvo no Postgres |
+| `visual/` | o replay visual de uma investigação gravada (ver `visual/README.md`) |
 | `tests/test_state.py` | o estado passa pelo checkpointer (pausa, retomada, classes Pydantic) |
 | `tests/test_graph.py` | os 8 cenários do contrato com agentes falsos (sem modelo, sem banco) e o Relatório da Mari com um modelo falso |
-| `experiments/` | testes com o modelo real (Triagem → Pesquisa → Diagnóstico) e os relatórios em `experiments/results/` |
+| `tests/test_production_prompts.py`, `tests/test_error_redaction.py` | os prompts de produção no grafo; o mascaramento de segredos nos erros |
+| `tests/test_request_snapshots.py`, `tests/test_baseline_artifacts.py` | a equivalência com o baseline da E7 (53b4c2d) e a integridade dos artefatos históricos; ver `tests/fixtures/README.md` |
+| `experiments/` | só os **dados** dos experimentos históricos (resultados, casos, referência); os runners estão na tag `e7-pre-refactor` (ver `experiments/README.md`). A avaliação do sistema refatorado é `agents/evaluation/run_e7_eval.py` |
 
 ## Como o grafo funciona
 
@@ -41,6 +45,14 @@ report ──► END   (o Relatório valida e corrige o próprio texto)
 - **Erros:** se um agente falhar depois das próprias tentativas (NIM fora do ar, respostas inválidas), o erro vai para
   `errors` e o grafo termina com relatório inconclusivo. Uma investigação sempre termina com uma resposta.
 - **Passo a passo:** cada nó escreve uma linha em `trace` (nó, segundos, resumo), que a demo mostra.
+
+## Skills dos agentes
+
+Cada agente monta o prompt de um só jeito (`system_prompt()` em `prompts.py`: `BASE_HEAD` + as skills + `BASE_TAIL`); o grafo e a demo da
+Pesquisa usam o mesmo caminho. O texto de cada prompt é o do baseline da E7 (53b4c2d), byte a byte. Os modos de prompt dos experimentos
+(`legacy`, `conditional`, `procedural` etc.) e as pastas `skills_procedural/` saíram na etapa 7 da refatoração; estão na tag
+`e7-pre-refactor`. As skills da Triagem e do Relatório foram implementadas e validadas em 02/12/2026 (offline e no NIM); as sete skills de
+produção estão concluídas. Teste: `agents/orchestration/tests/test_production_prompts.py`.
 
 ## Rodar a demonstração
 
@@ -75,6 +87,7 @@ Exemplos (25/11):
 ```bash
 PYTHONPATH=. multiagent_env/bin/python -m agents.orchestration.tests.test_graph   # 40 verificações, segundos
 PYTHONPATH=. multiagent_env/bin/python -m agents.orchestration.tests.test_state   # 10 verificações
+PYTHONPATH=. multiagent_env/bin/python -m agents.orchestration.tests.test_production_prompts   # o grafo usa as skills
 ```
 
 O nó do Triagem é o de `agents/triage/node.py`, colocado no grafo como está. Os outros agentes são chamados

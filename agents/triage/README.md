@@ -213,13 +213,13 @@ repetições: às vezes o modelo não reconhece "login page" como o serviço e p
 |---|---|
 | `schema.py` | esquema Pydantic da resposta (`TriageResult`, `RelatedIncident`) |
 | `tools.py` | a ferramenta `list_investigations` e sua descrição para o modelo |
-| `prompts.py` | instruções do agente |
-| `agent.py` | `run_agent`: o laço do agente (chamar o modelo, rodar a ferramenta, conferir a resposta) |
+| `prompts.py` | instruções do agente (`BASE_HEAD` e `BASE_TAIL`) e a montagem delas com a skill (`system_prompt()`) |
+| `skills/incident-triage/SKILL.md` | os passos 1–3 do prompt (decidir se há informação, chamar a ferramenta, comparar) como Agent Skill. O prompt é montado com ela, num só caminho: `BASE_HEAD` + a skill + `BASE_TAIL`, lida uma vez por `run_agent`, idêntico byte a byte ao baseline da E7 |
+| `agent.py` | `run_agent`: o laço do agente (chamar o modelo, rodar a ferramenta, conferir a resposta). O modelo é chamado por `agents/shared/llm_client.py`, o cliente HTTP compartilhado com o Diagnóstico e o Relatório (só NVIDIA NIM; `LLM_PROVIDER=deepinfra` dá erro, sem fallback; novas tentativas em erro temporário; devolve a mensagem do modelo, um dict). Até a etapa 6 da refatoração da E7 ele ficava aqui, em `llm.py` |
 | `validation.py` | as 2 regras que o código confere na resposta final |
-| `llm.py` | cliente do NVIDIA NIM com novas tentativas em erro temporário |
 | `data/investigations.json` | investigações de teste |
 | `node.py` | o nó do Triagem no grafo principal (`triage_node`) |
-| `tests/` | testes sem modelo e cenários reais |
+| `tests/` | testes sem modelo e cenários reais (`test_skills`: o prompt montado é idêntico ao do baseline, a skill é lida uma vez por execução e uma skill ausente é erro antes da chamada ao modelo: 21/21) |
 
 ## 11. Como nó do LangGraph
 

@@ -267,7 +267,7 @@ def fake_model(messages, max_tokens=None, **kw):
     return {"content": VALID_REPORT}
 
 
-reporting_agent.chat = fake_model
+reporting_agent.call_llm_model = fake_model
 f = Fakes([GOOD_TRIAGE], [[finding("DAN-104")]], [SUFFICIENT("DAN-104")])
 graph.run_reporting = reporting_node  # the real node, with the fake model
 g = new_graph()

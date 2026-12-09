@@ -30,8 +30,10 @@ from rag import busca
 MAX_POST_MORTEMS_PER_CALL = 3   # search_inside_incidents: incidents per call
 MAX_QUERIES_PER_CALL = 2        # find_similar_incidents: LLM queries per call
 N_DOCS_PER_QUERY = 10           # find_similar_incidents: incidents per query (and in the description's search)
-EXTRA_FROM_LLM = 5              # first find_similar_incidents call: new incidents from the LLM queries added to
-                                # the description's N_DOCS_PER_QUERY
+EXTRA_FROM_LLM = 10             # first find_similar_incidents call: new incidents from the LLM queries added to
+                                # the description's N_DOCS_PER_QUERY (10 + 10). Development baseline since 2026-12-02
+                                # (E5 integrated evaluation, configuration D). 5 (10 + 5) was the historical control
+                                # (configuration A); its runner is at the tag e7-pre-refactor
 # Passages per incident in the findings
 N_SIMILAR_PASSAGES = 2          # similar to the query, in every search for incidents
 N_LLM_QUERY_PASSAGES = 2        # deep search: from the LLM's query
@@ -49,10 +51,6 @@ FIX_TITLE = re.compile(r"fix|correct|remediat|prevent|action item|next step|less
                        r"|improv|follow[- ]?up|what we.{0,10}(doing|changing)|resolution|resolved|mitigat"
                        r"|changes|recover", re.I)
 FIX_LABEL = re.compile(r"\b(REMEDIATION|PREVENTION|RESOLUTION|ACTION ITEMS|NEXT STEPS|CORRECTIVE)\b")
-# EXPERIMENTS ONLY (always empty in the real system): incidents treated as if they were not in the corpus, so no
-# search returns them. Used to test a new problem whose right post-mortem does not exist
-# (agents/orchestration/experiments/run_diagnosis_cases.py --hide-right and run_diagnosis_config.py).
-HIDDEN_IDS: set[str] = set()
 
 
 def short_id(post_mortem_id: str) -> str:
@@ -74,7 +72,7 @@ def _passage(found: dict) -> dict:
 def search_post_mortems(query: str, n_docs: int, n_passages: int, exclude: list[str] | None = None) -> list[dict]:
     """Incidents similar to the query (two-step search in pgvector), with English keys."""
     post_mortems = []
-    exclude = sorted(set(exclude or []) | HIDDEN_IDS)
+    exclude = sorted(set(exclude or []))
     for found in busca.buscar(query, n_docs, n_passages, excluir=exclude):
         best = found.get("melhor_chunk") or {}
         post_mortems.append({
@@ -237,8 +235,10 @@ def search_inside_incidents(searches: list[SearchInPostMortem],
         results.append((pm_id, search.query.strip(), new))
     if len(searches) > MAX_POST_MORTEMS_PER_CALL:
         warnings.append(f"Only the first {MAX_POST_MORTEMS_PER_CALL} incidents were searched.")
-    return prompts.passages_text(results, warnings), {"passages_by_post_mortem": passages_by_post_mortem,
-                                                       "reasons": reasons, "search_log": log, "warnings": warnings}
+    text = prompts.passages_text(results, warnings)
+    artifact = {"passages_by_post_mortem": passages_by_post_mortem, "reasons": reasons, "search_log": log,
+                "warnings": warnings}
+    return text, artifact
 
 
 TOOLS = [search_inside_incidents, find_similar_incidents]

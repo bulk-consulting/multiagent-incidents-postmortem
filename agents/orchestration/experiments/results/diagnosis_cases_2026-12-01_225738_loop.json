@@ -1,0 +1,503 @@
+[
+ {
+  "case": "DAN-125",
+  "round": 1,
+  "prompt_mode": "legacy",
+  "hidden": [],
+  "description": "People are locked out of their accounts.\n\nAnalyst answer: The browser side of our CI offering is unavailable, including job output and help pages. Jobs themselves keep running and review results are still posted. We cut hosting expenses by moving our hosted Postgres deployment onto a less powerful tier recently. Instead of maintaining a pool on each app machine, we now share one pooling host. Postgres began slowing in the late afternoon UTC, with the site becoming largely unreachable roughly an hour and a half afterward. Account access, job output and help pages are unavailable to everyone trying to reach them; we have no evidence of a regional boundary.",
+  "triage": {
+   "affected_service": "ci",
+   "trigger": "We cut hosting expenses by moving our hosted Postgres deployment onto a less powerful tier recently. Instead of maintaining a pool on each app machine, we now share one pooling host.",
+   "symptoms": [
+    "people are locked out of their accounts",
+    "CI browser side unavailable including job output and help pages"
+   ],
+   "category": "Database"
+  },
+  "real_root_cause": "The smaller managed PostgreSQL instance could not handle the production workload during peak traffic, causing CPU saturation and database performance degradation. The application's health-check endpoint depended on successful connections to both SQL databases, Redis, and Memcached. When database connections failed, the health checks returned HTTP 500 errors, causing the dashboard load balancer to remove its application servers. Auto Scaling Groups launched replacement servers, but the server bootstrap process attempted to retrieve the currently deployed code revision from an endpoint on the unavailable website. Because that endpoint could not be reached, replacement servers ran the older application version embedded in their machine images. That version's health check referenced a database that had already been decommissioned, so replacement servers also failed health checks and could not join the load balancer. The resulting repeated instance launches and terminations eventually exhausted cloud instance request limits. Recovery was further delayed by cloud provider access-management issues and an on-call alerting configuration that failed to wake the team. The centralized pgbouncer configuration was reverted during recovery, but the post-mortem did not establish it as a confirmed root cause.",
+  "findings": [
+   {
+    "id": "DAN-096",
+    "deepened": true,
+    "title": "An update on recent service disruptions - The GitHub Blog"
+   },
+   {
+    "id": "DAN-003",
+    "deepened": true,
+    "title": "Incident Report: November 8, 2021 - Jobs stuck in a \"not running\" state - Announcements - CircleCI Discuss"
+   },
+   {
+    "id": "DAN-029",
+    "deepened": true,
+    "title": "Incident review: API and Dashboard outage on 10 October 2017 | GoCardless"
+   },
+   {
+    "id": "DAN-209",
+    "deepened": false,
+    "title": "Why Reddit was down on Aug 11 : announcements"
+   },
+   {
+    "id": "DAN-129",
+    "deepened": false,
+    "title": "Supermarket Intermittent Unresponsiveness Postmortem - Chef Blog | Chef"
+   },
+   {
+    "id": "DAN-073",
+    "deepened": false,
+    "title": "Outage report 7 July 2020 - PythonAnywhere News"
+   },
+   {
+    "id": "DAN-205",
+    "deepened": false,
+    "title": "Outage Post-Mortem – April 13, 2013 | PagerDuty"
+   },
+   {
+    "id": "DAN-217",
+    "deepened": false,
+    "title": "This was not normal. Really. | The Official Slack Blog"
+   }
+  ],
+  "right_incident_in_findings": false,
+  "right_incident_deepened": false,
+  "diagnosis": {
+   "hypotheses": [
+    {
+     "cause": "Downgrading the hosted Postgres tier and consolidating to a single shared pooling host left the database unable to handle peak load, so connections began failing and the CI browser side became unreachable while background jobs kept running.",
+     "based_on": [
+      "DAN-096"
+     ],
+     "matches": "Same kind of trigger (database moved to a weaker/shared setup), same component kind (relational database with a shared proxy/pooling layer), and same symptom pattern (database slows under load, then web-facing parts become unreachable while asynchronous jobs continue).",
+     "differs": "DAN-096 involved MySQL/ProxySQL and repeated peak-hour failovers over a week; the current incident involves Postgres with a single shared pooling host after a recent tier downgrade, and the analyst reports one slowdown followed by broad unavailability about 90 minutes later.",
+     "same_trigger": "yes",
+     "same_component": "yes",
+     "same_mechanism": "yes",
+     "confidence": "high"
+    },
+    {
+     "cause": "The shared Postgres pooling host became a bottleneck or single point of failure under load, causing connection exhaustion that made account login, job output and help pages fail for everyone while job runners stayed up.",
+     "based_on": [
+      "DAN-096",
+      "DAN-217"
+     ],
+     "matches": "Shared database/proxy resource being overwhelmed leading to cascading connection failures and broad user impact; DAN-217 also shows database capacity being exceeded by reconnection storms causing widespread inability to connect.",
+     "differs": "DAN-096 is MySQL/ProxySQL with repeated failovers, not a Postgres tier downgrade; DAN-217 is not deepened (no passage) and concerns a disconnection/reconnection storm rather than a deliberate pooling consolidation.",
+     "same_trigger": "yes",
+     "same_component": "yes",
+     "same_mechanism": "no",
+     "confidence": "medium"
+    },
+    {
+     "cause": "A schema or configuration change tied to the Postgres migration broke authentication or session lookups, locking everyone out of accounts and making the CI web UI unavailable while job execution continued.",
+     "based_on": [
+      "DAN-003"
+     ],
+     "matches": "CI/Postgres stack; a database change caused service-wide failures while asynchronous job distribution was affected.",
+     "differs": "DAN-003 was a backwards-incompatible field-type deploy that broke job distribution; the current trigger is a Postgres tier downgrade and shared pooling host, not a schema change, and the reported symptom is account lockout and UI unavailability rather than jobs stuck in a queue.",
+     "same_trigger": "no",
+     "same_component": "yes",
+     "same_mechanism": "no",
+     "confidence": "low"
+    }
+   ],
+   "evidence_sufficient": true,
+   "gaps": [
+    "No error messages or logs from the Postgres pool or app layer are provided, so we cannot confirm connection exhaustion versus authentication failure.",
+    "The exact timing of the tier downgrade and pooling consolidation relative to the incident is not stated.",
+    "It is unknown whether the shared pooling host hit connection, memory, or CPU limits after the downgrade."
+   ],
+   "next_step": "report",
+   "search_request": "",
+   "questions_for_analyst": []
+  },
+  "model_confidence": [
+   "high",
+   "medium",
+   "low"
+  ],
+  "diagnosis_turns": 1,
+  "prompt_chars": 15771,
+  "research_llm_call_details": [
+   {
+    "call": 1,
+    "seconds": 2.8,
+    "model_seconds": 2.8,
+    "usage": {
+     "input_tokens": 1204,
+     "output_tokens": 238,
+     "total_tokens": 1442
+    },
+    "finish_reason": "tool_calls",
+    "system_prompt_chars": 1968,
+    "messages_chars": 900,
+    "tool_calls": [
+     {
+      "name": "find_similar_incidents",
+      "args": {
+       "sha256": "3f471c2283776d61addb764c844b0b7f9ceb855a5776d819e060351d22b9eae9",
+       "chars": 243
+      }
+     }
+    ],
+    "invalid": [],
+    "fields_filled": 0,
+    "prompt_mode": "legacy",
+    "skills": [],
+    "system_prompt_sha256": "2f098a6b7400e86af5cff44a2ff0daf9339636e66a7cd5fb1520b2b2fe2e0b87"
+   },
+   {
+    "call": 2,
+    "seconds": 6.2,
+    "model_seconds": 6.2,
+    "usage": {
+     "input_tokens": 2878,
+     "output_tokens": 729,
+     "total_tokens": 3607
+    },
+    "finish_reason": "tool_calls",
+    "system_prompt_chars": 1968,
+    "messages_chars": 6811,
+    "tool_calls": [
+     {
+      "name": "search_inside_incidents",
+      "args": {
+       "sha256": "f89198e9f472b87abf36f7f2049de8afc259f2ad40f73704043d12d199ab05ed",
+       "chars": 920
+      }
+     }
+    ],
+    "invalid": [],
+    "fields_filled": 0,
+    "prompt_mode": "legacy",
+    "skills": [],
+    "system_prompt_sha256": "2f098a6b7400e86af5cff44a2ff0daf9339636e66a7cd5fb1520b2b2fe2e0b87"
+   }
+  ],
+  "research_usage_total": {
+   "input_tokens": 4082,
+   "output_tokens": 967,
+   "total_tokens": 5049,
+   "calls_without_usage": 0
+  },
+  "context_trace": {
+   "mode": "text",
+   "file": "/home/andre/bulk_projetos/treinamento_dell/agents/orchestration/experiments/context_traces/diagnosis_cases_2026-12-01_225738_loop/diagnosis_cases_2026-12-01_225738_loop.jsonl",
+   "research": {
+    "line": 1,
+    "persisted": true,
+    "agent_status": "ok",
+    "record_status": "complete",
+    "status": "complete"
+   },
+   "diagnosis": {
+    "line": 2,
+    "persisted": true,
+    "agent_status": "ok",
+    "record_status": "complete",
+    "status": "complete"
+   }
+  },
+  "rounds": [
+   {
+    "research_round": 1,
+    "request": "",
+    "research_warnings": [],
+    "research_llm_calls": 2,
+    "searches": [
+     {
+      "step": "find_similar_incidents (description)",
+      "query": "People are locked out of their accounts.\n\nAnalyst answer: The browser side of our CI offering is unavailable, including job output and help pages. Job",
+      "ids": [
+       "DAN-209",
+       "DAN-129",
+       "DAN-073",
+       "DAN-029",
+       "DAN-205",
+       "DAN-217",
+       "DAN-066",
+       "DAN-148",
+       "DAN-162",
+       "DAN-106"
+      ]
+     },
+     {
+      "step": "find_similar_incidents",
+      "query": "Postgres slowdown shared connection pool site unreachable account lockout",
+      "ids": [
+       "DAN-096",
+       "DAN-080",
+       "DAN-188",
+       "DAN-148",
+       "DAN-101",
+       "DAN-183",
+       "DAN-195",
+       "DAN-102",
+       "DAN-094",
+       "DAN-134"
+      ]
+     },
+     {
+      "step": "find_similar_incidents",
+      "query": "database connection pooling outage CI browser unavailable jobs still running",
+      "ids": [
+       "DAN-134",
+       "DAN-003",
+       "DAN-181",
+       "DAN-148",
+       "DAN-091",
+       "DAN-096",
+       "DAN-130",
+       "DAN-101",
+       "DAN-029",
+       "DAN-147"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "shared connection pool exhaustion ProxySQL MySQL root cause fix",
+      "ids": [
+       "DAN-096"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "what was the root cause of the failure",
+      "ids": [
+       "DAN-096"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "how the problem was corrected, remediation, action items, prevention, next steps",
+      "ids": [
+       "DAN-096"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "PostgreSQL schema change job distribution stopped CI rolling back fix",
+      "ids": [
+       "DAN-003"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "what was the root cause of the failure",
+      "ids": [
+       "DAN-003"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "how the problem was corrected, remediation, action items, prevention, next steps",
+      "ids": [
+       "DAN-003"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "database cluster outage API Dashboard offline bad config failure root cause",
+      "ids": [
+       "DAN-029"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "what was the root cause of the failure",
+      "ids": [
+       "DAN-029"
+      ]
+     },
+     {
+      "step": "search_inside_incidents",
+      "query": "how the problem was corrected, remediation, action items, prevention, next steps",
+      "ids": [
+       "DAN-029"
+      ]
+     }
+    ],
+    "findings": [
+     {
+      "id": "DAN-096",
+      "deepened": true,
+      "title": "An update on recent service disruptions - The GitHub Blog"
+     },
+     {
+      "id": "DAN-003",
+      "deepened": true,
+      "title": "Incident Report: November 8, 2021 - Jobs stuck in a \"not running\" state - Announcements - CircleCI Discuss"
+     },
+     {
+      "id": "DAN-029",
+      "deepened": true,
+      "title": "Incident review: API and Dashboard outage on 10 October 2017 | GoCardless"
+     },
+     {
+      "id": "DAN-209",
+      "deepened": false,
+      "title": "Why Reddit was down on Aug 11 : announcements"
+     },
+     {
+      "id": "DAN-129",
+      "deepened": false,
+      "title": "Supermarket Intermittent Unresponsiveness Postmortem - Chef Blog | Chef"
+     },
+     {
+      "id": "DAN-073",
+      "deepened": false,
+      "title": "Outage report 7 July 2020 - PythonAnywhere News"
+     },
+     {
+      "id": "DAN-205",
+      "deepened": false,
+      "title": "Outage Post-Mortem – April 13, 2013 | PagerDuty"
+     },
+     {
+      "id": "DAN-217",
+      "deepened": false,
+      "title": "This was not normal. Really. | The Official Slack Blog"
+     }
+    ],
+    "right_incident_in_findings": false,
+    "right_incident_deepened": false,
+    "diagnosis": {
+     "hypotheses": [
+      {
+       "cause": "Downgrading the hosted Postgres tier and consolidating to a single shared pooling host left the database unable to handle peak load, so connections began failing and the CI browser side became unreachable while background jobs kept running.",
+       "based_on": [
+        "DAN-096"
+       ],
+       "matches": "Same kind of trigger (database moved to a weaker/shared setup), same component kind (relational database with a shared proxy/pooling layer), and same symptom pattern (database slows under load, then web-facing parts become unreachable while asynchronous jobs continue).",
+       "differs": "DAN-096 involved MySQL/ProxySQL and repeated peak-hour failovers over a week; the current incident involves Postgres with a single shared pooling host after a recent tier downgrade, and the analyst reports one slowdown followed by broad unavailability about 90 minutes later.",
+       "same_trigger": "yes",
+       "same_component": "yes",
+       "same_mechanism": "yes",
+       "confidence": "high"
+      },
+      {
+       "cause": "The shared Postgres pooling host became a bottleneck or single point of failure under load, causing connection exhaustion that made account login, job output and help pages fail for everyone while job runners stayed up.",
+       "based_on": [
+        "DAN-096",
+        "DAN-217"
+       ],
+       "matches": "Shared database/proxy resource being overwhelmed leading to cascading connection failures and broad user impact; DAN-217 also shows database capacity being exceeded by reconnection storms causing widespread inability to connect.",
+       "differs": "DAN-096 is MySQL/ProxySQL with repeated failovers, not a Postgres tier downgrade; DAN-217 is not deepened (no passage) and concerns a disconnection/reconnection storm rather than a deliberate pooling consolidation.",
+       "same_trigger": "yes",
+       "same_component": "yes",
+       "same_mechanism": "no",
+       "confidence": "medium"
+      },
+      {
+       "cause": "A schema or configuration change tied to the Postgres migration broke authentication or session lookups, locking everyone out of accounts and making the CI web UI unavailable while job execution continued.",
+       "based_on": [
+        "DAN-003"
+       ],
+       "matches": "CI/Postgres stack; a database change caused service-wide failures while asynchronous job distribution was affected.",
+       "differs": "DAN-003 was a backwards-incompatible field-type deploy that broke job distribution; the current trigger is a Postgres tier downgrade and shared pooling host, not a schema change, and the reported symptom is account lockout and UI unavailability rather than jobs stuck in a queue.",
+       "same_trigger": "no",
+       "same_component": "yes",
+       "same_mechanism": "no",
+       "confidence": "low"
+      }
+     ],
+     "evidence_sufficient": true,
+     "gaps": [
+      "No error messages or logs from the Postgres pool or app layer are provided, so we cannot confirm connection exhaustion versus authentication failure.",
+      "The exact timing of the tier downgrade and pooling consolidation relative to the incident is not stated.",
+      "It is unknown whether the shared pooling host hit connection, memory, or CPU limits after the downgrade."
+     ],
+     "next_step": "report",
+     "search_request": "",
+     "questions_for_analyst": []
+    },
+    "model_confidence": [
+     "high",
+     "medium",
+     "low"
+    ],
+    "diagnosis_turns": 1,
+    "prompt_chars": 15771,
+    "research_llm_call_details": [
+     {
+      "call": 1,
+      "seconds": 2.8,
+      "model_seconds": 2.8,
+      "usage": {
+       "input_tokens": 1204,
+       "output_tokens": 238,
+       "total_tokens": 1442
+      },
+      "finish_reason": "tool_calls",
+      "system_prompt_chars": 1968,
+      "messages_chars": 900,
+      "tool_calls": [
+       {
+        "name": "find_similar_incidents",
+        "args": {
+         "sha256": "3f471c2283776d61addb764c844b0b7f9ceb855a5776d819e060351d22b9eae9",
+         "chars": 243
+        }
+       }
+      ],
+      "invalid": [],
+      "fields_filled": 0,
+      "prompt_mode": "legacy",
+      "skills": [],
+      "system_prompt_sha256": "2f098a6b7400e86af5cff44a2ff0daf9339636e66a7cd5fb1520b2b2fe2e0b87"
+     },
+     {
+      "call": 2,
+      "seconds": 6.2,
+      "model_seconds": 6.2,
+      "usage": {
+       "input_tokens": 2878,
+       "output_tokens": 729,
+       "total_tokens": 3607
+      },
+      "finish_reason": "tool_calls",
+      "system_prompt_chars": 1968,
+      "messages_chars": 6811,
+      "tool_calls": [
+       {
+        "name": "search_inside_incidents",
+        "args": {
+         "sha256": "f89198e9f472b87abf36f7f2049de8afc259f2ad40f73704043d12d199ab05ed",
+         "chars": 920
+        }
+       }
+      ],
+      "invalid": [],
+      "fields_filled": 0,
+      "prompt_mode": "legacy",
+      "skills": [],
+      "system_prompt_sha256": "2f098a6b7400e86af5cff44a2ff0daf9339636e66a7cd5fb1520b2b2fe2e0b87"
+     }
+    ],
+    "research_usage_total": {
+     "input_tokens": 4082,
+     "output_tokens": 967,
+     "total_tokens": 5049,
+     "calls_without_usage": 0
+    },
+    "context_trace": {
+     "mode": "text",
+     "file": "/home/andre/bulk_projetos/treinamento_dell/agents/orchestration/experiments/context_traces/diagnosis_cases_2026-12-01_225738_loop/diagnosis_cases_2026-12-01_225738_loop.jsonl",
+     "research": {
+      "line": 1,
+      "persisted": true,
+      "agent_status": "ok",
+      "record_status": "complete",
+      "status": "complete"
+     },
+     "diagnosis": {
+      "line": 2,
+      "persisted": true,
+      "agent_status": "ok",
+      "record_status": "complete",
+      "status": "complete"
+     }
+    }
+   }
+  ],
+  "seconds": 25
+ }
+]

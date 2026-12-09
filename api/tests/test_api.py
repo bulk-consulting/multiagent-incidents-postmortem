@@ -9,6 +9,9 @@ schema (api_test), which is deleted at the end: the real incidents are never tou
 Run from the repository root:
     python -m api.tests.test_api
 """
+import io
+import logging
+
 from fastapi.testclient import TestClient
 
 from agents.diagnosis.schema import DiagnosisResult, Hypothesis
@@ -179,16 +182,39 @@ with storage.connect() as conn:
     left = conn.execute("SELECT count(*) AS total FROM messages WHERE incident_id = %s", (incident_id,)).fetchone()
 check("its messages are deleted too", left["total"] == 0)
 
-print("\n11. The whole graph fails")
+print("\n11. The whole graph fails: a generic 500, and no secret in the answer or in the log")
+# Made-up credentials echoed by the exception (as an HTTP 401 of a model client can do): the client gets a generic message,
+# the log keeps the traceback with the secrets masked (agents/shared/redaction.py), and nothing is saved.
+FAKE_KEY = "nvapi-FAKEapiTEST0123456789abcdef"
+FAKE_PASSWORD = "Qx7Lm2Zr9Tv4Kn8W"
 
 
 def broken_graph():
-    raise RuntimeError("graph is broken")
+    raise RuntimeError(f"graph is broken: HTTP 401 Bearer {FAKE_KEY} at postgresql://app:{FAKE_PASSWORD}@db:5432/x")
+
+
+def pieces(secret, text):
+    return [secret[i:i + 8] for i in range(len(secret) - 7) if secret[i:i + 8] in text]
 
 
 incident_service.build_graph = broken_graph
-status, data = ask("Uploads are failing with 401.")
-check("500 with the reason in detail", status == 500 and data["detail"] == "The investigation failed: graph is broken")
+log_buffer = io.StringIO()
+log_handler = logging.StreamHandler(log_buffer)
+logging.getLogger().addHandler(log_handler)
+try:
+    status, data = ask("Uploads are failing with 401.")
+finally:
+    logging.getLogger().removeHandler(log_handler)
+log_text = log_buffer.getvalue()
+check("500 with only {detail}, a generic message with the incident id",
+      status == 500 and list(data) == ["detail"] and data["detail"].startswith("The investigation failed (incident INC-")
+      and data["detail"].endswith("The details are in the server log."))
+check("the answer has neither the reason nor a secret",
+      "graph is broken" not in data["detail"] and not pieces(FAKE_KEY, data["detail"]) and not pieces(FAKE_PASSWORD, data["detail"]))
+check("the log keeps the traceback and the reason, with the secrets masked",
+      "investigation failed" in log_text and "graph is broken" in log_text and "Traceback" in log_text and "[REDACTED]" in log_text
+      and not pieces(FAKE_KEY, log_text) and not pieces(FAKE_PASSWORD, log_text))
+check("a failed investigation of a new incident saves nothing", client.get("/api/v1/incidents").json() == [])
 
 with storage.connect() as conn:
     conn.execute("DROP SCHEMA api_test CASCADE")

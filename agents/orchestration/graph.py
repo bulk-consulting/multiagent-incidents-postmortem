@@ -11,6 +11,18 @@
                     └─ error ─────────────────► report (inconclusive)
     report ──► END        (Mari's Reporting agent validates its own report and fixes it, up to 3 attempts)
 
+Node           function (this file)      agent / what it does
+triage         agents.triage.node        Triage agent (Mari's node, added as it is)
+research       research_node             Research agent: run_research -> agents/research/agent.py (run_agent)
+diagnosis      diagnosis_node            Diagnosis agent: run_diagnosis -> agents/diagnosis/agent.py (run_agent)
+ask_analyst    ask_analyst_node          no agent: interrupt() with the questions; the answer joins the description
+related_incident  related_incident_step  no LLM: agents/reporting/related.py (built in code)
+report         report_node               Reporting agent: run_reporting -> agents/reporting/node.py; code_report_node when
+                                         there is no diagnosis or no triage_result (and as the fake Reporting agent of
+                                         the tests)
+validate_report  validate_report_node    optional, off by default: build_graph(validate_report=...)
+The routing (route_after_*) is plain code that reads the state.
+
 The contract (state keys, formats, who owns each node) is docs/E5_Orchestrated_Multi_Agent_System/E5_Estado_e_Formatos.md; the state is
 agents/orchestration/state.py.
 
@@ -20,9 +32,9 @@ run_research, run_diagnosis and run_reporting, so the integration tests can repl
 call); for the Triage agent the tests replace agents.triage.node.run_agent.
 
 The report is written by Mari's Reporting agent (agents/reporting/node.py), which also validates it (sources and links
-in the findings, causes = the diagnosis hypotheses) and fixes it. When there is no diagnosis (an agent failed before
-it), the report is the inconclusive one built in code (code_report_node), because the Reporting agent needs the
-diagnosis. A separate validation node (validate_report_node, the first design of the contract) can still be added
+in the findings, causes = the diagnosis hypotheses) and fixes it. When there is no diagnosis or no triage_result (an agent
+failed before it), the report is the inconclusive one built in code (code_report_node), because the Reporting agent needs
+both. A separate validation node (validate_report_node, the first design of the contract) can still be added
 with build_graph(validate_report=...). The related-incident answer is Mari's too (agents/reporting/related.py, built in code).
 
 Errors: when an agent fails (after its own retries), the node writes the error in `errors` and the routing goes to
@@ -42,15 +54,16 @@ from langgraph.types import interrupt
 
 from agents.diagnosis import agent as diagnosis_agent
 from agents.orchestration.state import MAX_REPORT_FIXES, MAX_RESEARCH_ROUNDS, InvestigationState
-from agents.reporting.node import reporting_node
-from agents.reporting.related import related_incident_node as reporting_related_node
 from agents.orchestration.trace import trace_error as _error
 from agents.orchestration.trace import trace_step as _step
+from agents.reporting.node import reporting_node
+from agents.reporting.related import related_incident_node as reporting_related_node
 from agents.research import agent as research_agent
+from agents.shared.redaction import redact
 from agents.triage.node import triage_node
 
 MAX_ANALYST_ROUNDS = 3   # answers the analyst can give in one investigation (triage + diagnosis questions)
-ANSWER_PREFIX = "\n\nAnalyst answer: "  # how an answer is joined to the description (same as the experiments)
+ANSWER_PREFIX = "\n\nAnalyst answer: "  # how an answer is joined to the description
 
 
 # ---------------------------------------------------------------- the graph
@@ -124,9 +137,10 @@ def research_node(state: InvestigationState) -> dict:
         return {"research_rounds": rounds + 1, **_error("research", start, e)}
     findings = out.get("findings", [])
     deepened = [r["post_mortem_id"] for r in findings if r.get("deepened")]
+    # the request goes into the trace (and the API log) masked, then cut; the search itself used the original
     return {"findings": findings, "seen_ids": out.get("seen_ids", []), "research_rounds": rounds + 1,
             **_step("research", start, f"round {rounds + 1}: {len(findings)} incidents, deepened {deepened}"
-                                       + (f"; request: {request[:80]!r}" if request else ""))}
+                                       + (f"; request: {redact(request)[0][:80]!r}" if request else ""))}
 
 
 def _triage_for_diagnosis(triage_result) -> dict:
@@ -166,7 +180,8 @@ def ask_analyst_node(state: InvestigationState) -> dict:
             "pending_questions": [],
             # start again with the richer description: a fresh search, not a refinement
             "research_rounds": 0, "findings": [], "seen_ids": [], "search_request": "", "diagnosis": None,
-            "trace": [{"node": "ask_analyst", "seconds": 0, "summary": f"answer: {answer[:80]!r}"}]}
+            # trace/log only: the answer masked, then cut (the description above keeps the original)
+            "trace": [{"node": "ask_analyst", "seconds": 0, "summary": f"answer: {redact(answer)[0][:80]!r}"}]}
 
 
 def report_node(state: InvestigationState) -> dict:
