@@ -6,11 +6,10 @@ não implementa chunking, embeddings nem banco vetorial.
 
 ## Preparação
 
-Requer Python 3.12. A partir deste diretório:
+Requer Python 3.11 ou mais novo, com o ambiente `multiagent_env` criado e ativado (ver o
+[README principal](../../README.md)). A partir deste diretório:
 
 ```bash
-python3.12 -m venv .venv
-source .venv/bin/activate
 python -m pip install -e '.[dev]'
 pytest
 ```

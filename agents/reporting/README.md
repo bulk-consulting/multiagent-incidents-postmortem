@@ -95,19 +95,19 @@ O nó lê o estado e escreve `report`, `report_attempts`, `report_problems` e `e
 
 ## Como rodar os testes
 
-Todos os comandos, a partir da **raiz do repositório**. Em Linux ou macOS, troque `.venv/Scripts/python.exe`
-por `.venv/bin/python`.
+Todos os comandos, a partir da **raiz do repositório**. Em Linux ou macOS, troque `multiagent_env/Scripts/python.exe`
+por `multiagent_env/bin/python`.
 
 ### Sem o modelo (instantâneos)
 
 ```bash
-.venv/Scripts/python.exe -m agents.reporting.tests.test_fixtures
-.venv/Scripts/python.exe -m agents.reporting.tests.test_schema
-.venv/Scripts/python.exe -m agents.reporting.tests.test_validation
-.venv/Scripts/python.exe -m agents.reporting.tests.test_prompt
-.venv/Scripts/python.exe -m agents.reporting.tests.test_agent_rules
-.venv/Scripts/python.exe -m agents.reporting.tests.test_node
-.venv/Scripts/python.exe -m agents.reporting.tests.test_skills
+multiagent_env/Scripts/python.exe -m agents.reporting.tests.test_fixtures
+multiagent_env/Scripts/python.exe -m agents.reporting.tests.test_schema
+multiagent_env/Scripts/python.exe -m agents.reporting.tests.test_validation
+multiagent_env/Scripts/python.exe -m agents.reporting.tests.test_prompt
+multiagent_env/Scripts/python.exe -m agents.reporting.tests.test_agent_rules
+multiagent_env/Scripts/python.exe -m agents.reporting.tests.test_node
+multiagent_env/Scripts/python.exe -m agents.reporting.tests.test_skills
 ```
 
 | Teste | O que confere |
@@ -125,19 +125,19 @@ por `.venv/bin/python`.
 Todos os cenários, de 20 a 70 segundos cada:
 
 ```bash
-.venv/Scripts/python.exe -m agents.reporting.tests.test_scenarios
+multiagent_env/Scripts/python.exe -m agents.reporting.tests.test_scenarios
 ```
 
 Só um cenário (troque o nome):
 
 ```bash
-.venv/Scripts/python.exe -m agents.reporting.tests.test_scenarios thin_passages_edge
+multiagent_env/Scripts/python.exe -m agents.reporting.tests.test_scenarios thin_passages_edge
 ```
 
 Ver o agente por dentro, com a Messages history, o relatório estruturado e a mensagem para o chat:
 
 ```bash
-.venv/Scripts/python.exe -m agents.reporting.tests.test_agent_loop gitlab_diagnosis_en
+multiagent_env/Scripts/python.exe -m agents.reporting.tests.test_agent_loop gitlab_diagnosis_en
 ```
 
 ### Os cenários
