@@ -8,15 +8,15 @@
 
 ## 1. O que foi integrado
 
-- **Trabalho da Mari** (`809c415`, `555b83c`, `19b388c`): API FastAPI em camadas (`api/main.py`, `endpoints/`, `schemas/`, `services/`),
+- **Trabalho de API trazido da `main`** (`809c415`, `555b83c`, `19b388c`): API FastAPI em camadas (`api/main.py`, `endpoints/`, `schemas/`, `services/`),
   persistência em PostgreSQL (`api/db/`: tabelas `incidents` e `messages`) e frontend React/Vite em `frontend/react/`, no lugar do
   Streamlit (`frontend/streamlit_app.py` removido).
 - **Trabalho da branch `skills`:** as sete Agent Skills dos quatro agentes (modos de produção `modular_all` no Pesquisa e no Relatório,
   `skill` no Diagnóstico e na Triagem; prompts idênticos aos originais) e a instrumentação do Diagnóstico.
-- **Merge** (`git merge --no-ff --no-commit origin/main`): um único conflito, no `.gitignore` (a Mari removeu `.streamlit/`; a branch
+- **Merge** (`git merge --no-ff --no-commit origin/main`): um único conflito, no `.gitignore` (a `main` removeu `.streamlit/`; a branch
   `skills` acrescentou o bloco "EXPERIMENT OUTPUTS"). Resolvido mantendo o bloco e removendo só `.streamlit/`. O conteúdo de `api/`,
   `frontend/` e `README.md` é idêntico ao de `origin/main`, e o de `agents/` e `docs/`, ao de `skills`.
-- **Dependências:** `requirements.txt` com `pyyaml==6.0.3` (skills) e sem `streamlit` e `requests` (Mari). `requests` só é importado
+- **Dependências:** `requirements.txt` com `pyyaml==6.0.3` (skills) e sem `streamlit` e `requests`. `requests` só é importado
   diretamente por um teste (`agents/shared/tests/test_offline_guard.py`) e segue instalado como dependência de `langchain-nvidia-ai-endpoints`;
   não foi recolocado como dependência explícita.
 - **Sem mudança** na lógica dos agentes, da API e do frontend. A API usa os modos de skills por padrão, porque o grafo não escolhe modo.
@@ -66,7 +66,7 @@ Cada mensagem reexecuta o grafo do início com tudo o que o analista escreveu (o
 - **Soluções históricas × recomendações:** o relatório mistura o que o post-mortem passado fez com o que se aplica ao incidente atual; separar
   melhor os dois (ver as melhorias futuras da seção 23.2 do plano de skills).
 - **Não reabrir** os experimentos de RAG nem de Agent Skills.
-- **Alinhamento com a Mari:** os arquivos de Triagem e Relatório alterados pelas skills são dela.
+- **Alinhamento pendente:** os arquivos de Triagem e Relatório alterados pelas skills precisam de revisão.
 
 ## 5. Arquivos
 

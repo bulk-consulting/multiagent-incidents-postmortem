@@ -27,7 +27,9 @@ npm install                       # só na primeira vez
 npm run dev
 ```
 
-- Interface React: http://localhost:5173 (lista de incidentes, Markdown, fontes, tema escuro; os textos da tela são em inglês)
+Com os dois rodando, abra o chat em **http://localhost:5173**.
+
+- Na tela do chat: lista de incidentes, Markdown, fontes e tema escuro; os textos são em inglês
 - Swagger (documentação automática da API): http://localhost:8000/docs
 - Logs: no terminal da API aparece uma linha por agente (`[triage]`, `[research]`, `[diagnosis]`,
   `[report]`), com o tempo e o resumo do resultado. Uma investigação leva de alguns segundos a alguns minutos.

@@ -163,7 +163,7 @@ Não há LLM-as-a-Judge nesta etapa.
 | DAN-104 r1 | 20.215 | 28.758 |
 | DAN-145 r1 | 18.809 | 24.050 |
 
-## 6.1 Execução real (feita pelo André em 02/12/2026; dados estruturados verificados) [V]
+## 6.1 Execução real (feita em 02/12/2026; dados estruturados verificados) [V]
 
 `results/causal_diagnosis_4b2_2026-12-02.jsonl` e o manifesto do mesmo run:
 

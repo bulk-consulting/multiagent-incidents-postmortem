@@ -7,5 +7,5 @@
     redaction.py       removes known secrets from a text before it is shown, logged or stored
     offline_guard.py   test tool: runs a suite with every connection outside this machine blocked
 
-Skills plan: docs/E5_Orchestrated_Multi_Agent_System/E5_Agent_Skills_Implementation_Plan.md (phase 1).
+Skills plan: docs/E5_Orchestrated_Multi_Agent_System/experiments/E5_Agent_Skills_Implementation_Plan.md (phase 1).
 """

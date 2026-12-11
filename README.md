@@ -57,16 +57,7 @@ flowchart TD
 | **Diagnosis** (`agents/diagnosis`) | formula hipóteses de causa (o que bate e o que difere do caso passado, confiança); decide se a evidência basta, se precisa de nova busca ou de dados do analista | hipóteses com confiança, ou próximo passo |
 | **Reporting** (`agents/reporting`) | escreve o relatório final e **valida o próprio texto** (fontes reais, links, causas = hipóteses), com até 3 tentativas; se não consegue, monta um relatório inconclusivo em código | relatório `diagnosis` ou `inconclusive` |
 
-Há duas coisas diferentes:
-
-- **Skills** (`agents/*/skills/`): arquivos de texto com instruções, que entram no prompt do agente. Não são ferramentas.
-- **Ferramentas:** funções que o LLM pode chamar durante a investigação:
-
-| Agente | Ferramenta | Função |
-|---|---|---|
-| Triage | `list_investigations` | lista as investigações em aberto (dados de exemplo em `agents/triage/data/investigations.json`), opcionalmente por serviço |
-| Research | `find_similar_incidents` | busca incidentes parecidos no pgvector a partir de consultas em texto |
-| Research | `search_inside_incidents` | busca passagens dentro de post-mortems específicos |
+As instruções (*skills*) e as ferramentas de cada agente estão explicadas no README de cada um: [Triage](agents/triage/README.md), [Research](agents/research/README.md), [Diagnosis](agents/diagnosis/README.md) e [Reporting](agents/reporting/README.md).
 
 ### Pipeline RAG
 - **Dados:** 212 post-mortems públicos, já coletados, extraídos, divididos em trechos (chunks) e transformados em vetores. Tudo fica versionado em `datasets/danluu-ingestion/data/`.
@@ -158,12 +149,12 @@ Em outro terminal:
 ```bash
 cd frontend/react
 npm install
-npm run dev                               # interface: http://localhost:5173
+npm run dev
 ```
 
-Uma investigação leva de alguns segundos (incidente já em andamento ou pergunta ao analista) a alguns minutos, conforme as rodadas de pesquisa e o limite do NIM. Os textos da interface são em inglês.
+Com a API e o frontend rodando, abra o chat em **http://localhost:5173**.
 
-Demonstração só pelo terminal, sem API nem interface: [`agents/orchestration/README.md`](agents/orchestration/README.md).
+Uma investigação leva de alguns segundos (incidente já em andamento ou pergunta ao analista) a alguns minutos, conforme as rodadas de pesquisa e o limite do NIM. Os textos da interface são em inglês.
 
 ## API
 

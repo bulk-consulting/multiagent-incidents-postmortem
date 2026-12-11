@@ -184,7 +184,7 @@ Cada afirmação importante vem marcada com o tipo de evidência:
 | **[R]** | Resultado experimental já documentado no repositório (com o arquivo do resultado). |
 | **[P]** | Proposta arquitetural deste plano. |
 | **[H]** | Hipótese ainda não testada. |
-| **[D]** | Decisão que precisa da aprovação da equipe (André, Mari e, quando couber, o supervisor). |
+| **[D]** | Decisão que precisa da aprovação da equipe (equipe e, quando couber, o supervisor). |
 
 Tamanhos em caracteres foram medidos importando os módulos, sem chamar o LLM. Tokens aparecem só como
 **estimativa** (cerca de 4 caracteres por token em inglês). O tokenizer do Nemotron não foi medido. Quando este
@@ -248,14 +248,14 @@ Pontos da análise que continuam valendo (seções 6, 8 e 19):
   reais no código.
 
 Por que começar pelo Pesquisa (ajuste 1):
-- é do André;
+- já está em desenvolvimento;
 - já tem infraestrutura experimental: `run_research_scenarios.py`, as 36 rodadas e o `test_agent_flow.py` com LLM
   falso;
 - já registra `llm_calls` com `usage`, `invalid` e `fields_filled` por chamada **[F]**;
 - recria o prompt de sistema a cada chamada, o que permite trocar skills entre chamadas sem mexer no histórico
   **[F]**;
 - é o caso que melhor representa skills que orientam o uso de ferramentas;
-- não depende da agenda da Mari.
+- não depende de outra frente de trabalho.
 
 ---
 
@@ -398,7 +398,7 @@ flowchart LR
 
 ### 5.2 Os agentes
 
-| | Triagem (Mari) | Pesquisa (André) | Diagnóstico (André) | Relatório (Mari) |
+| | Triagem | Pesquisa | Diagnóstico | Relatório |
 |---|---|---|---|---|
 | Implementação | laço escrito à mão (`agents/triage/agent.py`, `run_agent`) | subgrafo LangGraph (`agents/research/agent.py`, `build_graph`) | laço escrito à mão (`agents/diagnosis/agent.py`, `run_agent`) | laço escrito à mão (`agents/reporting/agent.py`, `run_reporting_agent`) |
 | Cliente LLM | `agents/triage/llm.py` (`httpx`) | `ChatNVIDIA` + `bind_tools(tool_choice="auto")` | `agents/triage/llm.py` via `limite_llm.chamar` | `agents/reporting/llm.py`, que reaproveita o cliente da Triagem, **sem** `limite_llm` |
@@ -638,7 +638,7 @@ da chamada**. Caso contrário, é uma seção da mesma skill.
 
 A ordem das subseções segue a nova ordem de implementação.
 
-### 8.1 Pesquisa (André, Fase 2): 3 skills, selecionadas pela etapa real
+### 8.1 Pesquisa (Fase 2): 3 skills, selecionadas pela etapa real
 
 | Skill | Passos do prompt atual | Conteúdo |
 |---|---|---|
@@ -689,7 +689,7 @@ Outras observações:
   efeito mensurável, e a garantia em código teve efeito. São poucas execuções: é uma referência descritiva, não uma
   prova (14.2).
 
-### 8.2 Relatório (Mari, Fase 3): manter as 2 skills propostas
+### 8.2 Relatório (Fase 3): manter as 2 skills propostas
 
 | Skill | Quando (código) | Conteúdo (vem do `SYSTEM_PROMPT` atual) | Fica fora |
 |---|---|---|---|
@@ -711,7 +711,7 @@ Outras observações:
   não só o custo.**
 - **[H]** Para o tipo inconclusivo, um exemplo JSON inconclusivo (hoje o único exemplo é de diagnóstico).
 
-### 8.3 Diagnóstico (André, Fase 4): 1 skill, com referências condicionais
+### 8.3 Diagnóstico (Fase 4): 1 skill, com referências condicionais
 
 | Skill | Quando | Conteúdo |
 |---|---|---|
@@ -745,7 +745,7 @@ Fase 4.
 - um teste offline confere que a skill cita os valores aceitos (`yes`/`no`/`unknown`) e os nomes dos campos do
   `Hypothesis` **[P]**.
 
-### 8.4 Triagem (Mari, Fase 4): 1 skill no início; não criar `duplicate-investigation` já
+### 8.4 Triagem (Fase 4): 1 skill no início; não criar `duplicate-investigation` já
 
 | Skill | Quando | Conteúdo |
 |---|---|---|
@@ -763,7 +763,7 @@ Fase 4.
 **Recomendação:**
 - uma skill agora;
 - testar a divisão como experimento separado na Fase 4, se a medição mostrar erro de comparação;
-- além disso, a Triagem foi alterada pela Mari em 28–30/11 (commits `fe96da9` e `bbede15`), o que reforça
+- além disso, a Triagem foi alterada em 28–30/11 (commits `fe96da9` e `bbede15`), o que reforça
   esperar **[D]**.
 
 ### 8.5 Estrutura resultante (proposta)
@@ -1096,7 +1096,7 @@ flowchart LR
   - pasta de skill que é link simbólico para fora de `root`;
   - link simbólico apontando para dentro, recusado também se a política "nenhum link" for aprovada (7.2);
   - em todos os casos: erro na carga e nenhum conteúdo lido.
-  - **Nota da revisão:** no Windows, criar links simbólicos pode exigir privilégio. A Mari usa Windows: as
+  - **Nota da revisão:** no Windows, criar links simbólicos pode exigir privilégio. Há ambientes Windows: as
     docstrings do Relatório citam `.venv/Scripts/python.exe`. Os testes de link devem **pular com aviso** quando
     o sistema não permitir criá-los, e rodar sempre no Linux e no WSL.
 - **Conclusão:**
@@ -1118,7 +1118,7 @@ flowchart LR
 >   - D não mudou a recuperação nem a seleção do esperado além da variação.
 >   - D custa ~24% mais tokens que A.
 >   - D não foi adotado como padrão; `legacy` continua o padrão.
-> - **Motivo do encerramento:** a auditoria do RAG (`docs/E5_Orchestrated_Multi_Agent_System/E5_RAG_Diagnostic_Audit.md`)
+> - **Motivo do encerramento:** a auditoria do RAG (`docs/E5_Orchestrated_Multi_Agent_System/experiments/E5_RAG_Diagnostic_Audit.md`)
 >   comprovou perdas anteriores ao modelo:
 >   - o limite de 5 extras na 1ª busca;
 >   - a 3ª consulta descartada em silêncio;
@@ -1198,10 +1198,10 @@ ao Diagnóstico e à Triagem (antes da Fase 4).
   4. Triagem: `agents/triage/tests/test_scenarios.py` e `run_triage_trigger_check.py`.
   5. Laço completo com tokens de todos os agentes, como referência para a Fase 5.
 - **Arquivos:**
-  - `agents/triage/llm.py` (**arquivo da Mari**);
-  - `agents/reporting/agent.py` (**Mari**);
+  - `agents/triage/llm.py` (**revisão em conjunto**);
+  - `agents/reporting/agent.py` (**revisão em conjunto**);
   - `agents/diagnosis/agent.py`;
-  - `agents/triage/agent.py` (**Mari**);
+  - `agents/triage/agent.py` (**revisão em conjunto**);
   - novo `agents/shared/llm_metrics.py`;
   - scripts de experimento.
 - **Entregáveis:** `results/E5_baseline_<agente>_<data>.md` por agente; o relatório da investigação do laço
@@ -1217,7 +1217,7 @@ ao Diagnóstico e à Triagem (antes da Fase 4).
 ### Fase 3 — Relatório (seleção condicional por tipo)
 
 - **Objetivo:** carregar `diagnosis-report` ou `inconclusive-report` conforme `expected_kind`.
-- **Dependências:** Fase 1; Fase 0B do Relatório; aprendizados da Fase 2; **acordo da Mari [D]**.
+- **Dependências:** Fase 1; Fase 0B do Relatório; aprendizados da Fase 2; **acordo da equipe [D]**.
 - **Atividades:**
   1. Configuração B: base + 2 skills com o texto atual, reproduzindo o `SYSTEM_PROMPT` **byte a byte** (as regras
      1 e 2 são contíguas; a regra 5 fica na base, 8.2).
@@ -1242,7 +1242,7 @@ ao Diagnóstico e à Triagem (antes da Fase 4).
 
 - **Objetivo:** levar a infraestrutura aos outros dois agentes.
 - **Dependências:** Fase 1; Fase 0B de cada agente (incluindo a investigação do laço escondido, no Diagnóstico);
-  aprendizados das Fases 2 e 3; acordo da Mari para a Triagem **[D]**.
+  aprendizados das Fases 2 e 3; acordo da equipe para a Triagem **[D]**.
 - **Atividades:**
   - Diagnóstico:
     - `incident-diagnosis` + referências condicionais;
@@ -1349,10 +1349,10 @@ comum aos dois: limite_llm (ritmo + 429), uma única política de retry de trans
 | `requirements.txt` | 1 | modificar | `pyyaml` explícito (seção 20, item 2) |
 | `agents/*/skills/**/SKILL.md` (+ `references/`) | 2–4 | novo | 7 skills no total (seção 8) |
 | `agents/shared/llm_metrics.py` | 0B | novo | `LLMCallMetrics` e utilitários do callback |
-| `agents/triage/llm.py` | 0B, 6 | modificar | callback `on_metrics`; **arquivo da Mari** |
-| `agents/reporting/{prompts,agent}.py`, `tests/test_prompt.py` | 0B, 3, 5 | modificar | **arquivos da Mari** |
+| `agents/triage/llm.py` | 0B, 6 | modificar | callback `on_metrics`; **revisão em conjunto** |
+| `agents/reporting/{prompts,agent}.py`, `tests/test_prompt.py` | 0B, 3, 5 | modificar | **revisão em conjunto** |
 | `agents/diagnosis/{prompts,agent}.py`, `tests/*` | 0B, 4, 5 | modificar | `rules.py` **não** muda |
-| `agents/triage/{prompts,agent}.py`, `tests/*` | 0B, 4 | modificar | **arquivos da Mari** |
+| `agents/triage/{prompts,agent}.py`, `tests/*` | 0B, 4 | modificar | **revisão em conjunto** |
 | demais `agents/orchestration/experiments/*.py` | 0B, 3–5 | modificar | salvar métricas; respeitar `prompt_mode` (P8) |
 | `agents/orchestration/graph.py` | só se aprovado | modificar | levar `prompt_mode` e o callback aos nós, para experimentos com o grafo inteiro (9.2) **[D]** |
 | `rag/limite_llm.py`, novo `agents/shared/llm.py` | 6 | modificar / novo | etapa independente |
@@ -1492,8 +1492,8 @@ Sem metas numéricas inventadas. "Dentro da faixa do baseline" quer dizer que **
 | 1 | (1) testes de formato verdes, cobrindo as regras da especificação em 7.2, com validação estrita; (2) **testes de segurança verdes**: nenhum acesso fora de `root` por `..`, caminho absoluto ou link simbólico; testes de link pulados com aviso só onde o sistema não permite criá-los; (3) zero imports de `langchain*`, `langgraph*` e `httpx` em `skill_loader.py` e `prompt_builder.py`; (4) `pyyaml` explícito, se aprovado. |
 | 2 | (1) `select_skills` coberto nas quatro situações de 9.1, incluindo refinamento sem candidatos; (2) **B idêntico byte a byte ao legado**, ou as diferenças registradas e rodadas como B′; (3) skills e `prompt_mode` registrados por chamada; (4) as duas garantias intactas (teste de mutação); (5) certo aprofundado, `invalid` e `fields_filled` dentro da faixa do baseline 0A; (6) tokens por rodada relatados (direção, sem meta); (7) `legacy` continua o padrão. |
 | 0B | por agente: (1) callback ausente = comportamento idêntico (testes existentes verdes); (2) um registro por tentativa com tokens, `finish_reason` e problemas; (3) baseline com 2 ou mais execuções e faixas; (4) Diagnóstico: mudança do laço escondido explicada ou registrada como não explicada, antes da Fase 4. |
-| 3 | (1) `select_skills` coberto; (2) B idêntico ao legado, ou diferenças registradas; (3) em C, só a skill do tipo no prompt (teste); (4) validade na 1ª tentativa e taxa de fallback dentro da faixa do baseline 0B; (5) nenhum problema de fonte e URL a mais que no baseline; (6) ficha manual sem nova invenção de correção ou prevenção; (7) aprovação da Mari. |
-| 4 | (1) teste de coerência entre a skill do Diagnóstico e `rules.py`; (2) `rules.py` e `validation.py` inalterados; (3) B idêntico ao legado, ou diferenças registradas; (4) métricas do Diagnóstico e da Triagem dentro da faixa do baseline 0B, incluindo o laço com o certo escondido; (5) aprovação da Mari para a Triagem. |
+| 3 | (1) `select_skills` coberto; (2) B idêntico ao legado, ou diferenças registradas; (3) em C, só a skill do tipo no prompt (teste); (4) validade na 1ª tentativa e taxa de fallback dentro da faixa do baseline 0B; (5) nenhum problema de fonte e URL a mais que no baseline; (6) ficha manual sem nova invenção de correção ou prevenção; (7) aprovação da equipe. |
+| 4 | (1) teste de coerência entre a skill do Diagnóstico e `rules.py`; (2) `rules.py` e `validation.py` inalterados; (3) B idêntico ao legado, ou diferenças registradas; (4) métricas do Diagnóstico e da Triagem dentro da faixa do baseline 0B, incluindo o laço com o certo escondido; (5) aprovação da equipe para a Triagem. |
 | 5 | (1) orçamento aplicado e testado offline; (2) incidentes citados em `based_on` nunca cortados; (3) tokens por investigação comparados ao baseline do laço completo, com redução relatada contra a meta definida depois do baseline (seção 20, item 6); (4) qualidade sem piora observada (mesmos critérios das fases 2–4, ficha 14.4). |
 | 6 | (1) mesmos resultados funcionais num experimento curto de regressão; (2) um único ponto de ritmo e retry, com Triagem e Relatório respeitando `LLM_RPM`; (3) métricas no mesmo formato nos 4 agentes; (4) a `ChatNVIDIA` continua no Pesquisa; (5) aprovação da equipe. |
 
@@ -1538,7 +1538,7 @@ Sem metas numéricas inventadas. "Dentro da faixa do baseline" quer dizer que **
 | Leitura de arquivo fora da pasta das skills (link simbólico, `..`) | baixa / alto | confinamento por `resolve()`; política sem links; suíte de segurança |
 | Métricas de casos paralelos misturadas | média / médio | callback por parâmetro, por execução; nada de gancho global |
 | Metadados de métricas enviados ao modelo | baixa / médio | callback separado; teste da carga enviada (Pesquisa) e do histórico (HTTP) |
-| Conflito com o trabalho da Mari na Triagem e no Relatório | alta / alto | Pesquisa primeiro; acordo antes das fases 0B, 3 e 4 nos arquivos dela; branches separadas; mudanças pequenas |
+| Conflito com trabalho em paralelo na Triagem e no Relatório | alta / alto | Pesquisa primeiro; acordo antes das fases 0B, 3 e 4 nesses arquivos; branches separadas; mudanças pequenas |
 | Variação do modelo esconde ou inventa efeitos | alta / alto | repetições, faixas descritivas, entradas congeladas e linguagem cuidadosa (14.2) |
 | Contexto condicional piora o comportamento (como as palavras em português em 25/11) | média / médio | medir idioma, validade e fallback por combinação |
 | Troca do prompt de sistema por chamada anula algum cache do provedor **[H]** | baixa / baixo | medir a latência na Fase 2 |
@@ -1562,7 +1562,7 @@ Sem metas numéricas inventadas. "Dentro da faixa do baseline" quer dizer que **
 | AD7 | Fase 0A antes do Pesquisa; Fase 0B antes de cada outro agente | sem baseline de tokens hoje; medir perto de cada mudança | **[P]** |
 | AD8 | Interface compartilhada (Fase 6), não cliente único, e separada das skills | o Pesquisa depende das mensagens do LangChain; os outros, de dicts; não bloquear as skills | **[P]** |
 | AD9 | Sem templating de valores na 1ª versão | menos código; os valores dinâmicos continuam no prompt base em Python | **[D]** |
-| AD10 | Pesquisa como primeiro agente | do André; infraestrutura experimental pronta; prompt de sistema recriado a cada chamada; melhor exemplo de skills que orientam ferramentas | **[P]** (pedido da equipe) |
+| AD10 | Pesquisa como primeiro agente | infraestrutura experimental pronta; prompt de sistema recriado a cada chamada; melhor exemplo de skills que orientam ferramentas | **[P]** (pedido da equipe) |
 | AD11 | Métricas por callback opcional, fora do histórico | não muda o retorno do cliente; seguro com threads; separa dados do modelo e dados de observação | **[P]** (pedido da equipe) |
 | AD12 | Equivalência byte a byte em B | isola o efeito da modularização; dispensa rodar o LLM quando idêntico | **[P]** (pedido da equipe) |
 | AD13 | Confinamento estrito de caminhos no loader, sem links simbólicos | as skills são texto injetado no prompt; um link poderia levar segredos (`.env`) ao modelo | **[P]**; política "nenhum link" **[D]** |
@@ -1580,7 +1580,7 @@ Sem metas numéricas inventadas. "Dentro da faixa do baseline" quer dizer que **
 | Dividir em muitas skills pequenas (por exemplo, `duplicate-investigation`) | fragmentação de procedimentos executados juntos; o ganho em tokens é irrelevante diante das evidências |
 | Skills com `scripts/` executáveis | o projeto não executa código vindo do modelo; as regras determinísticas já estão em Python versionado |
 | Pôr as skills no lugar das mensagens de correção | as mensagens de correção vêm do código (validação) e precisam citar o erro concreto; continuam como estão |
-| Começar pelo Relatório (versão 1 deste plano) | depende da agenda da Mari; o Pesquisa tem a infraestrutura experimental pronta e representa melhor as skills ligadas a ferramentas |
+| Começar pelo Relatório (versão 1 deste plano) | depende de outra frente de trabalho; o Pesquisa tem a infraestrutura experimental pronta e representa melhor as skills ligadas a ferramentas |
 | `usage` como chave extra no dict da mensagem (versão 1) | funcionaria hoje por acaso (os agentes montam dicts novos), mas mistura dados do modelo e de observação e muda o retorno do cliente |
 | Gancho global de métricas no módulo `llm.py` | misturaria métricas de casos que rodam em paralelo (threads) |
 | Escolher pela existência de `refinement_candidates` (versão 1) | erra o refinamento sem candidatos novos (P11) |
@@ -1608,7 +1608,7 @@ está o que foi conferido no código.
 | 10 | Política de links simbólicos | recusar **qualquer** link dentro de `root` | Mais simples e segura; as skills são versionadas no git |
 | 11 | Levar `prompt_mode` e callback aos nós do grafo | decidir entre `build_graph(...)` e `config["configurable"]` quando os experimentos com o grafo inteiro precisarem | Hoje não é necessário para a Fase 2 |
 | 12 | `stage` explícito no Pesquisa e o caso "refinamento sem candidatos" | gravar `stage` sem mudar o roteamento; tratar uma mudança no `_first_message` como experimento próprio | 8.1 **[F]** |
-| 13 | Ordem e agenda com a Mari | Pesquisa primeiro; combinar com a Mari a Fase 0B nos arquivos dela (`agents/triage/llm.py`, Relatório) e as Fases 3 e 4 | Os commits recentes dela na Triagem (28–30/11) indicam trabalho em andamento **[F]** |
+| 13 | Ordem e agenda entre as frentes | Pesquisa primeiro; combinar a Fase 0B nos arquivos da Triagem e do Relatório (`agents/triage/llm.py`, Relatório) e as Fases 3 e 4 | Os commits recentes dela na Triagem (28–30/11) indicam trabalho em andamento **[F]** |
 | 14 | Interface LLM compartilhada (Fase 6) | interface + adaptadores, ou só duas funções finas com `LLMCallMetrics` comum | Decidir depois da Fase 0B, que já cria o callback |
 
 ---
@@ -1649,7 +1649,7 @@ está o que foi conferido no código.
 - [ ] Retomar as Agent Skills com D como controle (próxima etapa).
 
 **Fase 0B — por agente, antes de cada fase**
-- [ ] Combinar com a Mari as mudanças nos arquivos dela.
+- [ ] Combinar as mudanças nos arquivos da Triagem e do Relatório.
 - [ ] `llm_metrics.py` + `on_metrics` em `call_llm_model` + `metrics_callback` nos `run_agent`.
 - [ ] Testes: sem callback = idêntico; um registro por tentativa; exceção no callback não interrompe; histórico sem métricas.
 - [ ] Baseline do Relatório (antes da Fase 3).
@@ -1657,7 +1657,7 @@ está o que foi conferido no código.
 - [ ] Baseline da Triagem (antes da Fase 4).
 - [ ] Laço completo com tokens de todos os agentes (antes da Fase 5).
 
-**Fase 3 — Relatório (com a Mari)**
+**Fase 3 — Relatório (em conjunto)**
 - [ ] Skills `diagnosis-report` e `inconclusive-report`; B idêntico ao legado.
 - [ ] `select_skills(kind, language)` + `prompt_mode`.
 - [ ] C com LLM (repetições), depois D, com alterações registradas.
@@ -1665,7 +1665,7 @@ está o que foi conferido no código.
 
 **Fase 4 — Diagnóstico e Triagem**
 - [ ] `incident-diagnosis` + referências + teste de coerência com `rules.py`; B idêntico.
-- [ ] `incident-triage` (com a Mari); B idêntico; scripts de experimento adaptados.
+- [ ] `incident-triage` (em conjunto); B idêntico; scripts de experimento adaptados.
 
 **Fase 5 — Context Engineering**
 - [ ] Orçamento de evidências do Relatório e do Diagnóstico + testes.
@@ -1731,7 +1731,7 @@ experimentais (`conditional`, `conditional_procedural`, `procedural`) ficam só 
 
 **Não mudaram:** regras dos agentes (`rules.py`), schemas, RAG (10 + 10, orçamento dinâmico) e parâmetros de inferência.
 
-**Encerrados:** os experimentos de otimização do Pesquisa, do RAG e do Diagnóstico. **Próximas prioridades:** (1) alinhamento com a Mari
+**Encerrados:** os experimentos de otimização do Pesquisa, do RAG e do Diagnóstico. **Próximas prioridades:** (1) alinhamento da equipe
 (Triagem e Relatório, que não receberam skills; o plano da seção 8.2 e 8.4 fica como proposta); (2) avaliação **LLM-as-a-Judge**;
 (3) estudo do código central dos agentes e da orquestração.
 
@@ -1771,7 +1771,7 @@ Observações do uso e das avaliações; nenhuma foi iniciada e nenhuma exige no
 4. **Perguntas discriminantes ao analista.** As `questions_for_analyst` hoje são livres; perguntas escolhidas para distinguir entre as
    hipóteses concorrentes (por exemplo, o que um mecanismo prevê e o outro não) usariam melhor a rodada do analista.
 
-Estas melhorias dependem do alinhamento com a Mari (Reporting e Triagem lêem a saída do Diagnóstico) e da avaliação LLM-as-a-Judge, e
+Estas melhorias dependem do alinhamento da equipe (Reporting e Triagem lêem a saída do Diagnóstico) e da avaliação LLM-as-a-Judge, e
 devem ser medidas pelo juiz, não por novos experimentos de prompt.
 
 ### 23.3 Arquivos a versionar (02/12/2026)
@@ -1793,7 +1793,7 @@ intermediários, o `.env` e o banco.
 
 ### 23.4 Triagem e Relatório (02/12/2026): implementação concluída e validada [D]
 
-Modularização equivalente dos dois agentes da Mari, sem mudança de comportamento, com a mesma arquitetura do Pesquisa e do Diagnóstico.
+Modularização equivalente do Triage e do Reporting, sem mudança de comportamento, com a mesma arquitetura do Pesquisa e do Diagnóstico.
 Validada em 02/12/2026 (seção 23.5).
 
 | | Triagem | Relatório |
@@ -1817,7 +1817,7 @@ Validada em 02/12/2026 (seção 23.5).
   `agents/orchestration/tests/test_production_prompt_modes.py` (agora cobre os quatro agentes, os fluxos de perguntas, de ferramenta,
   diagnóstico e inconclusivo, e o monkeypatch do runner histórico).
 - **Não mudaram:** `graph.py`, regras, schemas, ferramentas, validações, parâmetros de inferência e `skill_loader.py`/`prompt_builder.py`.
-- **Antes de versionar:** avisar a Mari, porque `agent.py` e `prompts.py` do Triage e do Reporting são dela.
+- **Antes de versionar:** avisar a equipe, porque `agent.py` e `prompts.py` do Triage e do Reporting mudam.
 
 ### 23.5 Conclusão e validação das skills dos quatro agentes (02/12/2026) [V]
 
@@ -1848,7 +1848,7 @@ Validada em 02/12/2026 (seção 23.5).
   nenhum carregamento condicional e nenhum experimento foram feitos para esses agentes. A avaliação experimental existe só para o Pesquisa
   (`conditional`, `conditional_procedural`) e o Diagnóstico (`procedural`), e nenhuma variante foi adotada (seções anteriores).
 
-**Estado:** a implementação das Agent Skills está encerrada. **Próximas prioridades:** alinhamento com a Mari (os arquivos do Triage e do
+**Estado:** a implementação das Agent Skills está encerrada. **Próximas prioridades:** alinhamento da equipe (os arquivos do Triage e do
 Reporting são dela), avaliação LLM-as-a-Judge e estudo do código central.
 
 ### 23.6 Arquivos a versionar da etapa Triagem e Relatório
@@ -1862,4 +1862,4 @@ As etapas anteriores (Pesquisa, Diagnóstico e a avaliação) estão no commit `
 - Runners históricos (`prompt_mode="legacy"` explícito): `agents/orchestration/experiments/{run_triage_scenarios,run_triage_v2,run_triage,run_triage_trigger_check,run_diagnosis_cases}.py`.
 - Testes: `agents/triage/tests/test_skills.py` e `agents/reporting/tests/test_skills.py` (novos); `agents/orchestration/tests/test_production_prompt_modes.py` (estendido).
 - Documentação: `agents/{triage,reporting,orchestration}/README.md` e este plano.
-- Memória do projeto (`~/.claude/...`) fica fora do repositório. Avisar a Mari antes de versionar `agent.py` e `prompts.py` dela.
+- Memória do projeto (`~/.claude/...`) fica fora do repositório. Avisar a equipe antes de versionar `agent.py` e `prompts.py` do Triage e do Reporting.

@@ -8,7 +8,7 @@ O Incident Copilot é uma **ferramenta de apoio à investigação de incidentes*
 - **Refatoração do núcleo** (etapas 0–9) sem mudar comportamento, travada por snapshots das requisições ao modelo.
 - **Avaliação experimental:** **16 casos distintos** (12 de desenvolvimento e 4 reservados, congelados antes de rodar) e **25 investigações** com o modelo real (baseline 12; validação dos refinamentos 5; reserva 8), com métricas determinísticas e LLM-as-a-Judge **exploratório**.
 - **Dois refinamentos pequenos** (revisita de candidatos no Research; partilha do orçamento de contexto no Diagnosis), mantidos por justificativa técnica e regressão automatizada.
-- **Integração final** com a `main` da Mari (API com tratamento de erros e Triage refatorado) e uma **correção de segurança**: o erro 500 da API não expõe mais o texto da exceção, e o log mascara credenciais.
+- **Integração final** com a `main` (API com tratamento de erros e Triage refatorado) e uma **correção de segurança**: o erro 500 da API não expõe mais o texto da exceção, e o log mascara credenciais.
 
 ## Resultados principais (avaliação experimental; commits `e67edfa` e `423c867`)
 | Medida | Resultado |
@@ -41,4 +41,4 @@ Estas verificações mostram que o sistema integrado **funciona**; elas **não**
 Qualidade semântica não demonstrada; hipótese principal muitas vezes parcial; a recuperação limita a cobertura; variabilidade entre execuções; latência de minutos; API síncrona; frontend sem testes automatizados; erros fora da execução do grafo não passam pela redação de segredos.
 
 ## Estado e próximos passos
-Branch `integration/e7-final` publicada para revisão; **sem merge na `main`**. Pendente: Pull Request e revisão da Mari, em particular do commit que restaura a chave `service_filter` no Triage.
+Branch `integration/e7-final` publicada para revisão; **sem merge na `main`**. Pendente: Pull Request e revisão, em particular do commit que restaura a chave `service_filter` no Triage.

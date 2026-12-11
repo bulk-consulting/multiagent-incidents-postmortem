@@ -9,7 +9,8 @@
 | **E1** Planejamento e design | problema, arquitetura de agentes, mapeamento dos dados e stack técnico | [E1_Planning_and_System_Design/](E1_Planning_and_System_Design/) |
 | **E2** Infraestrutura e ingestão | ambiente, pipeline de ingestão, chunking, embeddings e validação | [E2_Infrastructure_and_Data_Ingestion/](E2_Infrastructure_and_Data_Ingestion/) |
 | **E3** Pipeline RAG | recuperação, integração com o LLM, prompts e testes qualitativos | [E3_Functional_RAG_Pipeline/](E3_Functional_RAG_Pipeline/) |
-| **E5** Sistema multiagente | contrato do estado, skills e benchmarks do RAG | [E5_Orchestrated_Multi_Agent_System/](E5_Orchestrated_Multi_Agent_System/) |
+| **E4** Primeiro agente funcional | os dois primeiros agentes: Triage e Research | [E4_First_Functional_Agent/](E4_First_Functional_Agent/) |
+| **E5** Sistema multiagente | visão geral, contrato do estado e registros de experimentos | [E5_Orchestrated_Multi_Agent_System/](E5_Orchestrated_Multi_Agent_System/) |
 | **E6** API e interface | integração e validação da API e do frontend | [E6_API_and_User_Interface/](E6_API_and_User_Interface/) |
 | **E7** Avaliação e refinamento | relatório final, resumo executivo e refatoração | [E7_Evaluation_and_Refinement/](E7_Evaluation_and_Refinement/) |
 

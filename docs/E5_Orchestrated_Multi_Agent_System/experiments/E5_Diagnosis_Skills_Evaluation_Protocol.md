@@ -149,7 +149,7 @@ Código: `experiments/run_diagnosis_skills_eval.py` (reaproveita `run_causal_dia
 avaliação cega das etapas 1 e 2) e as verificações de integridade: 40 itens, 40 ids cegos únicos, chave conferida, notas da etapa 1
 preservadas na etapa 2, notas de referência da etapa 1 todas nulas (a 2ª passada só veio depois), contagens de
 `unsupported_claims` iguais às listas. **Não** houve reavaliação independente das notas do juiz (`judge_scores_independently_reassessed:
-false`). Os números abaixo são os do resumo; as métricas automáticas e o custo foram informados pelo André a partir do `--metrics`
+false`). Os números abaixo são os do resumo; as métricas automáticas e o custo foram informados a partir do `--metrics`
 e **não** foram recalculados ao consolidar.
 
 **Execução [V]:** 40/40 execuções válidas (20 por braço, todas na 1ª tentativa); suíte offline 49/49.
