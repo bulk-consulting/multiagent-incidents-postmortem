@@ -1,7 +1,7 @@
 # Relatório final da E7 — Incident Copilot (qualidade, avaliação e refinamentos)
 
-**Data:** 2026-12-08 · **Autor:** André, com assistência de IA (Claude) · **Versão documentada:** branch `integration/e7-final` (E6 + refatoração + refinamentos E7 + `origin/main` da Mari + correções finais).
-**Escrito para:** André e a Mari (entrega da E7 e apresentação final) e para quem avaliar a entrega. O Incident Copilot é uma **ferramenta de apoio à investigação de incidentes**: propõe hipóteses fundamentadas em post-mortems públicos e diz quando não sabe; não é diagnóstico infalível nem remediação autônoma.
+**Data:** 2026-12-08 · **Autor:** equipe do projeto, com assistência de IA (Claude) · **Versão documentada:** branch `integration/e7-final` (E6 + refatoração + refinamentos E7 + `origin/main` + correções finais).
+**Escrito para:** a equipe (entrega da E7 e apresentação final) e para quem avaliar a entrega. O Incident Copilot é uma **ferramenta de apoio à investigação de incidentes**: propõe hipóteses fundamentadas em post-mortems públicos e diz quando não sabe; não é diagnóstico infalível nem remediação autônoma.
 
 > **Como este documento foi conferido.** Os números de avaliação vêm de relatórios e manifestos preservados (seção 9) e foram conferidos contra eles. Os números da versão integrada (seção 6.7) vêm de execuções de validação funcional feitas no fechamento da E7. **A avaliação experimental (baseline, validação real, reserva) é anterior à integração e descreve os commits `e67edfa` e `423c867`; a versão integrada passou por validação funcional, não por essa avaliação.**
 
@@ -16,7 +16,7 @@
 | O sistema acerta o diagnóstico? | **Parcialmente, e não está provado em amostra independente.** Hipótese principal aceitável 10/12 no baseline; cobertura das evidências-chave 51–57%; a hipótese principal costuma ser parcial frente à cadeia causal de referência (seção 5). |
 | A versão candidata (423c867) é melhor que o baseline (e67edfa)? | **Não foi demonstrado.** Foi **mantida por justificativa técnica e controles de regressão**. Houve melhoras observadas e uma regressão observada (RSV-02); nenhuma é atribuível causalmente às correções. |
 | A versão integrada (`integration/e7-final`) foi avaliada experimentalmente? | **Não.** Ela passou por **validação funcional**: regressão offline 40/40 (912 checks), testes da API com PostgreSQL 38/38 e 3 investigações reais pela API (smoke). Os resultados de qualidade acima valem para `e67edfa` e `423c867`. |
-| Há validação humana? | **Não.** Concordância entre LLMs (Codex × Opus × Judge) não é validação humana. A aprovação da reserva por André foi feita com apoio de IA e não é validação independente. |
+| Há validação humana? | **Não.** Concordância entre LLMs (Codex × Opus × Judge) não é validação humana. A aprovação da reserva foi feita com apoio de IA e não é validação independente. |
 
 ### 0.1 Escopo da evidência: o que cada número cobre
 
@@ -103,7 +103,7 @@ Log: `e7-integration-evidence/regression_final_665da81.log` — **40 de 40 suít
 ### 3.3 Testes de integração e de API
 - **API (`api/tests/test_api.py`):** roda a API real (FastAPI + grafo real) com agentes falsos, em schema separado (`api_test`) do PostgreSQL; precisa de Docker ligado. Resultados:
   - **E6 (2026-12-02), na integração anterior:** 34/34.
-  - **Versão integrada, antes das correções finais (`f6fae53`):** 35/35 (34 + 1 check novo da Mari, "o grafo inteiro falha").
+  - **Versão integrada, antes das correções finais (`f6fae53`):** 35/35 (34 + 1 check novo da `main`, "o grafo inteiro falha").
   - **Versão integrada final (`665da81`):** **38/38**. A seção 11 foi trocada por 4 checks: o 500 é genérico, sem a causa nem segredos, o log mantém o traceback com os segredos mascarados, e uma investigação nova que falha não salva nada.
   - **Como foi executado:** em um **banco descartável** (`e7_integration_tmp`, cópia do banco real por TEMPLATE, removido ao fim). Corpus, embeddings, checkpoints e as tabelas de incidentes do banco real foram comparados antes e depois pelo conteúdo de todas as linhas: **idênticos**.
   - **Cobre:** persistência de mensagens e de incidentes, retomada da conversa (a mesma conversa reexecuta o grafo com tudo o que o analista escreveu), perguntas do Triage e do Diagnosis, o limite de 3 respostas, incidente relacionado, agente com erro, 404/422, renomear e apagar.
@@ -114,13 +114,13 @@ Log: `e7-integration-evidence/regression_final_665da81.log` — **40 de 40 suít
 
 ### 3.4 Snapshots e regressões
 - `test_request_snapshots` congela os **corpos JSON enviados ao modelo**, as chamadas ao RAG e a mensagem do Diagnosis em casos-limite, gerados **uma vez** no baseline da refatoração (`53b4c2d`, tag `e7-pre-refactor`). Não há modo de escrita: regenerar um golden para "fazer passar" não é possível por desenho; mudança de comportamento aparece como diff.
-- `test_baseline_artifacts` confere o hash de 319 artefatos históricos (+ arquivos fora de escopo).
+- `test_baseline_artifacts` confere o hash de 319 artefatos históricos (+ arquivos fora de escopo). **Nota:** a verificação de artefatos congelados (`test_baseline_artifacts`) foi retirada do repositório depois desta entrega.
 - **No candidato houve atualização declarada e autorizada** de 3 goldens (`g2_refinement_to_last_round`, `r4_refinement_without_new_candidates`, `diagnosis_user_messages`) + intenção do cenário r4, documentada em `agents/orchestration/tests/fixtures/README.md` (seção "E7 refinements"). Os goldens históricos permanecem preservados na branch `refactor/core-cleanup`. Total de checks do snapshot: 136 → 137.
-- **Na integração com `origin/main` nenhum golden foi tocado nem regenerado:** a mudança do Triage da Mari removia a chave `service_filter` do resultado da ferramenta e alterava 7 snapshots; restaurar a chave (commit isolado, em revisão pela Mari) eliminou as 7 diferenças (137/137). As mudanças autorizadas em 5 arquivos de `api/` ficam em `baseline_artifacts_authorized_changes.json`; o manifesto histórico não foi editado (ver 6.7).
+- **Na integração com `origin/main` nenhum golden foi tocado nem regenerado:** a mudança do Triage vinda da `main` removia a chave `service_filter` do resultado da ferramenta e alterava 7 snapshots; restaurar a chave (commit isolado, em revisão) eliminou as 7 diferenças (137/137). As mudanças autorizadas em 5 arquivos de `api/` ficam em `baseline_artifacts_authorized_changes.json`; o manifesto histórico não foi editado (ver 6.7).
 - Equivalência da refatoração: na refatoração (etapas 0–9) a regressão offline passou de 52 suítes para **40 suítes e 883 checks**; a queda vem de testes de componentes removidos de propósito (runners, capturas, modos de prompt, DeepInfra), suíte a suíte no README das fixtures e na seção 5.4 do [relatório da refatoração](E7_Refatoracao_Relatorio_Final.md). Os refinamentos acrescentaram: Research +10 (43→53), Diagnosis +3 (16→19), snapshots +1 → 897 no candidato; a integração acrescentou +15 → 912.
 
 ### 3.5 Laboratório (instrumento de avaliação)
-Testes do laboratório, última execução: **562 verificações aprovadas em 6 suítes** — `test_cases` 50, `test_metrics` 120, `test_judge` 259, `test_observe_unit` 45, `test_isolation_unit` 53, `test_dbguard` 35. **Com a suíte de equivalência (`test_target_equivalence`, contra o worktree real, offline, ~1 min) o total é 631** (562 + 69, valor informado por André). Os números não se misturam: **562 = 6 suítes do laboratório; 631 = essas 6 + a equivalência**. `test_target_equivalence` **não foi reexecutado na consolidação** (o 69 não foi recontado nesta etapa); `test_cases` (50/50) foi reexecutado em 2026-12-08 antes do commit `59b81c0`. `e7_cases verify` passa nos alvos baseline e candidato.
+Testes do laboratório, última execução: **562 verificações aprovadas em 6 suítes** — `test_cases` 50, `test_metrics` 120, `test_judge` 259, `test_observe_unit` 45, `test_isolation_unit` 53, `test_dbguard` 35. **Com a suíte de equivalência (`test_target_equivalence`, contra o worktree real, offline, ~1 min) o total é 631** (562 + 69, valor informado manualmente). Os números não se misturam: **562 = 6 suítes do laboratório; 631 = essas 6 + a equivalência**. `test_target_equivalence` **não foi reexecutado na consolidação** (o 69 não foi recontado nesta etapa); `test_cases` (50/50) foi reexecutado em 2026-12-08 antes do commit `59b81c0`. `e7_cases verify` passa nos alvos baseline e candidato.
 
 ### 3.6 Resultado final e limitações
 - **Resultado:** regressão offline da versão integrada **40/40 suítes (912 checks)** (candidato `423c867`: 897); `test_api` 38/38 (banco descartável); laboratório 562/562 em 6 suítes (631 com a suíte de equivalência, ver 3.5).
@@ -242,7 +242,7 @@ Leitura conjunta: **os dois conjuntos não sustentam superioridade da candidata,
 3. Hipóteses incompletas e secundárias pouco fundamentadas (J2/J3) — **não tratado** (ruído de medição alto; só valeria com medição repetida).
 4. Limite da recuperação (63/146 citações nunca recuperadas) e viés do avaliador/conjunto — **não tratados** nem na E7.
 
-Por decisão de André, os refinamentos atacaram **exclusivamente os dois primeiros**.
+Por decisão do responsável, os refinamentos atacaram **exclusivamente os dois primeiros**.
 
 ### 6.2 Correções (commit `423c867`, 9 arquivos, +396/−137; mensagem `fix(agents): revisit prior research candidates and balance diagnosis context`)
 
@@ -272,7 +272,7 @@ Sem mudança em prompts, skills, rubricas, métricas, schemas ou modelos.
 n=1; a origem "revisita" é **deduzida** (o `search_log` não é capturado pelo laboratório); nenhum efeito sobre desfecho foi demonstrado para nenhuma das duas correções; o RSV-02 registra uma regressão não atribuída; o replay do orçamento não executa o modelo.
 
 ### 6.6 Por que a candidata foi mantida
-Decisão de André: **manter 423c867 por justificativa técnica e controles de regressão, sem alegação de superioridade empírica.** Motivos: corrigem defeitos reais e verificáveis no código; têm cobertura de teste e golden declarados; o mecanismo foi observado funcionando sem derrubar candidatos; **nenhuma evidência real sustenta rejeitá-las e nenhuma sustenta declará-las melhores.** A regressão do RSV-02 permanece registrada como resultado e não motivou novo ajuste nesta etapa.
+Decisão: **manter 423c867 por justificativa técnica e controles de regressão, sem alegação de superioridade empírica.** Motivos: corrigem defeitos reais e verificáveis no código; têm cobertura de teste e golden declarados; o mecanismo foi observado funcionando sem derrubar candidatos; **nenhuma evidência real sustenta rejeitá-las e nenhuma sustenta declará-las melhores.** A regressão do RSV-02 permanece registrada como resultado e não motivou novo ajuste nesta etapa.
 
 ### 6.7 Integração final com `origin/main` e correções de fechamento (validação funcional)
 
@@ -280,8 +280,8 @@ A integração foi feita na branch `integration/e7-final`, criada a partir de `4
 
 | Commit | O que faz |
 |---|---|
-| `5d004a0` | merge `--no-ff` de `origin/main` (`15fd581`, 3 commits da Mari de 2026-12-03: erros da API em `api/errors.py`, serviço da API dividido com `graph.invoke` e grafo reconstruído por requisição, refatoração do Triage). Sem conflito de arquivo (176 arquivos nossos × 8 dela, sem sobreposição). **As alterações funcionais da Mari foram preservadas.** |
-| `69ab269` | restaura a chave `service_filter` no resultado da ferramenta `list_investigations` (a simplificação do Triage a removia e alterava 7 snapshots do que o modelo lê). Alteração isolada, **sujeita à revisão da Mari**: se a remoção foi intencional, os 7 snapshots devem ser atualizados como mudança declarada, e a evidência da E7 (coletada com a chave) deixaria de descrever o Triage. Saída byte a byte igual à anterior em 12 entradas |
+| `5d004a0` | merge `--no-ff` de `origin/main` (`15fd581`, 3 commits de 2026-12-03: erros da API em `api/errors.py`, serviço da API dividido com `graph.invoke` e grafo reconstruído por requisição, refatoração do Triage). Sem conflito de arquivo (176 arquivos nossos × 8 da `main`, sem sobreposição). **As alterações funcionais da `main` foram preservadas.** |
+| `69ab269` | restaura a chave `service_filter` no resultado da ferramenta `list_investigations` (a simplificação do Triage a removia e alterava 7 snapshots do que o modelo lê). Alteração isolada, **sujeita a revisão**: se a remoção foi intencional, os 7 snapshots devem ser atualizados como mudança declarada, e a evidência da E7 (coletada com a chave) deixaria de descrever o Triage. Saída byte a byte igual à anterior em 12 entradas |
 | `ef1ddb0` | `test_error_redaction` adaptado à API sem grafo em cache (as 6 chamadas a `get_graph.cache_clear()` saem; 1 check novo garante que o grafo é construído a cada chamada) |
 | `500fe30` | registro das mudanças autorizadas de 5 arquivos de `api/` em `baseline_artifacts_authorized_changes.json` (hash do baseline, hash autorizado, quem autorizou, commits de origem); o manifesto histórico não é editado |
 | `f6fae53` | documentação da integração no README das fixtures |
@@ -344,7 +344,7 @@ Os passos exatos, conferidos contra o código integrado, estão no [README princ
 ### 7.5 API e integração com o frontend
 Sete rotas sob `/api/v1`: `GET /health`, `POST /incidents`, `POST /incidents/{id}`, `GET /incidents`, `GET /incidents/{id}`, `PATCH /incidents/{id}` (título), `DELETE /incidents/{id}`. Saída `{incident_id, seconds, report}`; `report.kind` ∈ `diagnosis | inconclusive | questions | related_incident`. Persistência em `incidents` e `messages` (PostgreSQL). **Síncrono**, sem polling; cada mensagem reexecuta o grafo do início com tudo o que o analista escreveu. Frontend React 18 + Vite 5 (`react-markdown`), com CORS para `localhost:5173`. Validado pela interface com o NIM em 2026-12-02 (integração E6).
 
-> **Conferência contra o código integrado (`integration/e7-final`):** as rotas, os esquemas, as portas (API 8000, frontend 5173, CORS) e os comandos acima foram conferidos nos arquivos `api/main.py`, `api/endpoints/incidents.py`, `api/schemas/incident.py`, `api/errors.py`, `frontend/react/package.json` e `vite.config.js`. Desde a E6 a Mari acrescentou o tratamento de erros em `api/errors.py` (404 e 500) e dividiu o serviço da API; **as rotas e o formato de saída não mudaram**. Com esta versão: `test_api` 38/38 em banco descartável, build do frontend ok e 3 investigações reais pela API (6.7). O frontend não tem testes automatizados. A avaliação experimental da E7 **não** foi repetida nesta versão.
+> **Conferência contra o código integrado (`integration/e7-final`):** as rotas, os esquemas, as portas (API 8000, frontend 5173, CORS) e os comandos acima foram conferidos nos arquivos `api/main.py`, `api/endpoints/incidents.py`, `api/schemas/incident.py`, `api/errors.py`, `frontend/react/package.json` e `vite.config.js`. Desde a E6 foi acrescentado o tratamento de erros em `api/errors.py` (404 e 500) e dividiu o serviço da API; **as rotas e o formato de saída não mudaram**. Com esta versão: `test_api` 38/38 em banco descartável, build do frontend ok e 3 investigações reais pela API (6.7). O frontend não tem testes automatizados. A avaliação experimental da E7 **não** foi repetida nesta versão.
 
 ### 7.6 Limitações conhecidas (sistema)
 1. Qualidade semântica não demonstrada em amostra independente (seções 4–5).
@@ -364,7 +364,7 @@ Sete rotas sob `/api/v1`: `GET /health`, `POST /incidents`, `POST /incidents/{id
 - n=1 por caso por versão; nenhuma estatística inferencial; sem intervalos de confiança.
 - 12 casos de desenvolvimento (só "diagnosticar") e 4 de reserva escolhidos de propósito: **nenhum é amostra independente.**
 - Métricas semânticas exploratórias; Judge de um modelo, uma passada, não determinístico; 29,7% dos vereditos de J4 sem validação de citação no baseline.
-- Sem validação humana independente. A aprovação da reserva por André foi **com assistência de IA** e não é validação empírica da qualidade do sistema.
+- Sem validação humana independente. A aprovação da reserva foi **com assistência de IA** e não é validação empírica da qualidade do sistema.
 - O laboratório não captura o `search_log`: "revisita" e "número de buscas" são deduzidos (proxies: rodadas, conexões do guard).
 - Custos estimados com preços não verificados.
 - Os resultados da reserva **não foram** usados para recomendar ajustes e este relatório **não** os usa para isso.
@@ -394,4 +394,4 @@ As pastas abaixo ficam **fora do repositório** (workspace do autor) e **não s�
 | `experiments/llm-as-judge` (laboratório) | `59b81c0` | intacta, publicada; as anotações de IA do conjunto V ficam fora do Git |
 | `integration/e7-final` (versão integrada) | `665da81` + o commit desta documentação | publicada para revisão; **sem merge na `main`** |
 
-A integração com a `main` depende de Pull Request e de revisão da Mari (em particular, do commit que restaura `service_filter`).
+A integração com a `main` depende de Pull Request e de revisão (em particular, do commit que restaura `service_filter`).

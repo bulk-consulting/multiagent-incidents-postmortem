@@ -11,32 +11,28 @@ React (frontend/react/)  ──HTTP──►  FastAPI (api/)  ──►  grafo d
 
 ## Como rodar
 
-Na raiz do repositório, com o `.venv` ativo e `pip install -r requirements.txt`. Antes, ligar o Docker
-(o Agente Pesquisa busca no PostgreSQL + pgvector) e conferir a chave do NIM no `.env`.
+A instalação (ambiente virtual, `.env` e carga dos dados) está no [README principal](../README.md). Com o
+ambiente `multiagent_env` ativado, o Docker ligado e a chave do NIM no `.env`, na raiz do repositório:
 
-Na primeira vez, criar as tabelas dos incidentes (rodar de novo não apaga nada):
-
-```powershell
-python -m api.db.init_db
+```bash
+python -m api.db.init_db          # cria as tabelas dos incidentes (rodar de novo não apaga nada)
+uvicorn api.main:app --reload     # liga a API
 ```
 
-Depois, ligar a API:
+Interface em React, em outro terminal (precisa do Node.js):
 
-```powershell
-uvicorn api.main:app --reload
-```
-
-Interface em React (precisa do Node.js; a primeira vez roda também `npm install`):
-
-```powershell
+```bash
 cd frontend/react
+npm install                       # só na primeira vez
 npm run dev
 ```
 
-- Interface React: http://localhost:5173 (lista de incidentes, Markdown, fontes, tema escuro; os textos da tela são em inglês)
+Com os dois rodando, abra o chat em **http://localhost:5173**.
+
+- Na tela do chat: lista de incidentes, Markdown, fontes e tema escuro; os textos são em inglês
 - Swagger (documentação automática da API): http://localhost:8000/docs
 - Logs: no terminal da API aparece uma linha por agente (`[triage]`, `[research]`, `[diagnosis]`,
-  `[report]`), com o tempo e o resumo do resultado. Uma investigação leva de 2 a 6 minutos com o NIM gratuito.
+  `[report]`), com o tempo e o resumo do resultado. Uma investigação leva de alguns segundos a alguns minutos.
 
 ## Endpoints
 
@@ -72,6 +68,24 @@ O campo `report.kind` diz que tipo de resposta é. Todas têm `summary` e `messa
 | `inconclusive` | a evidência não basta, ou um agente falhou | Agente Relatório, ou código no grafo |
 | `questions` | falta informação: as perguntas para o analista | código na API |
 | `related_incident` | o problema já está em investigação | código (`agents/reporting/related.py`) |
+
+### Erros
+
+Um erro interno devolve `500` com uma mensagem genérica: **a causa nunca vai ao cliente**. O log do servidor guarda o
+detalhe, com os segredos mascarados.
+
+### Exemplos
+
+```bash
+# 1ª mensagem (vaga): o Triage pergunta
+curl -s -X POST http://127.0.0.1:8000/api/v1/incidents -H "Content-Type: application/json" \
+     -d '{"message": "o upload de arquivos está dando erro"}'
+# → 201 {"incident_id": "INC-xxxxxxxx", "seconds": ..., "report": {"kind": "questions", ...}}
+
+# resposta do analista, na mesma conversa
+curl -s -X POST http://127.0.0.1:8000/api/v1/incidents/INC-xxxxxxxx -H "Content-Type: application/json" \
+     -d '{"message": "Desde as 21h40 os PUT /objects devolvem 401 invalid_credentials. Não houve deploy hoje."}'
+```
 
 ## Organização (camadas da E1.4, seção 7)
 
@@ -114,7 +128,7 @@ O mesmo PostgreSQL do projeto (`DATABASE_URL` no `.env`), com duas tabelas próp
 
 ## Testes
 
-```powershell
+```bash
 python -m api.tests.test_api
 ```
 

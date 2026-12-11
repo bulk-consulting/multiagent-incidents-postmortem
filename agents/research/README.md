@@ -118,7 +118,7 @@ nunca foram comparadas num teste de configurações, como foi feito no Diagnóst
 **Provedor.** Só o NVIDIA NIM (`agents/shared/llm_config.py`; a configuração é fixada na primeira chamada do processo).
 A DeepInfra, usada em experimentos da E5, foi removida na etapa 3 da refatoração da E7: `LLM_PROVIDER=deepinfra` dá erro
 explícito, sem fallback para o NIM (os experimentos estão na tag `e7-pre-refactor`; o histórico, em
-`docs/E5_Orchestrated_Multi_Agent_System/E5_DeepInfra_Integration.md`).
+`docs/E5_Orchestrated_Multi_Agent_System/experiments/E5_DeepInfra_Integration.md`).
 
 ## Arquivos
 
@@ -140,7 +140,7 @@ O prompt de sistema é montado com as 3 skills de `skills/` (`incident-search`, 
 `BASE_HEAD` + as skills + `BASE_TAIL` (`prompts.system_prompt()`), sempre as três, nessa ordem. Há um só caminho, o do grafo principal e
 o da demo (`demo.py`). O texto é o mesmo do baseline da E7 (53b4c2d), byte a byte (`test_skills` confere tamanho e SHA-256). Os modos
 `legacy`, `modular_all`, `conditional` e `conditional_procedural`, a seleção de skills por etapa e a pasta `skills_procedural/` saíram na
-etapa 7 da refatoração da E7 (avaliados e não adotados; ver `docs/E5_Orchestrated_Multi_Agent_System/E5_Research_Skills_Evaluation_Results.md`);
+etapa 7 da refatoração da E7 (avaliados e não adotados; ver `docs/E5_Orchestrated_Multi_Agent_System/experiments/E5_Research_Skills_Evaluation_Results.md`);
 o baseline e os experimentos estão na tag `e7-pre-refactor`.
 
 **Quando o prompt é montado.** Uma vez por execução do nó `agent` (as skills são lidas de novo a cada vez, sem cache).

@@ -180,7 +180,7 @@ fronteira (2.2), que o benchmark não tratava e que não ocorre nessas rodadas.
 - **`agents/shared/tests/test_offline_guard.py`:** usa só endereços de documentação não roteáveis, para que uma
   falha da proteção nunca chegue ao LLM. Cobre httpx, requests, o cliente compartilhado e o ChatNVIDIA.
 - **Clientes falsos:** os testes do Pesquisa, do Diagnosis e da orquestração já os usam.
-- **Triagem e Relatório:** os testes da Mari não foram alterados. As cinco suítes reais seguem como estão e rodam
+- **Triagem e Relatório:** os testes desses agentes não foram alterados. As cinco suítes reais seguem como estão e rodam
   só de propósito, com autorização.
 - **Hugging Face offline:** a proteção liga `HF_HUB_OFFLINE` e `TRANSFORMERS_OFFLINE`. O modelo de embeddings está no
   cache local; sem isso, o teste do 4B.3 tentava verificar a versão em `huggingface.co`. Era uma consulta ao hub,

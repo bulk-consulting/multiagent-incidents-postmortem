@@ -25,7 +25,7 @@ Branch `refactor/core-cleanup` · baseline `53b4c2d` · HEAD `e67edfa` · tag hi
 | Prompts de sistema e as 7 `SKILL.md` | — | **byte a byte idênticos** (SHA-256 conferidos) | 0 |
 | API, frontend, RAG, banco, datasets, ingestão | — | **sem nenhuma diferença** (`git diff` vazio) | 0 |
 
-**Validação.** A regressão offline, os 136 snapshots de requisições e o manifesto de integridade passaram no HEAD. Depois, com LLM real: agentes individuais (9B), grafo integrado em três cenários (9C), API e frontend com demonstração manual do André (9D) e uma execução do runner de avaliação E7 (9E). Nenhuma falha funcional e nenhum erro de provedor (429, timeout, 5xx) apareceram nas execuções reais. Houve uma única retentativa, de validação do Reporting: na 9B, o cenário `gitlab_diagnosis_pt` precisou de 2 tentativas (§10). O banco `public` ficou idêntico, tabela a tabela, do início ao fim.
+**Validação.** A regressão offline, os 136 snapshots de requisições e o manifesto de integridade passaram no HEAD. Depois, com LLM real: agentes individuais (9B), grafo integrado em três cenários (9C), API e frontend com demonstração manual (9D) e uma execução do runner de avaliação E7 (9E). Nenhuma falha funcional e nenhum erro de provedor (429, timeout, 5xx) apareceram nas execuções reais. Houve uma única retentativa, de validação do Reporting: na 9B, o cenário `gitlab_diagnosis_pt` precisou de 2 tentativas (§10). O banco `public` ficou idêntico, tabela a tabela, do início ao fim.
 
 **O que este relatório não afirma.** As execuções reais são testes de fumaça. Um caso do runner E7 não é avaliação estatística da qualidade do sistema, e a consistência de citações não é faithfulness semântica (§10 e §12).
 
@@ -78,9 +78,9 @@ Decisões estruturais (as duas auditorias, Codex e Claude, convergiram nelas): *
 
 **Mapa de execução (inalterado):** `triage → (pergunta ao analista | incidente relacionado | research) → diagnosis → (research de novo | pergunta ao analista | report) → fim`. Um erro de agente sempre termina em relatório inconclusivo.
 
-### 2.3 Decisões do André que divergiram dos planos
+### 2.3 Decisões que divergiram dos planos
 
-Onde os planos divergiam, o André decidiu (registradas na memória do projeto):
+Onde os planos divergiam, a decisão foi a seguinte (registradas na memória do projeto):
 
 - manter o campo `route` do estado e o validador opcional `validate_report_node` (contra a "Etapa 8" do plano Claude);
 - manter a frequência atual de montagem do prompt do Research (lê as 3 skills a cada execução do nó `agent`, sem cache);
@@ -93,7 +93,7 @@ Onde os planos divergiam, o André decidiu (registradas na memória do projeto):
 
 ## 3. Alterações por etapa (0 a 9)
 
-A numeração é a da execução. O plano Claude tinha 10 etapas (0 a 10) e o plano GPT tinha 9 (0 a 8); a execução combinou os dois, e as etapas "grafo e estado" do plano foram deliberadamente reduzidas a limpeza de documentação (Etapa 8) por decisão do André (§2.3).
+A numeração é a da execução. O plano Claude tinha 10 etapas (0 a 10) e o plano GPT tinha 9 (0 a 8); a execução combinou os dois, e as etapas "grafo e estado" do plano foram deliberadamente reduzidas a limpeza de documentação (Etapa 8) por decisão do responsável (§2.3).
 
 | Etapa | Commit | O que foi feito | Equivalência |
 |---|---|---|---|
@@ -112,7 +112,7 @@ A numeração é a da execução. O plano Claude tinha 10 etapas (0 a 10) e o pl
 
 ## 4. Histórico de commits
 
-Todos de André Morotti, em 07/12/2026, sem linha `Co-Authored-By` (verificado: 0 ocorrências em `53b4c2d..HEAD`). Durante o desenvolvimento nada foi enviado ao remoto; as branches e a tag foram publicadas depois da validação final (§14).
+Todos feitos em 07/12/2026, sem linha `Co-Authored-By` (verificado: 0 ocorrências em `53b4c2d..HEAD`). Durante o desenvolvimento nada foi enviado ao remoto; as branches e a tag foram publicadas depois da validação final (§14).
 
 | # | Commit | Mensagem | Arquivos | + | − |
 |---|---|---|---:|---:|---:|
@@ -225,13 +225,13 @@ O Reporting e a Orquestração não encolheram: não tinham instrumentação exp
 `triage/llm.py` (262 linhas, com telemetria e DeepInfra) deixou de existir como módulo da Triage; o cliente passou para `shared/`. `agent.py` perdeu `else: pass`, um erro de digitação e uma variável sem uso. Regras, schema e skill não mudaram.
 
 ### 6.4 Reporting
-`reporting/llm.py` (re-exportação de 6 linhas) removido. A única mudança de contrato aceita pelo André foi o **conteúdo** do 4º retorno de `run_reporting_agent` (`problems`): regra violada sem o valor rejeitado, para não vazar segredos truncados em logs. As mensagens de correção enviadas ao modelo e a validação (`validate_report`, verificada em 4.000 relatórios gerados) são idênticas. Os quatro valores de retorno de `run_reporting_agent` foram mantidos, mas a assinatura **perdeu o parâmetro `prompt_mode` na Etapa 7** (`run_reporting_agent(state, prompt_mode=DEFAULT_PROMPT_MODE)` no baseline, `run_reporting_agent(state)` no HEAD; o mesmo ocorreu nos outros três agentes), porque os modos de prompt deixaram de existir. A assinatura de `reporting_node(state)` não mudou.
+`reporting/llm.py` (re-exportação de 6 linhas) removido. A única mudança de contrato aceita foi o **conteúdo** do 4º retorno de `run_reporting_agent` (`problems`): regra violada sem o valor rejeitado, para não vazar segredos truncados em logs. As mensagens de correção enviadas ao modelo e a validação (`validate_report`, verificada em 4.000 relatórios gerados) são idênticas. Os quatro valores de retorno de `run_reporting_agent` foram mantidos, mas a assinatura **perdeu o parâmetro `prompt_mode` na Etapa 7** (`run_reporting_agent(state, prompt_mode=DEFAULT_PROMPT_MODE)` no baseline, `run_reporting_agent(state)` no HEAD; o mesmo ocorreu nos outros três agentes), porque os modos de prompt deixaram de existir. A assinatura de `reporting_node(state)` não mudou.
 
 ### 6.5 Cliente LLM
 Um único `shared/llm_client.py` (133 linhas) para Triage, Diagnosis e Reporting. Mesmos corpo, cabeçalhos, URL, `TIMEOUT` (15 s / 300 s de leitura), `ATTEMPTS` (3), `WAIT_SECONDS` (15), política de erros (rede, 429, 5xx e 200 sem `choices` repetem; outros 4xx não) e mensagens redigidas. A resposta passou de `Reply` (subclasse de dict com `.meta`) para um `dict`. `rag/limite_llm.py` e o ChatNVIDIA do Research não mudaram. As **camadas de retentativa não foram unificadas** (o plano manda adiar: mudaria latência e consumo) e agora têm teste próprio com relógio simulado. `llm_config.py` perdeu DeepInfra, rótulos de telemetria e `public_settings` (246 → 125 linhas).
 
 ### 6.6 Grafo e estado
-`graph.py` e `state.py` sem mudança de lógica; `graph.py` ganhou uma docstring com o mapa nó→função→agente. `route` e `validate_report_node` ficaram, por decisão do André. `trace.py` ganhou a máscara de segredos no resumo de erro.
+`graph.py` e `state.py` sem mudança de lógica; `graph.py` ganhou uma docstring com o mapa nó→função→agente. `route` e `validate_report_node` ficaram, por decisão do responsável. `trace.py` ganhou a máscara de segredos no resumo de erro.
 
 ### 6.7 Prompts
 Cada agente agora tem um só caminho: `BASE_HEAD` + skills + `BASE_TAIL`, montado por `system_prompt()`. Os quatro textos são **byte a byte idênticos** ao baseline:
@@ -356,7 +356,7 @@ Contagens do banco antes e depois idênticas. `run.py` não expõe as consultas 
 ### 9D — API e frontend
 
 - `api/tests/test_api.py` (agentes simulados, sem LLM): **34/34**. O schema `api_test` foi criado e removido pelo próprio teste.
-- Demonstração manual do André pelo React, com a API da worktree em 127.0.0.1:8000 e o Vite do repositório original em :5173, num schema exclusivo `api_validation`, RAG somente leitura e sem checkpointer:
+- Demonstração manual pelo React, com a API da worktree em 127.0.0.1:8000 e o Vite do repositório original em :5173, num schema exclusivo `api_validation`, RAG somente leitura e sem checkpointer:
 
 | Incidente | Tempo | Resultado |
 |---|---:|---|
@@ -364,7 +364,7 @@ Contagens do banco antes e depois idênticas. `run.py` não expõe as consultas 
 | INC-042 | 16,9 s | `related_incident` |
 | Pausa humana | 9,9 s + 22,2 s | perguntas, depois diagnóstico com DAN-104 alta |
 
-Reabrir conversas, renomear e F5 (recarregar) foram aprovados. Logs: sem `ERROR`, 429, timeout ou fallback, e os três relatórios na 1ª tentativa do Reporting (`attempts: 1`); só o aviso do Hugging Face Hub sobre `HF_TOKEN`. HTTP: 23 × 200, 3 × 201, 1 × 204. Os 3 incidentes e 8 mensagens foram exportados e conferidos contra o banco; o schema foi removido com autorização do André, sem dependências externas.
+Reabrir conversas, renomear e F5 (recarregar) foram aprovados. Logs: sem `ERROR`, 429, timeout ou fallback, e os três relatórios na 1ª tentativa do Reporting (`attempts: 1`); só o aviso do Hugging Face Hub sobre `HF_TOKEN`. HTTP: 23 × 200, 3 × 201, 1 × 204. Os 3 incidentes e 8 mensagens foram exportados e conferidos contra o banco; o schema foi removido com autorização, sem dependências externas.
 
 ### 9E — Runner de avaliação E7 (uma execução)
 
@@ -388,20 +388,20 @@ Reabrir conversas, renomear e F5 (recarregar) foram aprovados. Logs: sem `ERROR`
 
 **Pendências registradas (nenhuma foi implementada):**
 
-1. **`agents/evaluation/results/` não está no `.gitignore`.** O runner E7 cria o diretório e grava nele um JSON por execução; sem a regra, cada execução deixa um arquivo não rastreado. Nas validações, o JSON foi movido para a pasta de evidências e o diretório removido. **Pendente: acrescentar a regra ao `.gitignore`** (mudança de configuração que ficou para decisão do André).
+1. **`agents/evaluation/results/` não está no `.gitignore`.** O runner E7 cria o diretório e grava nele um JSON por execução; sem a regra, cada execução deixa um arquivo não rastreado. Nas validações, o JSON foi movido para a pasta de evidências e o diretório removido. **Pendente: acrescentar a regra ao `.gitignore`** (mudança de configuração que ficou para decisão posterior).
 2. **Versões divergentes de `requirements.txt`:** Pydantic 2.14.1 × 2.14.2 e NumPy 2.5.4 × 2.4.6 (pré-existente). Corrigir o ambiente ou o arquivo exige decisão, e a suíte passa com o instalado.
 3. **Aviso do Hugging Face Hub** ("unauthenticated requests… HF_TOKEN") em todo uso do Research: indica contato de rede com o Hub mesmo com o modelo em cache. Não afeta o resultado.
 4. **Banner da demo do Research** diz "2,494 passages" (texto fixo em `agents/research/demo.py:131`), enquanto a tabela `chunk` tem 2.387 linhas. Cosmético; a origem dos dois números não foi investigada.
 5. **Sugestões adiadas pelo Codex na Etapa 8:** mover `Checker` (`agents/triage/tests/checks.py`, usado por ~30 testes de todos os agentes) para `shared/`; `BuiltPrompt.skills/chars/sha256` sem consumidor de produção (só o próprio teste); o ramo `trigger` de `_triggers_line`; o Diagnosis devolver só o resultado (hoje `(result, messages)`); os wrappers `_run_*` do grafo e o `hasattr` do grafo; caminhos `.venv/Scripts` em docstrings e testes.
 6. **Adiado do plano Claude para depois de 18/12:** mover `research_node`/`diagnosis_node` para `node.py` (quebra os pontos de injeção de `api/tests`); cliente único para os quatro agentes (muda o que a LLM recebe); trocar o subgrafo do Research por laço Python; unificar retentativas e limitador; unificar `code_report_node` e `fallback_report`; mover `limite_llm` para `shared/`; limpar `rag/busca.py`.
-7. **Arquivos da Mari alterados** (precisam de aviso e revisão dela antes da integração): `triage/llm.py` (movido para `shared/llm_client.py`), `triage/agent.py`, `triage/prompts.py`, `reporting/agent.py`, `reporting/llm.py` (removido), `reporting/node.py`, `reporting/prompts.py`, `reporting/validation.py`, os READMEs e os testes `reporting/tests/test_agent_rules.py` (um check virou dois), `test_prompt.py`, `test_skills.py`, `triage/tests/test_skills.py` e `test_llm.py`. Os monkeypatches `.chat` viraram `.call_llm_model`.
+7. **Arquivos de outra frente alterados** (precisam de aviso e revisão antes da integração): `triage/llm.py` (movido para `shared/llm_client.py`), `triage/agent.py`, `triage/prompts.py`, `reporting/agent.py`, `reporting/llm.py` (removido), `reporting/node.py`, `reporting/prompts.py`, `reporting/validation.py`, os READMEs e os testes `reporting/tests/test_agent_rules.py` (um check virou dois), `test_prompt.py`, `test_skills.py`, `triage/tests/test_skills.py` e `test_llm.py`. Os monkeypatches `.chat` viraram `.call_llm_model`.
 
 **Limitações da validação:**
 
 - **Cobertura parcial dos testes reais.** Na 9B, 3 dos 6 cenários de Triage e 2 dos 5 de Reporting; `triage/tests/test_agent_loop` e `reporting/tests/test_agent_loop` não foram executados. O Diagnosis só foi exercitado dentro do grafo.
 - **Contagem de chamadas à LLM** não é observável sem instrumentar o código (só o Research reporta; a demo mostrou 2).
 - **Poucas execuções reais:** 3 cenários de grafo, 3 incidentes pela interface e 1 execução do runner. Servem para detectar quebras, não para estimar qualidade.
-- **O `.env` existe na worktree** (copiado pelo André); é ignorado pelo Git.
+- **O `.env` existe na worktree** (copiado manualmente); é ignorado pelo Git.
 - **Publicação:** a branch de refatoração, a branch do Judge e a tag foram enviadas ao GitHub em 07/12/2026 depois da validação final (§14). A integração em `integration/e6` ou `main` ainda não foi feita.
 - **`test_api` precisa do banco** e não faz parte da regressão offline; foi executado na 9D.
 
@@ -451,7 +451,6 @@ Da raiz da worktree, com o Python do ambiente virtual (`python`).
 # 9A — regressão offline (sem .env: usar uma DATABASE_URL fictícia, nunca conectada)
 DATABASE_URL=postgresql://offline:offline@127.0.0.1:9/offline_dummy python agents/run_offline_tests.py
 python -m agents.shared.offline_guard agents.orchestration.tests.test_request_snapshots   # 136 snapshots
-python -m agents.shared.offline_guard agents.orchestration.tests.test_baseline_artifacts  # manifesto, 5 checks
 
 # Testes reais: exigem .env (NVIDIA_API_KEY etc.) e autorização. Sempre com o banco somente leitura:
 export PGOPTIONS="-c default_transaction_read_only=on"
@@ -481,7 +480,7 @@ Observações de uso:
 | `integration/e6` | `53b4c2d` no remoto, conferido por `git ls-remote` em 07/12/2026, e igual ao local; é ancestral direto da refatoração. Não foi alterada. O repositório original (`treinamento_dell`) tem arquivos locais não rastreados (`ARVORE_DO_PROJETO.md`, `research_scenarios_*.json` de 01–02/12) |
 | `experiments/llm-as-judge` | `53b4c2d` (nenhum commit novo; o conteúdo já estava no remoto), limpa; **publicada** com upstream `origin/experiments/llm-as-judge`; mantém o DeepInfra |
 | Tag `e7-pre-refactor` | anotada, **publicada** no `origin`; objeto da tag `9287b120680f31f6ef2efcdb5a7039f7b3910ef5` → commit `53b4c2de5c625d24d35f382745e67e5557f86ef8` |
-| `origin/main` | **avançou em 03/12**: `15fd581` (eram `19b388c`). Três commits novos da Mari (`c7ae018` "Simplify API error handling and triage tool", `6cd006e` e `15fd581` "update small comment") alteram 8 arquivos: `agents/triage/node.py`, `agents/triage/tools.py`, `api/README.md`, `api/endpoints/incidents.py`, `api/errors.py` (novo), `api/main.py`, `api/services/incident_service.py` e `api/tests/test_api.py`. O baseline `53b4c2d` **não** contém esses commits e `origin/main` não é ancestral de `refactor/core-cleanup`; o merge-base é `19b388c`. Nenhum desses arquivos foi alterado pela refatoração (interseção vazia), então não há conflito textual previsível. A `main` local continua em `1dfe488` (não foi alterada) |
+| `origin/main` | **avançou em 03/12**: `15fd581` (eram `19b388c`). Três commits novos (`c7ae018` "Simplify API error handling and triage tool", `6cd006e` e `15fd581` "update small comment") alteram 8 arquivos: `agents/triage/node.py`, `agents/triage/tools.py`, `api/README.md`, `api/endpoints/incidents.py`, `api/errors.py` (novo), `api/main.py`, `api/services/incident_service.py` e `api/tests/test_api.py`. O baseline `53b4c2d` **não** contém esses commits e `origin/main` não é ancestral de `refactor/core-cleanup`; o merge-base é `19b388c`. Nenhum desses arquivos foi alterado pela refatoração (interseção vazia), então não há conflito textual previsível. A `main` local continua em `1dfe488` (não foi alterada) |
 | Remoto | `origin` = `github.com/bulk-consulting/multiagent-incidents-postmortem`. Em 07/12/2026 foram enviadas, sem *force*, exatamente três referências novas (nenhuma existia antes): `refs/heads/refactor/core-cleanup`, `refs/heads/experiments/llm-as-judge` e `refs/tags/e7-pre-refactor`. Links: <https://github.com/bulk-consulting/multiagent-incidents-postmortem/tree/refactor/core-cleanup>, <https://github.com/bulk-consulting/multiagent-incidents-postmortem/tree/experiments/llm-as-judge> e <https://github.com/bulk-consulting/multiagent-incidents-postmortem/tree/e7-pre-refactor> |
 | Banco | `incident_copilot` só com o schema `public`, idêntico ao início da validação final; `api_test` e `api_validation` removidos |
 
@@ -491,14 +490,14 @@ Nenhum arquivo `.env`, credencial ou saída do runner está versionado. O `.env`
 
 ## 15. Conclusão técnica e recomendações para integração
 
-**Conclusão.** A refatoração cumpriu o objetivo declarado: o código de produção que o André precisa estudar e apresentar ficou 25,4 % menor, sem os dois "programas misturados", e com um caminho único por agente, um cliente HTTP compartilhado, um provedor e um prompt por agente. A equivalência não foi presumida: está demonstrada por prompts e skills byte a byte idênticos, 136 snapshots de requisições, diferenciais de 5.000 e 3.000 cenários aleatórios, o teste de retentativas com relógio simulado e o manifesto de arquivos protegidos. A mudança de comportamento intencional foi pequena, listada (§8) e autorizada. As execuções reais não mostraram falha funcional nem problema de provedor.
+**Conclusão.** A refatoração cumpriu o objetivo declarado: o código de produção a estudar e apresentar ficou 25,4 % menor, sem os dois "programas misturados", e com um caminho único por agente, um cliente HTTP compartilhado, um provedor e um prompt por agente. A equivalência não foi presumida: está demonstrada por prompts e skills byte a byte idênticos, 136 snapshots de requisições, diferenciais de 5.000 e 3.000 cenários aleatórios, o teste de retentativas com relógio simulado e o manifesto de arquivos protegidos. A mudança de comportamento intencional foi pequena, listada (§8) e autorizada. As execuções reais não mostraram falha funcional nem problema de provedor.
 
 Duas ressalvas de honestidade: (1) a equivalência é demonstrada com LLM falsa; com o modelo real só há testes de fumaça, e (2) a redução de linhas do código de produção (−1.406) é muito menor que a remoção total do repositório (−9.195 sem fixtures), e a maior parte da diferença é infraestrutura experimental movida para a tag, não simplificação do que roda em produção.
 
 **Recomendações para a integração:**
 
-1. **Avisar a Mari antes de integrar** (§11, pendência 7): os arquivos dela mudaram, os monkeypatches `.chat` viraram `.call_llm_model`, e o conteúdo de `problems` do Reporting mudou. Ela deve revisar Triage e Reporting.
-2. **Caminho de integração (estado do remoto conferido em 07/12/2026):** `refactor/core-cleanup` é descendente direto de `integration/e6`, que no remoto continua em `53b4c2d`. Por isso o fast-forward de `integration/e6` para a refatoração é possível **enquanto esse estado se mantiver** (reconfirmar com `git ls-remote origin` no momento da integração). **Já a `main` avançou**: ela tem 3 commits da Mari (03/12) que não estão em `integration/e6` nem na refatoração e alteram a API e as ferramentas da Triage. Integrar a refatoração na `main` exige trazer esses commits (merge ou PR), e não é um fast-forward. Não há arquivo em comum, mas há efeitos esperados e que precisam ser tratados de forma consciente: (a) `test_baseline_artifacts` protege os SHA-256 de `api/`, e os arquivos de API alterados pela Mari vão falhar o manifesto, que só deve ser atualizado com declaração explícita; (b) `api/tests/test_api.py` mudou e deve rodar de novo; (c) os snapshots que exercitam as ferramentas da Triage devem ser revistos. Rodar a 9A completa depois do merge. **Preferir merge preservando os 9 commits** (um por etapa) e não *squash*, porque o histórico por etapa é a trilha de auditoria.
+1. **Avisar a equipe antes de integrar** (§11, pendência 7): arquivos compartilhados mudaram, os monkeypatches `.chat` viraram `.call_llm_model`, e o conteúdo de `problems` do Reporting mudou. Ela deve revisar Triage e Reporting.
+2. **Caminho de integração (estado do remoto conferido em 07/12/2026):** `refactor/core-cleanup` é descendente direto de `integration/e6`, que no remoto continua em `53b4c2d`. Por isso o fast-forward de `integration/e6` para a refatoração é possível **enquanto esse estado se mantiver** (reconfirmar com `git ls-remote origin` no momento da integração). **Já a `main` avançou**: ela tem 3 commits (03/12) que não estão em `integration/e6` nem na refatoração e alteram a API e as ferramentas da Triage. Integrar a refatoração na `main` exige trazer esses commits (merge ou PR), e não é um fast-forward. Não há arquivo em comum, mas há efeitos esperados e que precisam ser tratados de forma consciente: (a) `test_baseline_artifacts` protege os SHA-256 de `api/`, e os arquivos de API alterados na `main` vão falhar o manifesto, que só deve ser atualizado com declaração explícita; (b) `api/tests/test_api.py` mudou e deve rodar de novo; (c) os snapshots que exercitam as ferramentas da Triage devem ser revistos. Rodar a 9A completa depois do merge. **Preferir merge preservando os 9 commits** (um por etapa) e não *squash*, porque o histórico por etapa é a trilha de auditoria.
 3. **Tag publicada:** `e7-pre-refactor` já está no remoto, então quem clonar o repositório consegue recuperar os experimentos removidos pela tag ou pelo hash do baseline.
 4. **Fazer pequena mudança de `.gitignore`** para `agents/evaluation/results/` em commit separado, antes de qualquer nova execução do runner.
 5. **Antes de integrar, rodar de novo a 9A** (40 suítes, 883 checks, 136 snapshots, manifesto 5) e conferir `git status` limpo. Esta verificação foi repetida imediatamente antes da publicação das branches (40/40, 883, 136, 5/5, em `evidencias_validacao_9/pre_push_offline.txt`).

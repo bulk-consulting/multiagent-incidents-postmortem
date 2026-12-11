@@ -11,14 +11,15 @@ router = APIRouter(prefix="/incidents", tags=["incidents"])
 @router.post("", response_model=IncidentResponse, status_code=201,
              summary="Creates an incident with its first message and investigates it")
 def create_incident(request: MessageRequest) -> IncidentResponse:
-    return incident_service.investigate_new_incident(request.message)
-
+    result = incident_service.investigate_new_incident(request.message)
+    return result
 
 # POST /incidents/{incident_id}  (the next messages of the same conversation)
 @router.post("/{incident_id}", response_model=IncidentResponse,
              summary="Sends a new message to an incident and investigates it again")
 def add_message(incident_id: str, request: MessageRequest) -> IncidentResponse:
-    return incident_service.investigate_existing_incident(incident_id, request.message)
+    result = incident_service.investigate_existing_incident(incident_id, request.message)
+    return result
 
 
 # GET /incidents

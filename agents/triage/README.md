@@ -148,10 +148,10 @@ Todos os comandos, a partir da raiz do repositório. Cada cenário leva de 4 a 6
 
 | O que | Comando |
 |---|---|
-| Testes sem modelo (instantâneos) | `.venv/Scripts/python.exe -m agents.triage.tests.test_schema` (também `test_tools`, `test_agent_rules`, `test_node`) |
-| Ver uma execução por dentro, com uma mensagem sua | `.venv/Scripts/python.exe -m agents.triage.tests.test_agent_loop "sua mensagem"` |
-| Cenários reais, um por nome | `.venv/Scripts/python.exe -m agents.triage.tests.test_scenarios vague` |
-| Todos os cenários | `.venv/Scripts/python.exe -m agents.triage.tests.test_scenarios` |
+| Testes sem modelo (instantâneos) | `multiagent_env/Scripts/python.exe -m agents.triage.tests.test_schema` (também `test_tools`, `test_agent_rules`, `test_node`) |
+| Ver uma execução por dentro, com uma mensagem sua | `multiagent_env/Scripts/python.exe -m agents.triage.tests.test_agent_loop "sua mensagem"` |
+| Cenários reais, um por nome | `multiagent_env/Scripts/python.exe -m agents.triage.tests.test_scenarios vague` |
+| Todos os cenários | `multiagent_env/Scripts/python.exe -m agents.triage.tests.test_scenarios` |
 
 Cenários: `duplicate`, `duplicate_in_portuguese`, `new_problem`, `same_service_different_problem`,
 `closed_investigation_is_ignored`, `vague`.
@@ -163,19 +163,19 @@ Cada comando mostra o resultado em JSON e o próximo passo. Rodar um de cada vez
 Caso 1, mensagem vaga. Esperado: falta informação (no grafo, vai para `ask_analyst`).
 
 ```bash
-.venv/Scripts/python.exe -m agents.triage.tests.test_agent_loop "Something is broken, please help!"
+multiagent_env/Scripts/python.exe -m agents.triage.tests.test_agent_loop "Something is broken, please help!"
 ```
 
 Caso 2, problema já reportado. Esperado: `related_incident` com o `incident_id` INC-042 (no grafo, vai para `related_incident`).
 
 ```bash
-.venv/Scripts/python.exe -m agents.triage.tests.test_agent_loop "Since the deploy this afternoon the login page is returning error 500."
+multiagent_env/Scripts/python.exe -m agents.triage.tests.test_agent_loop "Since the deploy this afternoon the login page is returning error 500."
 ```
 
 Caso 3, problema novo. Esperado: informação suficiente, sem incidente relacionado, com os sintomas extraídos (no grafo, vai para `research`).
 
 ```bash
-.venv/Scripts/python.exe -m agents.triage.tests.test_agent_loop "Our recommendations API is returning empty lists messages since this morning for all types of Products"
+multiagent_env/Scripts/python.exe -m agents.triage.tests.test_agent_loop "Our recommendations API is returning empty lists messages since this morning for all types of Products"
 ```
 
 ## 8. Evidências dos testes
@@ -237,6 +237,6 @@ Para onde o grafo vai depois quem decide é o próprio grafo (`route_after_triag
 A Messages history fica dentro do agente e não entra no estado compartilhado, porque o Agente Pesquisa tem a
 sua própria chave `messages` e as duas se misturariam.
 
-Teste: `.venv/Scripts/python.exe -m agents.triage.tests.test_node` (o nó chamado direto, com o agente trocado
+Teste: `multiagent_env/Scripts/python.exe -m agents.triage.tests.test_node` (o nó chamado direto, com o agente trocado
 por um falso: 9 checks, sem modelo). Com o modelo real, passando pelo nó e pela decisão do grafo, os três casos da
 demonstração foram para `ask_analyst`, `related_incident` (INC-042) e `research`.

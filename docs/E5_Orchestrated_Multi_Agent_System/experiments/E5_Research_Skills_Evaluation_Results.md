@@ -199,7 +199,7 @@ O Diagnóstico não registra tokens, então o custo do pipeline é parcial.
 
 > **Atualização (02/12/2026):** os itens 1 a 3 abaixo foram feitos (DeepInfra, instrumentação e skills do Diagnóstico; ver
 > `E5_Diagnosis_Skills_Evaluation_Protocol.md`, seções 8 e 9). Os experimentos de otimização do Pesquisa e do Diagnóstico estão
-> **encerrados**. As próximas prioridades são o alinhamento com a Mari, a avaliação LLM-as-a-Judge e o estudo do código central.
+> **encerrados**. As próximas prioridades são o alinhamento da equipe, a avaliação LLM-as-a-Judge e o estudo do código central.
 > Texto original:
 
 1. **Avaliar a integração opcional da DeepInfra**, **mediante autorização** (envolve chamadas externas a outro provedor; nada

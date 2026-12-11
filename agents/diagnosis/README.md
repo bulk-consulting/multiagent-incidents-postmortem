@@ -144,7 +144,7 @@ multiagent_env/bin/python -I agents/evaluation/run_e7_eval.py
 ## Melhorias futuras (não implementadas)
 
 Separar as evidências do incidente atual das históricas; calibrar a confiança; priorizar as hipóteses; perguntas discriminantes ao
-analista. Detalhes na seção 23.2 de `docs/E5_Orchestrated_Multi_Agent_System/E5_Agent_Skills_Implementation_Plan.md`. Os experimentos de
+analista. Detalhes na seção 23.2 de `docs/E5_Orchestrated_Multi_Agent_System/experiments/E5_Agent_Skills_Implementation_Plan.md`. Os experimentos de
 otimização do Diagnóstico estão encerrados.
 
 ## Telemetria e captura de contexto (removidas)
@@ -153,4 +153,4 @@ Até a etapa 4 da refatoração da E7, `run_agent` aceitava `trace_config`/`trac
 `telemetry_out` (metadados e totais de cada chamada ao modelo), usados pelos experimentos da E5, e `prompts.py` tinha o seletor
 `FINDINGS_BUDGET` (`legacy` ou `dynamic`). Saíram os três: o agente devolve só `(DiagnosisResult, mensagens)`, e o texto dos achados
 usa sempre o orçamento dinâmico (a regra original continua sendo o seu primeiro passo). A versão anterior está na tag
-`e7-pre-refactor`; detalhes em `docs/E5_Orchestrated_Multi_Agent_System/E5_DeepInfra_Integration.md`, seção 11.
+`e7-pre-refactor`; detalhes em `docs/E5_Orchestrated_Multi_Agent_System/experiments/E5_DeepInfra_Integration.md`, seção 11.

@@ -7,7 +7,7 @@ Nível 4B.1: replay verificado offline e implementação proposta, **não implem
 
 Nada mudou nos agentes, prompts, skills, instrumentação, ferramentas, RAG, embeddings ou corpus. Esta revisão não
 fez chamadas ao LLM nem buscas novas; o acesso ao corpus foi só por SQL de leitura. A captura dos seis incidentes
-restantes foi executada pelo André (`diagnosis_cases_2026-12-01_233257_loop`).
+restantes foi executada manualmente (`diagnosis_cases_2026-12-01_233257_loop`).
 
 **Marcação:**
 - **[V]** fato verificado automaticamente (script, hash, teste);

@@ -218,7 +218,7 @@ Cada passo termina com toda a regressão offline verde.
 1. Retenção e local dos registros textuais (`context_traces/` ignorado ou fora do repositório).
 2. Se o `metadata` das execuções futuras deve ir junto com os resultados versionados (tamanho moderado) ou também
    para o JSONL.
-3. Se a captura do Relatório entra numa etapa seguinte. Ele é da Mari, e o corte de 1.200 caracteres dele é um dos
+3. Se a captura do Relatório entra numa etapa seguinte. Ele tem outro responsável, e o corte de 1.200 caracteres dele é um dos
    achados da auditoria.
 4. Tokens do Diagnóstico: depende do callback de métricas do cliente HTTP (Fase 0B do plano de skills). Fazer
    junto ou depois?
@@ -234,7 +234,7 @@ A seção 11 substitui o que mudou depois da revisão externa (proveniência, `T
 - **Registros textuais:** ficam locais, fora do git. O `metadata` vai para o mesmo JSONL, e os resultados guardam só
   a referência (arquivo, linha, status). Levá-lo aos resultados versionados fica para depois da revisão.
 - **Relatório:** fora desta etapa.
-- **Tokens do Diagnóstico:** o `call_llm_model` (`agents/triage/llm.py`, da Mari) devolve só a mensagem e descarta o
+- **Tokens do Diagnóstico:** o `call_llm_model` (`agents/triage/llm.py`) devolve só a mensagem e descarta o
   `usage` da resposta HTTP. O arquivo **não** foi alterado. O registro grava `usage: null`, com a explicação, até o
   callback da Fase 0B. Tokens ausentes nunca são estimados nem viram zero, e o mesmo vale para o Pesquisa.
 - Nenhuma dependência nova e nenhum serviço externo.

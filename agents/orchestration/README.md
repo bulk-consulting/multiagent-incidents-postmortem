@@ -16,9 +16,9 @@ em [`docs/E5_Orchestrated_Multi_Agent_System/E5_Estado_e_Formatos.md`](../../doc
 | `run.py` | a demonstração no terminal, com o estado salvo no Postgres |
 | `visual/` | o replay visual de uma investigação gravada (ver `visual/README.md`) |
 | `tests/test_state.py` | o estado passa pelo checkpointer (pausa, retomada, classes Pydantic) |
-| `tests/test_graph.py` | os 8 cenários do contrato com agentes falsos (sem modelo, sem banco) e o Relatório da Mari com um modelo falso |
+| `tests/test_graph.py` | os 8 cenários do contrato com agentes falsos (sem modelo, sem banco) e o agente Relatório com um modelo falso |
 | `tests/test_production_prompts.py`, `tests/test_error_redaction.py` | os prompts de produção no grafo; o mascaramento de segredos nos erros |
-| `tests/test_request_snapshots.py`, `tests/test_baseline_artifacts.py` | a equivalência com o baseline da E7 (53b4c2d) e a integridade dos artefatos históricos; ver `tests/fixtures/README.md` |
+| `tests/test_request_snapshots.py` | a equivalência do que é enviado ao modelo com o baseline da E7 (53b4c2d); ver `tests/fixtures/README.md` |
 | `experiments/` | só os **dados** dos experimentos históricos (resultados, casos, referência); os runners estão na tag `e7-pre-refactor` (ver `experiments/README.md`). A avaliação do sistema refatorado é `agents/evaluation/run_e7_eval.py` |
 
 ## Como o grafo funciona
@@ -94,18 +94,18 @@ O nó do Triagem é o de `agents/triage/node.py`, colocado no grafo como está. 
 pelas variáveis `graph.run_research`, `graph.run_diagnosis` e `graph.run_reporting`. Os testes trocam essas
 variáveis (e `agents.triage.node.run_agent`) por agentes falsos com respostas prontas.
 
-## O Relatório (agente da Mari)
+## O Relatório
 
-O nó `report` chama o `reporting_node` da Mari (`agents/reporting/node.py`), que escreve o relatório com o LLM,
+O nó `report` chama o `reporting_node` (`agents/reporting/node.py`), que escreve o relatório com o LLM,
 **valida o próprio relatório** (tipo segundo o Diagnóstico, fontes e links nos `findings`, causas = hipóteses do
 Diagnóstico, links da mensagem) e corrige até 3 vezes; se não conseguir, monta um relatório inconclusivo em código.
 Por isso o fluxo padrão é `report → END`, sem o nó separado `validate_report` do primeiro desenho do contrato.
 
 - **Quando não há diagnóstico** (o Triagem, o Pesquisa ou o Diagnóstico falhou), o grafo usa o relatório
-  inconclusivo em código (`code_report_node`), porque o agente da Mari precisa do diagnóstico.
+  inconclusivo em código (`code_report_node`), porque o agente Relatório precisa do diagnóstico.
 - **Validação separada (opcional):** `build_graph(checkpointer, validate_report=validate_report_node)` acrescenta o
   nó de validação depois do relatório, com até `MAX_REPORT_FIXES` voltas (usado no cenário 8 dos testes).
-- **Incidente duplicado:** também da Mari (`agents/reporting/related.py`), sem LLM, com a mensagem no idioma do
+- **Incidente duplicado:** também é tratado pelo Relatório (`agents/reporting/related.py`), sem LLM, com a mensagem no idioma do
   analista; para trocar, `build_graph(..., related_incident=outro_no)`.
 - As classes do relatório (`Report`, `ReportCause`, `Source`) estão em `STATE_CLASSES` (`state.py`).
 

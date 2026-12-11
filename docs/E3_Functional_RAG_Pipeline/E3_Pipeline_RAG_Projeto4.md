@@ -82,7 +82,7 @@ Para ver o prompt montado: `rag/e3/grafo.py "pergunta" --mostrar-prompt`.
 ## 5. Testes qualitativos (entrega 3.5)
 
 **As 12 perguntas** (`rag/e3/avaliacao/perguntas.json`):
-- 6 da Mari, escritas sem olhar os dados (GitLab, S3, Mozilla, raios no Google, Knight Capital, Steam);
+- 6 escritas sem olhar os dados (GitLab, S3, Mozilla, raios no Google, Knight Capital, Steam);
 - 3 sintomas difíceis (leap second, Redis, pacotes maliciosos);
 - 1 em que a busca falha: o incidente certo vem em 8º e não chega ao prompt;
 - 1 que junta vários incidentes (certificados);

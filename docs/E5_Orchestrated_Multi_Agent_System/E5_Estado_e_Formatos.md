@@ -1,7 +1,7 @@
 # E5 — Esboço do estado compartilhado e dos formatos dos agentes
 
 **Situação (25/11):** estado, Diagnóstico e grafo implementados (`agents/orchestration/graph.py`, com demo e testes
-de integração — ver `agents/orchestration/README.md`); o Relatório da Mari (`agents/reporting`) está ligado ao grafo
+de integração — ver `agents/orchestration/README.md`); o agente Relatório (`agents/reporting`) está ligado ao grafo
 e faz a própria validação; o incidente duplicado também é dela (`agents/reporting/related.py`). Começou como proposta para a equipe revisar. Os nomes de código estão
 em inglês, como nos agentes Triagem e Pesquisa; o texto do documento, em português.
 
@@ -20,7 +20,6 @@ feitos em paralelo sem um esperar o outro.
 | Pedido de dados ao analista | `interrupt()`: o grafo pausa, salva o estado e retoma com a resposta (`Command(resume=...)`) no mesmo `incident_id` |
 | Contexto entre agentes | o estado guarda só resultados estruturados; o histórico de mensagens de cada agente fica dentro dele |
 | Limite de chamadas | todas as chamadas ao LLM passam pelo `rag/limite_llm.py`, inclusive as do Triagem |
-| Divisão | André: Diagnóstico, estado e grafo. Mari: Relatório e validação, Triagem no grafo. Juntos: testes de integração e demonstração |
 
 ## 2. O grafo
 
@@ -34,7 +33,7 @@ START → triage ─┬─ falta informação ─────► ask_analyst (in
                                                └────────────────────┤
                                                                     ├─ faltam dados do incidente ────► ask_analyst
                                                                     └─ refinar, sem tentativa ───────► report (inconclusivo)
-report ──► END   (desde 25/11: o agente da Mari valida e corrige o próprio relatório, até 3 tentativas;
+report ──► END   (desde 25/11: o agente Relatório valida e corrige o próprio relatório, até 3 tentativas;
                  o nó validate_report separado é opcional)
 ```
 
@@ -45,18 +44,18 @@ analista e verde é o estado compartilhado. As setas tracejadas são as voltas: 
 Triagem, o pedido de nova busca volta ao Pesquisa e o relatório inválido volta ao Relatório. Todos os nós leem
 e escrevem o mesmo estado, salvo por `incident_id`.
 
-| Nó | Tipo | Dono | O que faz |
-|---|---|---|---|
-| `triage` | agente | Mari | o `triage_node` (`agents/triage/node.py`), colocado no grafo como está, com os nomes do estado; desde 25/11 devolve todas as mudanças citadas em `triggers` e, quando já precisa perguntar o sintoma ou o serviço, pergunta junto se algo mudou antes do problema (política B; a A, perguntar sempre, ficou guardada para testes) |
-| `related_incident` | código | Mari | `agents/reporting/related.py`: a resposta "já existe a investigação X", sem LLM, com a `message` em Markdown no idioma do analista |
-| `research` | agente | André | chama o subgrafo do Agente Pesquisa com `description`, `symptoms` e, no refinamento, `search_request` e os achados anteriores |
-| `diagnosis` | agente | André | lê os achados e escreve o `DiagnosisResult` |
-| `ask_analyst` | código + `interrupt()` | André | pausa com as perguntas pendentes; ao retomar, junta a resposta à descrição e volta ao `triage` |
-| `report` | agente | Mari | `agents/reporting/node.py`: escreve o `Report` (diagnóstico ou inconclusivo, com a `message` em Markdown para o chat) e o valida por dentro, corrigindo até 3 vezes; sem diagnóstico (agente anterior falhou), o grafo usa o relatório inconclusivo em código |
-| `validate_report` | código | — | **opcional** desde 25/11: a validação ficou dentro do agente da Mari (`agents/reporting/validation.py`); o nó separado continua disponível em `build_graph(validate_report=...)` |
+| Nó | Tipo | O que faz |
+|---|---|---|
+| `triage` | agente | o `triage_node` (`agents/triage/node.py`), colocado no grafo como está, com os nomes do estado; desde 25/11 devolve todas as mudanças citadas em `triggers` e, quando já precisa perguntar o sintoma ou o serviço, pergunta junto se algo mudou antes do problema (política B; a A, perguntar sempre, ficou guardada para testes) |
+| `related_incident` | código | `agents/reporting/related.py`: a resposta "já existe a investigação X", sem LLM, com a `message` em Markdown no idioma do analista |
+| `research` | agente | chama o subgrafo do Agente Pesquisa com `description`, `symptoms` e, no refinamento, `search_request` e os achados anteriores |
+| `diagnosis` | agente | lê os achados e escreve o `DiagnosisResult` |
+| `ask_analyst` | código + `interrupt()` | pausa com as perguntas pendentes; ao retomar, junta a resposta à descrição e volta ao `triage` |
+| `report` | agente | `agents/reporting/node.py`: escreve o `Report` (diagnóstico ou inconclusivo, com a `message` em Markdown para o chat) e o valida por dentro, corrigindo até 3 vezes; sem diagnóstico (agente anterior falhou), o grafo usa o relatório inconclusivo em código |
+| `validate_report` | código | **opcional** desde 25/11: a validação ficou dentro do agente Relatório (`agents/reporting/validation.py`); o nó separado continua disponível em `build_graph(validate_report=...)` |
 
 **Quem escreve as perguntas ao analista:** o agente que percebeu a falta.
-- **Triagem** (falta informação para começar: o serviço, o gatilho): já é assim hoje. O agente da Mari escreve as
+- **Triagem** (falta informação para começar: o serviço, o gatilho): já é assim hoje. O agente Triagem escreve as
   perguntas em `missing_information`, no idioma do analista, e o grafo as leva ao `ask_analyst`. A E1.2 não previa
   esse caso; ele nasceu na construção do Triagem.
 - **Diagnóstico** (falta evidência do incidente atual para concluir, por exemplo o código de erro): **mudança em
@@ -66,7 +65,7 @@ e escrevem o mesmo estado, salvo por `incident_id`.
 
 Nos dois casos, as perguntas vão direto para o `ask_analyst` (código + `interrupt()`), que pode acrescentar um texto
 fixo ("Para continuar a investigação, preciso de:"). O Relatório fica com o diagnóstico e o relatório inconclusivo.
-**A confirmar com a Mari** (muda o que o Relatório faz).
+**A confirmar** (muda o que o Relatório faz).
 
 ## 3. O estado compartilhado (`InvestigationState`)
 
@@ -322,7 +321,7 @@ agents/
   triage/          (existe)  node.py com os nomes do estado (description, symptoms)
   research/        (existe)  o subgrafo; o nó research fica em orchestration/graph.py
   diagnosis/       (feito)   agent.py, prompts.py, schema.py, tests/ (o nó diagnosis fica em graph.py)
-  reporting/       (Mari)    agent.py, prompts.py, schema.py, validation.py, node.py, tests/, README.md
+  reporting/          agent.py, prompts.py, schema.py, validation.py, node.py, tests/, README.md
   orchestration/   (feito)   state.py, graph.py, run.py (demonstração), tests/ (estado e integração),
                              experiments/ (testes com o modelo real), README.md
 ```
@@ -334,7 +333,7 @@ algumas rodadas com o modelo real. **Situação (25/11):** os 8 cenários estão
 `agents/orchestration/tests/test_graph.py` com agentes falsos (33 verificações, todas passando; o 6 com o mesmo
 `InMemorySaver` e um grafo novo); com o modelo real e o Postgres, a demo rodou o 2 + 6 (pausa e retomada em outra
 execução) e o 4 (fora do corpus → 3 rodadas → pergunta ao analista → retomada → relatório inconclusivo); com o
-Relatório da Mari, o 1 (DAN-104 → relatório de diagnóstico válido na 1ª tentativa). O 8 é coberto pelos testes do
+agente Relatório, o 1 (DAN-104 → relatório de diagnóstico válido na 1ª tentativa). O 8 é coberto pelos testes do
 próprio agente (`agents/reporting/tests/test_validation.py`) e, no grafo, com o nó de validação opcional.
 
 1. problema novo com caso parecido no corpus → relatório de diagnóstico com fontes válidas;
@@ -353,7 +352,7 @@ próprio agente (`agents/reporting/tests/test_validation.py`) e, no grafo, com o
 - `MAX_RESEARCH_ROUNDS = 3` e até 2 correções do relatório;
 - o relatório sai no idioma do analista.
 
-**Para a Mari confirmar:**
+**Pontos a confirmar:**
 1. O Diagnóstico escreve as próprias perguntas ao analista, sem passar pelo Relatório, como o Triagem já faz
    (seção 2; mudança em relação à E1.2).
 2. Os nomes do estado (seção 3): o `node.py` do Triagem passa a usar `description` e `symptoms`.
@@ -391,7 +390,3 @@ continuar depois.
 **Se algo der errado:** o erro fica registrado, e o sistema termina com um relatório inconclusivo. Ele nunca
 fica sem resposta.
 
-**Quem faz o quê:** André faz o Diagnóstico, o estado e o grafo; Mari faz o Relatório com a validação e liga o
-Triagem ao grafo; os dois fazem juntos os testes de integração e a demonstração.
-
-**O que falta combinar:** os 4 pontos da seção 11 que dependem da Mari.

@@ -1,8 +1,7 @@
 # Historical experiments (E4 and E5)
 
 This folder keeps only the **data** of the experiments: `results/` (114 files), `datasets/` (the causal evidence
-reference) and `postmortems/` (the 12 reworded cases). Their bytes are protected by
-`agents/orchestration/tests/fixtures/baseline_artifacts_53b4c2d.json`.
+reference) and `postmortems/` (the 12 reworded cases).
 
 The **runners** that produced the results were removed from this branch in step 2 of the E7 refactor
 (`refactor/core-cleanup`). They depended on experimental hooks of the agents (prompt modes, context capture, hidden
