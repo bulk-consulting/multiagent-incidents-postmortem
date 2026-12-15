@@ -76,7 +76,7 @@ class Fakes:
             raise item
         return item
 
-    def run_triage(self, description):
+    def run_triage(self, description, incidents=None):
         self.calls["triage"].append(description)
         return self._next(self.triage, len(self.calls["triage"]) - 1)
 

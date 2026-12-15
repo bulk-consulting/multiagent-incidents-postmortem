@@ -8,6 +8,7 @@ What the node reads and writes in the shared state (the names of
 docs/E5_Orchestrated_Multi_Agent_System/E5_Estado_e_Formatos.md, section 3):
 
     description        in   the analyst message (and their answers, when the graph asked for more information)
+    saved_incidents    in   the incidents saved by the API, to look for one that is the same problem (optional)
     triage_result      out  the full TriageResult (symptoms, service, triggers, category, questions, related incident),
                             or None if the agent failed
     symptoms           out  the symptoms alone, which is the input the Research agent expects
@@ -32,7 +33,7 @@ def triage_node(state: dict) -> dict:
 
     # 1. Run the agent
     try:
-        result = run_agent(state["description"])
+        result = run_agent(state["description"], state.get("saved_incidents"))
     except Exception as error:
         # If errors:
         triage_state_update = {"triage_result": None}

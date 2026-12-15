@@ -10,6 +10,7 @@ changing that document too, and telling whoever owns the nodes that read or writ
 
 Who writes what:
     description, analyst_answers     input / ask_analyst
+    saved_incidents                  input (the API)  (read by triage)
     triage_result, symptoms          triage           (agents/triage/node.py)
     findings, seen_ids, ...          research         (agents/research)
     search_request                   diagnosis        (read by research in a refinement)
@@ -35,6 +36,7 @@ class InvestigationState(TypedDict, total=False):
     incident_id: str                     # = thread_id of the checkpointer
     description: str                     # the analyst's message + their answers (input of triage and research)
     analyst_answers: Annotated[list[str], operator.add]  # answers given to the data requests
+    saved_incidents: list[dict]          # input: the incidents saved by the API ({incident_id, summary, service, status, opened_at}); the Triage agent looks for the same problem in them. Not set = the example file
 
     # Triage agent
     triage_result: TriageResult

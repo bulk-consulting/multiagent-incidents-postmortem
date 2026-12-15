@@ -137,7 +137,7 @@ def install(triage, research, diagnosis):
             raise item
         return item
 
-    def fake_triage(description):
+    def fake_triage(description, incidents=None):
         calls["triage"].append(description)
         return next_or_raise(triage)
 

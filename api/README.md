@@ -69,6 +69,14 @@ O campo `report.kind` diz que tipo de resposta é. Todas têm `summary` e `messa
 | `questions` | falta informação: as perguntas para o analista | código na API |
 | `related_incident` | o problema já está em investigação | código (`agents/reporting/related.py`) |
 
+**Problema já em investigação.** A cada mensagem, a API entrega ao Triagem as **20 conversas salvas mais recentes**
+(sem a conversa atual e sem as que só receberam este aviso). Se uma é o mesmo problema, a resposta é `related_incident` e traz `report.related_incident`
+(`{incident_id, title}`); a tela mostra o botão **Open investigation**, que abre a conversa salva. Esse campo existe
+só na resposta da API (`ChatReport`), não no `Report` dos agentes.
+
+Depois do aviso, a mensagem seguinte na mesma conversa é uma **investigação nova**: o Triagem não compara mais com
+as conversas salvas e só vale o que o usuário escreveu depois do aviso.
+
 ### Erros
 
 Um erro interno devolve `500` com uma mensagem genérica: **a causa nunca vai ao cliente**. O log do servidor guarda o
@@ -106,11 +114,18 @@ O mesmo PostgreSQL do projeto (`DATABASE_URL` no `.env`), com duas tabelas próp
 | Tabela | Uma linha por | Campos |
 |---|---|---|
 | `incidents` | conversa | `incident_id`, `title`, `status`, `affected_service`, `created_at`, `updated_at` |
-| `messages` | mensagem do chat | `message_id`, `incident_id`, `role`, `content`, `report` (JSON), `seconds` |
+| `messages` | mensagem do chat | `message_id`, `incident_id`, `role`, `content`, `report` (JSON), `seconds`, `agent_log` (JSON) |
 
 - `status` é o `kind` da última resposta.
 - `affected_service` vem do Agente Triagem; fica vazio quando ele não identifica o serviço.
 - Apagar um incidente apaga também as suas mensagens.
+- `agent_log` é para quem desenvolve e não vai para o chat: `steps` (o que cada agente fez e quanto demorou) e
+  `errors` (qual agente falhou e por quê), com os segredos mascarados. Se o grafo inteiro falhar, nada é salvo e o
+  detalhe fica só no log do servidor. Para ver os últimos registros:
+
+```bash
+docker exec incident-copilot-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT incident_id, jsonb_pretty(agent_log) FROM messages WHERE agent_log IS NOT NULL ORDER BY message_id DESC LIMIT 3"'
+```
 
 ## Diferenças em relação à E1.4
 

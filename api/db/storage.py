@@ -13,6 +13,10 @@ DB_SCHEMA = "public"
 
 TITLE_LENGTH = 70
 
+# What the Triage agent sees of the saved incidents: the 20 most recent, with the first 200 characters of what the user wrote.
+SAVED_INCIDENTS_LIMIT = 20
+SUMMARY_LENGTH = 200
+
 
 def connect() -> psycopg.Connection:
     """A new connection. Used with "with": it commits at the end (or undoes everything on error) and closes."""
@@ -20,7 +24,7 @@ def connect() -> psycopg.Connection:
 
 
 def save_exchange(incident_id: str, user_message: str, answer: str, report: dict, seconds: float,
-                  affected_service: str | None) -> None:
+                  affected_service: str | None, agent_log: dict) -> None:
     """Saves one message of the user and the answer of the system. Creates the incident on the first one."""
     with connect() as conn:
         # 1. The incident. If it already exists, the title and the creation date stay as they are.
@@ -42,9 +46,13 @@ def save_exchange(incident_id: str, user_message: str, answer: str, report: dict
             "INSERT INTO messages (incident_id, role, content) VALUES (%s, 'user', %s)",
             (incident_id, user_message),
         )
+        #    agent_log is for the developers: get_incident does not read it, so it never goes to the chat.
         conn.execute(
-            "INSERT INTO messages (incident_id, role, content, report, seconds) VALUES (%s, 'assistant', %s, %s, %s)",
-            (incident_id, answer, Jsonb(report), seconds),
+            """
+            INSERT INTO messages (incident_id, role, content, report, seconds, agent_log)
+            VALUES (%s, 'assistant', %s, %s, %s, %s)
+            """,
+            (incident_id, answer, Jsonb(report), seconds, Jsonb(agent_log)),
         )
 
 
@@ -68,6 +76,44 @@ def list_incidents() -> list[dict]:
     return [_with_text_dates(incident) for incident in incidents]
 
 
+def list_saved_incidents(except_id: str | None = None) -> list[dict]:
+    """The saved incidents, in the shape the Triage agent reads (the same as agents/triage/data/investigations.json).
+
+    The Triage agent uses them to see if the problem of the user is already being investigated.
+    Example of one item:
+        {"incident_id": "INC-1a2b3c4d", "summary": "uploads fail with 401 since 21:40", "service": "storage",
+         "status": "open", "opened_at": "2026-12-15"}
+
+    - `except_id`: the incident of the conversation that is asking (it must not be compared with itself).
+    - The incidents whose last answer was "already under investigation" are left out: nothing was investigated there.
+    - "status" is always "open": it is the value the Triage agent looks for.
+    """
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT i.incident_id, i.affected_service, i.created_at,
+                   (SELECT string_agg(m.content, ' ' ORDER BY m.message_id)
+                      FROM messages m WHERE m.incident_id = i.incident_id AND m.role = 'user') AS user_text
+            FROM incidents i
+            WHERE i.incident_id IS DISTINCT FROM %s AND i.status <> 'related_incident'
+            ORDER BY i.updated_at DESC
+            LIMIT %s
+            """,
+            (except_id, SAVED_INCIDENTS_LIMIT),
+        ).fetchall()
+
+    incidents = []
+    for row in rows:
+        incidents.append({
+            "incident_id": row["incident_id"],
+            "summary": _short(row["user_text"] or "", SUMMARY_LENGTH),   # what the user wrote, in one line
+            "service": row["affected_service"] or "unknown",
+            "status": "open",
+            "opened_at": row["created_at"].date().isoformat(),
+        })
+    return incidents
+
+
 def rename_incident(incident_id: str, title: str) -> bool:
     """Changes the title. Returns False if there is no incident with this id.
 
@@ -87,9 +133,14 @@ def delete_incident(incident_id: str) -> bool:
 
 def _title_from(message: str) -> str:
     """The title of a new incident is the start of its first message."""
+    return _short(message, TITLE_LENGTH)
+
+
+def _short(message: str, length: int) -> str:
+    """The message in one line, cut to `length` characters (with "..." when it was longer)."""
     text = " ".join(message.split())  # one line, single spaces
-    if len(text) > TITLE_LENGTH:
-        return text[:TITLE_LENGTH].rstrip() + "..."
+    if len(text) > length:
+        return text[:length].rstrip() + "..."
     return text
 
 

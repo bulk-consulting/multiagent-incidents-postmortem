@@ -129,7 +129,7 @@ try:
     def reporting_agent(_state):
         raise RuntimeError(f"HTTP 401: {echo}")
 
-    triage_node.run_agent = lambda _description: TriageResult(enough_information=True, symptoms=["reads fail"],
+    triage_node.run_agent = lambda _description, _incidents=None: TriageResult(enough_information=True, symptoms=["reads fail"],
                                                               affected_service="object store")
     graph.run_research, graph.run_diagnosis = research, lambda *_args: next(diagnosis_answers)
     graph.run_reporting = reporting_node_module.reporting_node  # the real Reporting node...

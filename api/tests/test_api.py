@@ -56,9 +56,13 @@ ASK = DiagnosisResult(evidence_sufficient=False, gaps=["error code unknown"], ne
                       questions_for_analyst=["Which error code do the calls return?"])
 
 
+triage_calls = []   # what the fake Triage agent received: [(description, saved incidents), ...]
+
+
 def use_fake_agents(triage, diagnosis=SUFFICIENT):
     """Replaces the 4 agents of the graph with fake ones that give fixed answers."""
-    def fake_triage(description):
+    def fake_triage(description, incidents=None):
+        triage_calls.append((description, incidents))
         if isinstance(triage, Exception):
             raise triage
         return triage
@@ -113,6 +117,17 @@ check("201 and kind inconclusive (the flow does not break)",
       status == 201 and data["report"]["kind"] == "inconclusive")
 check("the message says what failed", "failed" in data["report"]["message"])
 
+# the database keeps, for the developers, what each agent did and which one failed
+with storage.connect() as conn:
+    saved = conn.execute("SELECT agent_log FROM messages WHERE incident_id = %s AND role = 'assistant'",
+                         (data["incident_id"],)).fetchone()["agent_log"]
+steps = [step["node"] for step in saved["steps"]]
+check("the database has the steps of the agents", steps == ["triage", "report"])
+check("the database says which agent failed and why",
+      saved["errors"][0]["node"] == "triage" and "NIM is down" in saved["errors"][0]["error"])
+opened = client.get(f"/api/v1/incidents/{data['incident_id']}").json()
+check("the agent log does not go to the chat", "agent_log" not in opened["messages"][1])
+
 print("\n6. The limit of questions (3 answers from the user)")
 use_fake_agents(GOOD_TRIAGE, diagnosis=ASK)
 status, data = ask("The database returns no data for today.")
@@ -133,6 +148,10 @@ check("the limit also stops the Triage agent's questions", data["report"]["kind"
 print("\n7. Invalid input")
 status, _ = ask("")
 check("empty message: 422", status == 422)
+incidents_before = len(client.get("/api/v1/incidents").json())
+status, _ = ask("   \n\t  ")
+check("a message of only spaces: 422", status == 422)
+check("a message of only spaces does not create an incident", len(client.get("/api/v1/incidents").json()) == incidents_before)
 
 print("\n8. Saved incidents: list, open and continue a conversation")
 with storage.connect() as conn:  # start this case with no incidents
@@ -182,7 +201,88 @@ with storage.connect() as conn:
     left = conn.execute("SELECT count(*) AS total FROM messages WHERE incident_id = %s", (incident_id,)).fetchone()
 check("its messages are deleted too", left["total"] == 0)
 
-print("\n11. The whole graph fails: a generic 500, and no secret in the answer or in the log")
+print("\n11. Already under investigation: compare with the saved incidents, and a new investigation is accepted")
+with storage.connect() as conn:  # start this case with no incidents
+    conn.execute("DELETE FROM incidents")
+
+# A saved incident (A) that the next conversations can be compared with.
+use_fake_agents(GOOD_TRIAGE)
+status, a = ask("Desde as 21h40 os uploads falham com 401 Unauthorized.")
+incident_a = a["incident_id"]
+
+# A new conversation (B): the Triage agent receives A, with what the user wrote and the service.
+use_fake_agents(RELATED_TRIAGE)
+triage_calls.clear()
+status, b = ask("Os uploads estão falhando com erro 401.")
+incident_b = b["incident_id"]
+saved = triage_calls[0][1]
+check("the Triage agent receives the saved incident of the database",
+      [item["incident_id"] for item in saved] == [incident_a])
+check("it has the summary, the service and the status that the agent reads",
+      "uploads falham com 401" in saved[0]["summary"] and saved[0]["service"] == "storage" and saved[0]["status"] == "open")
+check("the answer is the notice, and it names the incident to open", b["report"]["kind"] == "related_incident"
+      and b["report"]["related_incident"]["incident_id"] == "INC-042")
+
+# The user answers in the same conversation (B): a new investigation, compared with nothing.
+use_fake_agents(GOOD_TRIAGE)
+triage_calls.clear()
+status, b2 = ask("Não, é outro problema: o login dá erro de autenticação.", incident_b)
+check("after the notice, the Triage agent compares with no incident", triage_calls[0][1] == [])
+check("after the notice, only what the user wrote after it is investigated",
+      triage_calls[0][0] == "Não, é outro problema: o login dá erro de autenticação.")
+check("the next answer is a normal investigation, not the notice again", b2["report"]["kind"] == "diagnosis")
+check("the conversation is still the same incident", b2["incident_id"] == incident_b)
+
+# One more message in B: it is still a new investigation, with its own messages and no notice.
+triage_calls.clear()
+status, b3 = ask("Continua falhando.", incident_b)
+check("the notice does not come back in the next messages", b3["report"]["kind"] == "diagnosis" and triage_calls[0][1] == [])
+check("the description of the investigation has the messages after the notice",
+      triage_calls[0][0] == "Não, é outro problema: o login dá erro de autenticação.\n\nContinua falhando.")
+
+# A conversation never compares with itself, and a conversation that only got the notice is not a candidate.
+use_fake_agents(GOOD_TRIAGE)
+triage_calls.clear()
+status, a2 = ask("Agora também falha o download.", incident_a)
+ids_a = [item["incident_id"] for item in triage_calls[0][1]]
+check("a conversation is not compared with itself", incident_a not in ids_a)
+check("a conversation whose last answer was the notice is not a candidate", incident_b not in ids_a or b3["report"]["kind"] != "related_incident")
+
+# What is listed for the agent: the most recent first, and at most the limit.
+check("list_saved_incidents leaves out the incident of the conversation",
+      all(item["incident_id"] != incident_a for item in storage.list_saved_incidents(except_id=incident_a)))
+only_notice = ask("Os uploads estão falhando com erro 401, de novo.")[1]["incident_id"]  # fake still GOOD_TRIAGE
+with storage.connect() as conn:
+    conn.execute("UPDATE incidents SET status = 'related_incident' WHERE incident_id = %s", (only_notice,))
+check("an incident whose last answer is the notice is not listed",
+      only_notice not in [item["incident_id"] for item in storage.list_saved_incidents()])
+with storage.connect() as conn:
+    for number in range(storage.SAVED_INCIDENTS_LIMIT + 5):
+        conn.execute("INSERT INTO incidents (incident_id, title, status) VALUES (%s, 't', 'diagnosis')", (f"INC-fill{number}",))
+check("at most 20 saved incidents are listed", len(storage.list_saved_incidents()) == storage.SAVED_INCIDENTS_LIMIT)
+check("an incident with no messages and no service is still listed (service unknown)",
+      storage.list_saved_incidents()[0]["service"] in ("unknown", "storage"))
+
+# The database fails when the saved incidents are read: the same generic 500 as any failure of the investigation.
+real_list_saved_incidents = storage.list_saved_incidents
+
+
+def broken_database(except_id=None):
+    raise RuntimeError("the database is down")
+
+
+storage.list_saved_incidents = broken_database
+try:
+    use_fake_agents(GOOD_TRIAGE)
+    status, data = ask("Uploads are failing with 401.")
+finally:
+    storage.list_saved_incidents = real_list_saved_incidents
+check("a failure reading the saved incidents is a generic 500 and does not leak the reason",
+      status == 500 and "database is down" not in data["detail"])
+
+print("\n12. The whole graph fails: a generic 500, and no secret in the answer or in the log")
+with storage.connect() as conn:  # start this case with no incidents (the previous case left some)
+    conn.execute("DELETE FROM incidents")
 # Made-up credentials echoed by the exception (as an HTTP 401 of a model client can do): the client gets a generic message,
 # the log keeps the traceback with the secrets masked (agents/shared/redaction.py), and nothing is saved.
 FAKE_KEY = "nvapi-FAKEapiTEST0123456789abcdef"

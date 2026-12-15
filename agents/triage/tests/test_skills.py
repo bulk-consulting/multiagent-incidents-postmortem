@@ -115,8 +115,8 @@ checker.check("a new problem: no related incident", runs["tool call, then a new 
 checker.check("an invalid answer goes back to the model with the system prompt unchanged, and the next answer is accepted",
               len(runs["an invalid answer is sent back"][1]) == 2 and runs["an invalid answer is sent back"][0].missing_information
               == ["Which service is failing?"])
-checker.check("run_agent has one parameter: the message (there is no prompt mode)",
-              list(inspect.signature(agent.run_agent).parameters) == ["user_message"])
+checker.check("run_agent has two parameters: the message and the saved incidents (there is no prompt mode)",
+              list(inspect.signature(agent.run_agent).parameters) == ["user_message", "incidents"])
 
 print("\nA skill that cannot be read is an error before any model call (no fallback to a built-in text)")
 calls = []

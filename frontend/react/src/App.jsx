@@ -147,7 +147,7 @@ export default function App() {
           </div>
         </header>
 
-        <MessageList messages={messages} loading={loading} />
+        <MessageList messages={messages} loading={loading} onOpenIncident={handleOpen} />
 
         {error && <p className="error">Something went wrong: {error}</p>}
 
