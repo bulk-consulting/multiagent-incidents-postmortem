@@ -28,7 +28,7 @@ FAKE_RESULTS = {
 }
 
 
-def fake_run_agent(message: str) -> TriageResult:
+def fake_run_agent(message: str, incidents=None) -> TriageResult:
     if message == "model is down":
         raise RuntimeError("NIM is down")
     return FAKE_RESULTS[message]

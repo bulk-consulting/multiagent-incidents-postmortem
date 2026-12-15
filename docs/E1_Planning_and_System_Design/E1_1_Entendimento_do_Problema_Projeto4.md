@@ -14,7 +14,7 @@ Essa busca manual é o gargalo: num incidente P1, o diagnóstico consome a maior
  
 ## 2. Solução proposta: Incident Copilot
  
-O **Incident Copilot** é um sistema multi-agente que recebe a descrição de um incidente em andamento (texto livre ou alerta estruturado), busca post-mortems e runbooks de incidentes parecidos e devolve um **diagnóstico diferencial ranqueado**. Cada causa provável vem com a remediação, a fonte original e o nível de confiança.
+O **Incident Copilot** é um sistema multi-agente que recebe a descrição de um incidente em andamento (texto livre ou alerta estruturado), busca post-mortems de incidentes parecidos e devolve um **diagnóstico diferencial ranqueado**. Cada causa provável vem com a remediação, a fonte original e o nível de confiança.
  
 O objetivo é **reduzir o tempo de diagnóstico** dos incidentes, que hoje é a maior parte do MTTR, e assim contribuir para as metas de SLA da Stratus.
 
@@ -46,7 +46,7 @@ Dado um incidente em andamento, o sistema deve:
  
 1. **Receber** a descrição em texto livre (web chat) ou um alerta estruturado (sistema de alertas).
 2. **Decompor** o incidente em sintomas distintos e pesquisáveis.
-3. **Buscar** na base de post-mortems e runbooks os incidentes passados mais parecidos.
+3. **Buscar** na base de post-mortems os incidentes passados mais parecidos.
 4. **Avaliar** se a evidência encontrada é suficiente. Se não for, **refinar a busca** (novos termos e filtros, com limite de tentativas) ou **pedir informações adicionais** ao analista.
 5. **Entregar um diagnóstico diferencial ranqueado**, com cada causa provável acompanhada de:
    - causa raiz histórica;
@@ -56,7 +56,7 @@ Dado um incidente em andamento, o sistema deve:
    - link para o post-mortem original;
    - nível de confiança.
 6. **Permitir interação iterativa:** o analista pode responder perguntas ou refinar a busca (ex.: "descarte incidentes de rede", "busque também por DNS") dentro da mesma investigação.
-7. **Registrar** todas as buscas realizadas e as evidências consultadas, garantindo rastreabilidade.
+7. **Registrar** cada investigação (mensagens, relatório e fontes citadas) e o que cada agente fez, incluindo falhas, garantindo rastreabilidade.
 
 Quando não houver evidência suficiente, o sistema deve dizer isso de forma explícita, em vez de inventar uma causa.
 

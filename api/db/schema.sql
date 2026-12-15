@@ -18,7 +18,11 @@ CREATE TABLE IF NOT EXISTS messages (
     role        TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
     content     TEXT NOT NULL,
     report      JSONB,                              -- only the answers of the system
-    seconds     DOUBLE PRECISION                    -- only the answers of the system
+    seconds     DOUBLE PRECISION,                   -- only the answers of the system
+    agent_log   JSONB                               -- only the answers: what each agent did and what failed
 );
+
+-- For a database created before agent_log existed (CREATE TABLE IF NOT EXISTS does not add new columns).
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS agent_log JSONB;
 
 CREATE INDEX IF NOT EXISTS messages_by_incident ON messages (incident_id);

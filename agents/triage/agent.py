@@ -7,7 +7,7 @@ How it works (an "agent loop"):
   3. When the model answers without asking for a tool, that is its final answer. The code checks it
      (validation.py). If it is not valid, the code tells the model what is wrong and goes back to step 1.
 
-run_agent(user_message) returns the TriageResult (the checked answer).
+run_agent(user_message, incidents) returns the TriageResult (the checked answer).
 """
 import json
 
@@ -22,7 +22,9 @@ from agents.triage.validation import check_related_incident, check_tool_was_used
 MAX_TURNS = 5
 
 
-def run_agent(user_message: str) -> TriageResult:
+def run_agent(user_message: str, incidents: list | None = None) -> TriageResult:
+    """`incidents`: the saved incidents that the tool shows to the model (the API reads them from the database).
+    None means the 4 example investigations of data/investigations.json."""
     system_text = system_prompt()  # BASE_HEAD + the incident-triage skill + BASE_TAIL (prompts.py)
 
     # The messages history is the agent's memory during one run. It starts with the instructions and the
@@ -38,7 +40,7 @@ def run_agent(user_message: str) -> TriageResult:
 
         # 2. If the model asked for a tool: run it, then start the next turn (continue = go back to step 1).
         if model_response.get("tool_calls"):
-            use_tool_and_update_message_history(model_response, message_history)
+            use_tool_and_update_message_history(model_response, message_history, incidents)
             continue
 
         # 3. The model did not ask for a tool, so this is its final answer. "content" can be None, so we use "" in that case.
@@ -62,7 +64,7 @@ def run_agent(user_message: str) -> TriageResult:
     raise RuntimeError(f"The agent did not produce a valid answer in {MAX_TURNS} turns")
 
 
-def use_tool_and_update_message_history(reply: dict, messages: list) -> None:
+def use_tool_and_update_message_history(reply: dict, messages: list, incidents: list | None = None) -> None:
     """Runs the tools the model asked for and adds, to the end of `messages`, the request and each result.
 
     This function returns nothing: it changes the `messages` list itself (and fixes the tool names in `reply`).
@@ -82,7 +84,7 @@ def use_tool_and_update_message_history(reply: dict, messages: list) -> None:
 
     # 3. Run each tool and save its result. The "tool_call_id" tells the model which request this result answers.
     for call in tool_calls:
-        tool_result = run_tool(call["function"]["name"], call["function"]["arguments"])
+        tool_result = run_tool(call["function"]["name"], call["function"]["arguments"], incidents)
         messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(tool_result)})
 
 

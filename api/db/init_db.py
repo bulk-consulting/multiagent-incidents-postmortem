@@ -2,7 +2,7 @@
 
     python -m api.db.init_db
 
-Running it again is safe: tables that already exist are not changed.
+Running it again is safe: nothing is deleted; a table that already exists only gets the columns it is missing.
 """
 from pathlib import Path
 

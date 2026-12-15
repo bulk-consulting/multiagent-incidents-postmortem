@@ -45,6 +45,17 @@ checker.check(
 checker.check("broken JSON gives an error", "error" in run_tool("list_investigations", "{not json"))
 checker.check("the result can be turned into JSON text", bool(json.dumps(run_tool("list_investigations", "{}"))))
 
+print("\nthe saved incidents given by the API (instead of the example file)")
+saved = [{"incident_id": "INC-777", "summary": "uploads fail with 401", "service": "storage", "status": "open",
+          "opened_at": "2026-12-15"}]
+checker.check("the given incidents are used, not the example file", ids(list_investigations(None, saved)) == ["INC-777"])
+checker.check("the filter by service works on them", ids(list_investigations("storage", saved)) == ["INC-777"])
+checker.check("an empty list means there are no saved incidents (it is not the example file)",
+              ids(list_investigations(None, [])) == [])
+checker.check("run_tool gives them to the tool", ids(run_tool("list_investigations", "{}", saved)) == ["INC-777"])
+checker.check("the model cannot replace them with its own argument",
+              ids(run_tool("list_investigations", '{"incidents": []}', saved)) == ["INC-777"])
+
 print("\nclean_tool_name")
 checker.check("exact name is kept", clean_tool_name("list_investigations") == "list_investigations")
 checker.check(

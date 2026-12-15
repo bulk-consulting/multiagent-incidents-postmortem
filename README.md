@@ -184,7 +184,7 @@ A API (FastAPI) fica em `http://127.0.0.1:8000/api/v1` e cria, continua, lista, 
 - Qualidade semântica não demonstrada em amostra independente; os casos de desenvolvimento são post-mortems do próprio corpus, reescritos (medem a recuperação de um incidente conhecido, não generalização).
 - Hipóteses principais muitas vezes parciais frente à cadeia causal; parte das citações-chave nunca é recuperada.
 - Variabilidade entre execuções, inclusive no Triage e na primeira rodada de pesquisa.
-- Corpus único, em inglês (212 post-mortems); as investigações em aberto do Triage vêm de um arquivo de exemplo.
+- Corpus único, em inglês (212 post-mortems).
 - Latência de segundos a minutos com o NIM; frontend sem testes automatizados.
 - A redação de segredos reconhece só as formas e chaves conhecidas; erros fora da execução do grafo (por exemplo, falha de banco ao salvar) seguem o tratamento padrão do FastAPI.
 

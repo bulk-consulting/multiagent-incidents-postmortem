@@ -66,8 +66,9 @@ Uma só ferramenta, chamada pelo modelo quando ele decide (`tool_choice="auto"`)
 
 O filtro por serviço é uma comparação simples, sem distinguir maiúsculas. Se nada bate, a ferramenta devolve
 **todas** as investigações com uma nota, para o modelo não concluir "não existe" por causa de um nome
-escrito diferente. Hoje os dados vêm de `data/investigations.json` (4 investigações de teste); quando
-existir persistência real, só muda essa função.
+escrito diferente. Na API, os dados são as conversas salvas no banco, que a API entrega ao agente
+(`run_agent(user_message, incidents)`). Sem isso (testes e demonstrações do agente), vêm de
+`data/investigations.json` (4 investigações de teste).
 
 Não são ferramentas: montar o prompt (é contexto) e validar a resposta (é uma proteção).
 
@@ -201,7 +202,7 @@ repetições: às vezes o modelo não reconhece "login page" como o serviço e p
   (erro HTTP 410). O Triagem passou para o `nvidia/nemotron-3.5-super-vl-120b-a12b`, que também chama ferramentas e
   é bem mais rápido (o `mistral-large-4` também passou nos 6 cenários, em 16 a 72 s). O modelo pode ser trocado com `LLM_MODEL` no `.env`. O RAG (`rag/llm.py`) e o agente
   pesquisador ainda apontam para o modelo antigo e precisam da mesma troca.
-- **Dados de teste:** as 4 investigações em `data/investigations.json` são fictícias.
+- **Dados de teste:** as 4 investigações em `data/investigations.json` são fictícias e só são usadas fora da API.
 - **`category` é um palpite:** numa execução do `duplicate` o modelo preencheu `Config Errors` sem pista
   clara. É opcional e só serve de dica para a pesquisa.
 - **Não confirma com o analista** se o problema é mesmo o mesmo; isso fica para a interface.

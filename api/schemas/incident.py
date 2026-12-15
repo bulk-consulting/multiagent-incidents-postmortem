@@ -7,9 +7,31 @@ from agents.reporting.schema import Report
 
 
 class MessageRequest(BaseModel):
-    """One message of the user. Which incident it belongs to is in the address (URL), not here."""
+    """One message of the user. Which incident it belongs to is in the address (URL), not here.
+
+    Spaces at the start and the end are removed, so a message of only spaces is empty and is rejected (422).
+    """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     message: str = Field(min_length=1, max_length=5_000, examples=["The database stopped replicating and we lost data."])
+
+
+class RelatedInvestigation(BaseModel):
+    """The saved investigation of the same problem, which the screen opens with a button."""
+
+    incident_id: str
+    title: str
+
+
+class ChatReport(Report):
+    """The report of the agents plus what only the screen needs.
+
+    related_incident is filled only when kind is "related_incident" (agents/reporting/related.py writes it).
+    It lives here, and not in the Report of the agents, so the agents and their tests do not change.
+    """
+
+    related_incident: Optional[RelatedInvestigation] = None
 
 
 class IncidentResponse(BaseModel):
@@ -17,7 +39,7 @@ class IncidentResponse(BaseModel):
 
     incident_id: str
     seconds: float
-    report: Report
+    report: ChatReport
 
 
 class RenameRequest(BaseModel):
@@ -33,7 +55,7 @@ class StoredMessage(BaseModel):
 
     role: Literal["user", "assistant"]
     content: str
-    report: Optional[Report] = None
+    report: Optional[ChatReport] = None
     seconds: Optional[float] = None
 
 

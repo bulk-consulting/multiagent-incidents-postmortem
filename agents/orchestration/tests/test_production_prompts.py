@@ -50,7 +50,7 @@ checker.check("each agent has one system_prompt() without parameters, and no pro
               and list(inspect.signature(research_agent.run_agent).parameters) == ["description", "symptoms", "request", "previous"]
               and list(inspect.signature(diagnosis_agent.run_agent).parameters)
               == ["description", "triage", "findings", "research_round", "max_rounds", "previous_requests"]
-              and list(inspect.signature(triage_agent.run_agent).parameters) == ["user_message"]
+              and list(inspect.signature(triage_agent.run_agent).parameters) == ["user_message", "incidents"]
               and list(inspect.signature(reporting_agent.run_reporting_agent).parameters) == ["state"])
 checker.check("the prompts of Triage and Reporting are the baseline ones, byte for byte (size and sha256)",
               is_baseline("triage", triage_prompts.system_prompt()) and is_baseline("reporting", reporting_prompts.system_prompt()))
