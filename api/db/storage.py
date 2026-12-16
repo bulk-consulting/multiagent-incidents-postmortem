@@ -56,6 +56,39 @@ def save_exchange(incident_id: str, user_message: str, answer: str, report: dict
         )
 
 
+def save_received(incident_id: str, user_message: str) -> None:
+    """Saves a new incident before it is investigated (an alert): the chat shows it right away, as "investigating"."""
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO incidents (incident_id, title, status) VALUES (%s, %s, 'investigating')",
+            (incident_id, _title_from(user_message)),
+        )
+        conn.execute(
+            "INSERT INTO messages (incident_id, role, content) VALUES (%s, 'user', %s)",
+            (incident_id, user_message),
+        )
+
+
+def save_answer(incident_id: str, status: str, answer: str, report: dict | None, seconds: float | None,
+                affected_service: str | None, agent_log: dict | None) -> None:
+    """Saves the answer of an incident saved with save_received. Does nothing if the user deleted it meanwhile."""
+    with connect() as conn:
+        cursor = conn.execute(
+            "UPDATE incidents SET status = %s, affected_service = %s, updated_at = now() WHERE incident_id = %s",
+            (status, affected_service, incident_id),
+        )
+        if cursor.rowcount == 0:
+            return
+        conn.execute(
+            """
+            INSERT INTO messages (incident_id, role, content, report, seconds, agent_log)
+            VALUES (%s, 'assistant', %s, %s, %s, %s)
+            """,
+            (incident_id, answer, Jsonb(report) if report else None, seconds,
+             Jsonb(agent_log) if agent_log else None),
+        )
+
+
 def get_incident(incident_id: str) -> dict | None:
     """One incident with all its messages, or None if there is no incident with this id."""
     with connect() as conn:
@@ -86,6 +119,7 @@ def list_saved_incidents(except_id: str | None = None) -> list[dict]:
 
     - `except_id`: the incident of the conversation that is asking (it must not be compared with itself).
     - The incidents whose last answer was "already under investigation" are left out: nothing was investigated there.
+      The alerts still being investigated, and the ones that failed, are left out too.
     - "status" is always "open": it is the value the Triage agent looks for.
     """
     with connect() as conn:
@@ -95,7 +129,8 @@ def list_saved_incidents(except_id: str | None = None) -> list[dict]:
                    (SELECT string_agg(m.content, ' ' ORDER BY m.message_id)
                       FROM messages m WHERE m.incident_id = i.incident_id AND m.role = 'user') AS user_text
             FROM incidents i
-            WHERE i.incident_id IS DISTINCT FROM %s AND i.status <> 'related_incident'
+            WHERE i.incident_id IS DISTINCT FROM %s
+              AND i.status NOT IN ('related_incident', 'investigating', 'failed')
             ORDER BY i.updated_at DESC
             LIMIT %s
             """,

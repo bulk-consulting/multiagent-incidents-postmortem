@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 
 // How we call each status on the screen.
 const STATUS_LABELS = {
+  investigating: "Investigating...",
+  failed: "Failed",
   diagnosis: "Diagnosis",
   inconclusive: "Inconclusive",
   questions: "Waiting for answers",

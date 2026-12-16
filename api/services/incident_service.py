@@ -11,6 +11,7 @@ The graph keeps nothing between messages: the conversation saved in the database
 from __future__ import annotations
 
 import logging
+import threading
 import time
 import traceback
 import uuid
@@ -20,8 +21,10 @@ from agents.reporting.related import analyst_language
 from agents.reporting.schema import Report
 from agents.shared.redaction import redact
 from api.db import storage
+from api.services import alert_grouping
+from api.services.alert_text import alert_to_message
 from api.errors import IncidentNotFound, InvestigationFailed
-from api.schemas.incident import ChatReport, IncidentResponse
+from api.schemas.incident import AlertAccepted, AlertRequest, ChatReport, IncidentResponse
 
 log = logging.getLogger(__name__)
 
@@ -50,8 +53,60 @@ def investigate_existing_incident(incident_id: str, message: str) -> IncidentRes
     return investigate(incident_id, message, earlier_messages)
 
 
+# Two alerts that arrive together must not both find "no group".
+alert_lock = threading.Lock()
+
+
+def receive_alert(alert: AlertRequest) -> AlertAccepted:
+    """Opens the incident of an alert, or says which recent one it repeats. The investigation is done later
+    (investigate_alert), and only for a new incident (grouped = False)."""
+    with alert_lock:
+        # 1. A recent alert that this one repeats, if its incident is still there and did not fail.
+        incident_id = alert_grouping.find_group(alert)
+        if incident_id is not None:
+            incident = storage.get_incident(incident_id)
+            if incident is not None and incident["status"] != "failed":
+                log.info("%s: repeated alert grouped, no new investigation: %r", incident_id, redact(alert.title)[0])
+                return AlertAccepted(incident_id=incident_id, status=incident["status"], grouped=True)
+            alert_grouping.forget(incident_id)
+
+        # 2. A new incident.
+        incident_id = f"INC-{uuid.uuid4().hex[:8]}"
+        storage.save_received(incident_id, alert_to_message(alert))
+        alert_grouping.remember(alert, incident_id)
+        return AlertAccepted(incident_id=incident_id)
+
+
+def investigate_alert(incident_id: str, message: str) -> None:
+    """Investigates an alert in the background and saves the answer. Nobody is waiting, so a failure is saved too."""
+    try:
+        response, triage_service, agent_log = run_investigation(incident_id, message, earlier_messages=[])
+    except InvestigationFailed as error:  # the details are already in the log
+        storage.save_answer(incident_id, "failed", str(error), None, None, None, None)
+        return
+    report = response.report
+    storage.save_answer(incident_id, report.kind, report.message, report.model_dump(mode="json"), response.seconds,
+                        triage_service, agent_log)
+
+
 def investigate(incident_id: str, message: str, earlier_messages: list[dict]) -> IncidentResponse:
-    """What both cases share: one message of the chat comes in, the answer of the system goes out."""
+    """What both cases of the chat share: one message comes in, is investigated and saved with its answer."""
+    response, affected_service, agent_log = run_investigation(incident_id, message, earlier_messages)
+    storage.save_exchange(
+        incident_id,
+        user_message=message,
+        answer=response.report.message,
+        report=response.report.model_dump(mode="json"),
+        seconds=response.seconds,
+        affected_service=affected_service,
+        agent_log=agent_log,
+    )
+    return response
+
+
+def run_investigation(incident_id: str, message: str,
+                      earlier_messages: list[dict]) -> tuple[IncidentResponse, str | None, dict]:
+    """Runs the agents for one message. Returns the answer, the affected service and the log. It saves nothing."""
     # 1. Everything the user wrote so far (for this investigation).
     messages_of_user = user_messages(earlier_messages, message)
 
@@ -77,24 +132,16 @@ def investigate(incident_id: str, message: str, earlier_messages: list[dict]) ->
     else:
         report = to_report(final_state["report"])
 
-    # 4. Save the message and the answer in the DataBase
+    # 4. What is saved besides the message and the answer.
     triage = final_state.get("triage_result")
     #    What each agent did and what failed, so the developers can see later where an investigation went wrong.
     #    The agents already mask the secrets in these two lists.
     agent_log = {"steps": final_state.get("trace", []), "errors": final_state.get("errors", [])}
-    storage.save_exchange(
-        incident_id,
-        user_message=message,
-        answer=report.message,
-        report=report.model_dump(mode="json"),
-        seconds=seconds,
-        affected_service=triage.affected_service if triage else None,
-        agent_log=agent_log,
-    )
 
     # Terminal Logs: total time and kind of answer.
     log.info("%s: done in %.2fs (kind=%s)", incident_id, seconds, report.kind)
-    return IncidentResponse(incident_id=incident_id, seconds=seconds, report=report)
+    response = IncidentResponse(incident_id=incident_id, seconds=seconds, report=report)
+    return response, triage.affected_service if triage else None, agent_log
 
 
 def user_messages(earlier_messages: list[dict], new_message: str) -> list[str]:

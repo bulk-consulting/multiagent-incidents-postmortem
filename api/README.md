@@ -42,13 +42,14 @@ Todos sob `/api/v1`.
 |---|---|---|
 | `GET` | `/health` | Verifica se a API está no ar |
 | `POST` | `/incidents` | Primeira mensagem: cria o incidente, roda o grafo, salva e devolve o relatório (`201`) |
+| `POST` | `/incidents/alert` | Recebe um alerta estruturado e investiga em segundo plano (`202`) |
 | `POST` | `/incidents/{incident_id}` | Mensagens seguintes da mesma conversa (`404` se não existe) |
 | `GET` | `/incidents` | Lista os incidentes salvos (`incident_id`, `title`, `status`, `affected_service`, `created_at`, `updated_at`), os mais recentes primeiro |
 | `GET` | `/incidents/{incident_id}` | Devolve um incidente com toda a conversa (`404` se não existe) |
 | `PATCH` | `/incidents/{incident_id}` | Muda o título (`{"title": "..."}`, de 1 a 100 caracteres; `204`; `404` se não existe) |
 | `DELETE` | `/incidents/{incident_id}` | Apaga um incidente salvo (`204`; `404` se não existe) |
 
-As duas rotas `POST` recebem o mesmo corpo. A primeira devolve o `incident_id`, usado no endereço das
+As duas rotas `POST` de mensagem recebem o mesmo corpo. A primeira devolve o `incident_id`, usado no endereço das
 mensagens seguintes; a API já tem a conversa salva.
 
 ```json
@@ -76,6 +77,38 @@ só na resposta da API (`ChatReport`), não no `Report` dos agentes.
 
 Depois do aviso, a mensagem seguinte na mesma conversa é uma **investigação nova**: o Triagem não compara mais com
 as conversas salvas e só vale o que o usuário escreveu depois do aviso.
+
+### Alerta estruturado
+
+`POST /incidents/alert` recebe um alerta como o de uma ferramenta de monitoramento. Só `title` é obrigatório.
+
+| Campo | Conteúdo |
+|---|---|
+| `title` | o que o alerta diz (até 200 caracteres); vira o título do incidente |
+| `severity` | `P1`, `P2`, `P3` ou `P4` |
+| `service` | serviço afetado |
+| `source` | ferramenta que gerou o alerta |
+| `started_at` | quando começou (texto) |
+| `description` | detalhes (até 3.000 caracteres) |
+
+A API transforma o alerta em uma mensagem de texto (`api/services/alert_text.py`) e segue o fluxo normal: a resposta
+vem depois em `GET /incidents/{incident_id}`: a rota responde na hora `{incident_id, status: "investigating"}`,
+o `status` muda quando a investigação termina (`failed` se ela quebrar). A mensagem começa com 🚨 (a tela a marca como alerta, e a lista se atualiza sozinha a cada 5 s;
+o incidente aparece assim que o alerta chega), e a conversa continua em `POST /incidents/{incident_id}`. Os agentes não mudam. Um campo
+desconhecido ou uma severidade fora da lista → `422`.
+
+Limites: se a API for reiniciada durante a investigação, o incidente fica em `investigating` (apague-o); e o alerta não traz logs, métricas nem traces.
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/v1/incidents/alert -H "Content-Type: application/json" \
+     -d '{"title": "Uploads fail with 401 Unauthorized", "severity": "P1", "service": "object storage",
+          "description": "PUT /objects returns invalid_credentials. No deploy today."}'
+```
+
+**Alertas repetidos.** Um alerta com a mesma `source` e o mesmo `service` de outro recebido há menos de 5 minutos, e
+com título parecido (comparação das palavras com `difflib`, sem LLM), não abre uma investigação nova: a resposta traz o
+`incident_id` do primeiro e `grouped: true` (`api/services/alert_grouping.py`). Os grupos ficam em memória, e o texto do
+alerta agrupado vai só para o log (o título), não para a conversa.
 
 ### Erros
 
