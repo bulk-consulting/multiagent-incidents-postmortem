@@ -153,6 +153,74 @@ status, _ = ask("   \n\t  ")
 check("a message of only spaces: 422", status == 422)
 check("a message of only spaces does not create an incident", len(client.get("/api/v1/incidents").json()) == incidents_before)
 
+print("\n7b. Structured alert")
+use_fake_agents(GOOD_TRIAGE)
+triage_calls.clear()
+response = client.post("/api/v1/incidents/alert", json={
+    "title": "Uploads fail with 401", "severity": "P1", "service": "object storage", "source": "Grafana",
+    "description": "PUT /objects returns invalid_credentials."})
+data = response.json()
+check("the alert is accepted right away: 202, investigating",
+      response.status_code == 202 and data["status"] == "investigating")
+check("the agents receive every field of the alert", triage_calls[0][0] ==
+      "🚨 Uploads fail with 401\n\nSeverity: P1\nService: object storage\nAlert source: Grafana\n\n"
+      "PUT /objects returns invalid_credentials.")
+saved_alert = client.get(f"/api/v1/incidents/{data['incident_id']}").json()
+check("the alert is saved as the first message, and its title names the incident",
+      saved_alert["messages"][0]["content"] == triage_calls[0][0]
+      and saved_alert["title"].startswith("🚨 Uploads fail with 401"))
+check("the background investigation saves the answer", saved_alert["status"] == "diagnosis"
+      and saved_alert["messages"][1]["report"]["kind"] == "diagnosis")
+from api.schemas.incident import AlertRequest
+from api.services import alert_grouping
+
+pending = incident_service.receive_alert(AlertRequest(title="an alert still being investigated")).incident_id
+status, _ = ask("oi", pending)
+check("a message to an incident still being investigated: 409", status == 409)
+check("it is not compared with new incidents yet",
+      pending not in [item["incident_id"] for item in storage.list_saved_incidents()])
+real_run_graph = incident_service.run_graph
+incident_service.run_graph = lambda *args: 1 / 0
+incident_service.investigate_alert(pending, "an alert still being investigated")
+incident_service.run_graph = real_run_graph
+check("a background failure leaves the incident as failed", storage.get_incident(pending)["status"] == "failed")
+client.delete(f"/api/v1/incidents/{pending}")
+incident_service.investigate_alert(pending, "deleted meanwhile")
+check("an alert deleted during its investigation is not saved again", storage.get_incident(pending) is None)
+triage_calls.clear()
+client.post("/api/v1/incidents/alert", json={"title": "Os uploads estão falhando", "severity": "P2"})
+check("an alert in Portuguese has the field names in Portuguese", "Severidade: P2" in triage_calls[0][0])
+for name, body in [("without title", {"severity": "P1"}), ("unknown severity", {"title": "x", "severity": "high"}),
+                   ("unknown field", {"title": "x", "servce": "storage"})]:
+    check(f"alert {name}: 422", client.post("/api/v1/incidents/alert", json=body).status_code == 422)
+
+print("\n7c. Repeated alerts are grouped")
+use_fake_agents(GOOD_TRIAGE)
+
+
+def send_alert(title, source="DBT", service="data warehouse"):
+    body = {"title": title, "source": source, "service": service}
+    return client.post("/api/v1/incidents/alert", json={k: v for k, v in body.items() if v}).json()
+
+
+first = send_alert("DBT run failed and the orders tables are stale")
+triage_calls.clear()
+again = send_alert("DBT run failed and the customers tables are stale")
+check("a similar alert joins the first incident", again["grouped"] and again["incident_id"] == first["incident_id"])
+check("a grouped alert does not run the agents", triage_calls == [])
+check("another title is a new incident", not send_alert("Warehouse credentials were rejected")["grouped"])
+check("another source is a new incident",
+      not send_alert("DBT run failed and the orders tables are stale", source="Airflow")["grouped"])
+check("an alert without service is never grouped",
+      not send_alert("x y z", service=None)["grouped"] and not send_alert("x y z", service=None)["grouped"])
+for group in alert_grouping.groups:
+    group["first_at"] -= alert_grouping.WINDOW_SECONDS
+later = send_alert("DBT run failed and the orders tables are stale")
+check("after 5 minutes it is a new incident", not later["grouped"])
+client.delete(f"/api/v1/incidents/{later['incident_id']}")
+check("a deleted incident does not receive repeated alerts",
+      not send_alert("DBT run failed and the orders tables are stale")["grouped"])
+
 print("\n8. Saved incidents: list, open and continue a conversation")
 with storage.connect() as conn:  # start this case with no incidents
     conn.execute("DELETE FROM incidents")

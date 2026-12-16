@@ -57,6 +57,31 @@ export default function App() {
     refreshIncidents();
   }, []);
 
+  // An alert creates an incident without this screen knowing, so we ask for the list again every 5 seconds.
+  // A failure here is ignored: the next try is soon, and the actions of the user still show their own errors.
+  useEffect(() => {
+    const timer = setInterval(async () => {
+      try {
+        setIncidents(await listIncidents());
+      } catch (error) {
+        // the API is off or restarting
+      }
+    }, 5000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // An alert is investigated in the background: the list says when the open incident is still being investigated.
+  const openStatus = incidents.find((incident) => incident.incident_id === incidentId)?.status;
+  const investigating = openStatus === "investigating";
+
+  // When that investigation ends, loads the conversation again to show the answer.
+  useEffect(() => {
+    const waitingAnswer = messages.length > 0 && messages[messages.length - 1].role === "user";
+    if (openStatus && !investigating && waitingAnswer && !loading) {
+      handleOpen(incidentId);
+    }
+  }, [openStatus]);
+
   // Runs when the user sends a message.
   async function handleSend(text) {
     // 1. Show the message of the user right away.
@@ -147,11 +172,11 @@ export default function App() {
           </div>
         </header>
 
-        <MessageList messages={messages} loading={loading} onOpenIncident={handleOpen} />
+        <MessageList messages={messages} loading={loading || investigating} onOpenIncident={handleOpen} />
 
         {error && <p className="error">Something went wrong: {error}</p>}
 
-        <ChatInput onSend={handleSend} disabled={loading} />
+        <ChatInput onSend={handleSend} disabled={loading || investigating} />
       </div>
     </div>
   );

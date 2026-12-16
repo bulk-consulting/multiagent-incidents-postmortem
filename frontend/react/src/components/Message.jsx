@@ -4,6 +4,9 @@ import Avatar from "./Avatar";
 import OpenIncidentButton from "./OpenIncidentButton";
 import Sources from "./Sources";
 
+// The start of a message made from a structured alert (ALERT_MARK in api/services/alert_text.py).
+const ALERT_MARK = "🚨 ";
+
 // The links of the answer open in a new tab, so the user does not leave the chat.
 function MarkdownLink({ href, children }) {
   return (
@@ -61,7 +64,11 @@ export default function Message({ message, onOpenIncident, disabled }) {
     return (
       <div className="row user">
         <Avatar role="user" />
-        <div className="bubble user">{message.content}</div>
+        <div className="bubble user">
+          {message.content.startsWith(ALERT_MARK) && <p className="alert-origin">🚨 Monitoring Alert</p>}
+          {/* The mark is already in the line above, so the text of an alert is shown without it */}
+          {message.content.startsWith(ALERT_MARK) ? message.content.slice(ALERT_MARK.length) : message.content}
+        </div>
       </div>
     );
   }

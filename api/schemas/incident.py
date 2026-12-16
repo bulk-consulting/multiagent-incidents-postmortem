@@ -17,6 +17,32 @@ class MessageRequest(BaseModel):
     message: str = Field(min_length=1, max_length=5_000, examples=["The database stopped replicating and we lost data."])
 
 
+class AlertRequest(BaseModel):
+    """A structured alert, as a monitoring tool sends it. Only the title is required.
+
+    A field with another name is rejected (422), so a typing mistake does not silently lose information.
+    """
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    title: str = Field(min_length=1, max_length=200, examples=["Uploads fail with 401 Unauthorized"])
+    severity: Optional[Literal["P1", "P2", "P3", "P4"]] = Field(default=None, examples=["P1"])
+    service: Optional[str] = Field(default=None, max_length=100, examples=["object storage"])
+    source: Optional[str] = Field(default=None, max_length=100, examples=["Grafana"])
+    started_at: Optional[str] = Field(default=None, max_length=50, examples=["2026-12-16T21:40:00-03:00"])
+    description: Optional[str] = Field(
+        default=None, max_length=3_000,
+        examples=["PUT /objects returns 401 invalid_credentials. About a third of the reads fail too."])
+
+
+class AlertAccepted(BaseModel):
+    """What POST /incidents/alert returns, before the investigation: where to follow it."""
+
+    incident_id: str
+    status: str = "investigating"  # of a grouped alert: the status of the incident it joined
+    grouped: bool = False  # True: it repeats a recent alert, so no new investigation was started
+
+
 class RelatedInvestigation(BaseModel):
     """The saved investigation of the same problem, which the screen opens with a button."""
 
@@ -64,7 +90,7 @@ class IncidentSummary(BaseModel):
 
     incident_id: str
     title: str
-    status: str  # the kind of the last answer: diagnosis, inconclusive, questions or related_incident
+    status: str  # the kind of the last answer (diagnosis, inconclusive...), or investigating / failed (alerts)
     affected_service: Optional[str] = None  # found by the Triage agent, when it could tell
     created_at: str
     updated_at: str

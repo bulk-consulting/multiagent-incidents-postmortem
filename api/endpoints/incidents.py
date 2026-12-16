@@ -1,8 +1,10 @@
 """HTTP routes for incidents. Only input/output: the work is done in api/services."""
-from fastapi import APIRouter
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 
-from api.schemas.incident import IncidentDetail, IncidentResponse, IncidentSummary, MessageRequest, RenameRequest
+from api.schemas.incident import (AlertAccepted, AlertRequest, IncidentDetail, IncidentResponse, IncidentSummary, MessageRequest,
+                                  RenameRequest)
 from api.services import incident_service
+from api.services.alert_text import alert_to_message
 
 router = APIRouter(prefix="/incidents", tags=["incidents"])
 
@@ -14,10 +16,22 @@ def create_incident(request: MessageRequest) -> IncidentResponse:
     result = incident_service.investigate_new_incident(request.message)
     return result
 
+# POST /incidents/alert  (a structured alert instead of free text). It must stay above /{incident_id}.
+@router.post("/alert", response_model=AlertAccepted, status_code=202,
+             summary="Receives a structured alert and investigates it in the background")
+def create_incident_from_alert(alert: AlertRequest, background: BackgroundTasks) -> AlertAccepted:
+    accepted = incident_service.receive_alert(alert)
+    if not accepted.grouped:
+        background.add_task(incident_service.investigate_alert, accepted.incident_id, alert_to_message(alert))
+    return accepted
+
+
 # POST /incidents/{incident_id}  (the next messages of the same conversation)
 @router.post("/{incident_id}", response_model=IncidentResponse,
              summary="Sends a new message to an incident and investigates it again")
 def add_message(incident_id: str, request: MessageRequest) -> IncidentResponse:
+    if incident_service.get_incident(incident_id)["status"] == "investigating":
+        raise HTTPException(409, "This incident is still being investigated")
     result = incident_service.investigate_existing_incident(incident_id, request.message)
     return result
 
