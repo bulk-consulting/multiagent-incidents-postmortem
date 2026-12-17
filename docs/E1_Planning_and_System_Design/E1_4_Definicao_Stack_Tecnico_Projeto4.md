@@ -101,7 +101,7 @@ incidents (1) ─── (N) messages
 |---|---|---|
 | `incident_id` | TEXT, PK | Identificador, como `INC-1a2b3c4d` |
 | `title` | TEXT | Título mostrado na lista |
-| `status` | TEXT | Tipo da última resposta: `diagnosis`, `inconclusive`, `questions` ou `related_incident` |
+| `status` | TEXT | Tipo da última resposta: `diagnosis`, `inconclusive`, `questions` ou `related_incident`; nos alertas, também `investigating` e `failed` |
 | `affected_service` | TEXT, opcional | Serviço afetado, identificado pela Triagem |
 | `created_at`, `updated_at` | TIMESTAMPTZ | Datas de criação e atualização |
 
@@ -145,6 +145,7 @@ agents/            # grafo LangGraph e os 4 agentes
 rag/               # busca no pgvector
 datasets/          # coleta, limpeza, chunking e carga dos dados
 frontend/react/    # interface
+alert_system/      # simulação de uma ferramenta de monitoramento que envia alertas
 ```
 
 ### 7.3 Endpoints
@@ -154,6 +155,7 @@ Todos sob o prefixo `/api/v1`.
 | Método | Rota | Função | Resposta |
 |---|---|---|---|
 | `POST` | `/incidents` | Cria uma investigação com a primeira mensagem | `201` |
+| `POST` | `/incidents/alert` | Recebe um alerta estruturado e o investiga em segundo plano | `202` |
 | `POST` | `/incidents/{incident_id}` | Envia uma nova mensagem na mesma conversa | `200` / `404` |
 | `GET` | `/incidents` | Lista as conversas salvas | `200` |
 | `GET` | `/incidents/{incident_id}` | Mostra uma conversa completa | `200` / `404` |
@@ -161,12 +163,13 @@ Todos sob o prefixo `/api/v1`.
 | `DELETE` | `/incidents/{incident_id}` | Exclui uma conversa | `204` / `404` |
 | `GET` | `/health` | Verifica se a API está no ar | `200` |
 
-Os dois `POST` respondem quando a investigação termina, com o relatório, as perguntas ou o aviso de investigação já existente.
+Os `POST` de mensagem respondem quando a investigação termina, com o relatório, as perguntas ou o aviso de investigação já existente. O `POST` de alerta responde na hora com `202` e o `incident_id`; o incidente fica com o status `investigating` e passa a `diagnosis`, `inconclusive`, `questions` ou `related_incident` (ou `failed`) quando a investigação termina em segundo plano. A interface atualiza a lista a cada 5 segundos.
 
 ### 7.4 Validações
 
 - **Entrada:** a mensagem tem de 1 a 5.000 caracteres e o título, de 1 a 100. Os espaços no começo e no fim são removidos. Entradas inválidas retornam `422`.
 - **Falhas:** se a investigação falhar, a API retorna `500` com uma mensagem genérica; o detalhe fica no log do servidor.
+- **Alertas repetidos:** alertas com a mesma origem e o mesmo serviço, título parecido e menos de 5 minutos de diferença são agrupados no mesmo incidente, sem nova investigação.
 - **Problema já em investigação:** quem faz essa comparação é o Agente de Triagem, com as 20 conversas salvas mais recentes. Quando reconhece o mesmo problema, o sistema avisa o usuário e mostra um botão para abrir essa investigação.
 
 ### 7.5 Observabilidade e segurança (MVP)

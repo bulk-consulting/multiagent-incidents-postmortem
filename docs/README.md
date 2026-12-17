@@ -2,6 +2,15 @@
 
 Índice da documentação. Para instalar e rodar o sistema, comece pelo [README principal](../README.md).
 
+## Manuais
+
+| Manual | Para quem | Onde |
+|---|---|---|
+| **Manual do Usuário** | quem usa o chat durante um incidente | [PDF](Manuais/Manual_do_Usuario.pdf) · [Markdown](Manuais/Manual_do_Usuario.md) |
+| **Manual Técnico** | quem instala, opera e mantém o sistema | [PDF](Manuais/Manual_Tecnico.pdf) · [Markdown](Manuais/Manual_Tecnico.md) |
+
+Os PDFs são gerados a partir dos arquivos Markdown. Depois de alterar um manual, gere-os de novo com `python docs/Manuais/gerar_pdfs.py`.
+
 ## Documentação por etapa
 
 | Etapa | O que tem | Onde |
