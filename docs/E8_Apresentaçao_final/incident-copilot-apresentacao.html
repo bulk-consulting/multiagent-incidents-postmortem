@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incident Copilot — Apresentação final</title>
+<style>
+:root{
+  --bg:#0b1220; --bg2:#0f1729; --panel:#131d33; --line:#25324d; --text:#e8edf7; --muted:#97a6c3;
+  --accent:#38bdf8; --accent2:#a78bfa; --ok:#34d399; --warn:#fbbf24; --bad:#f87171;
+  --font: "Segoe UI", "Inter", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;background:#05080f;overflow:hidden;font-family:var(--font);color:var(--text)}
+#viewport{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+#stage{width:1920px;height:1080px;position:relative;transform-origin:center center;flex:none;
+  background:radial-gradient(1200px 700px at 85% -10%,rgba(56,189,248,.10),transparent 60%),
+             radial-gradient(900px 600px at -10% 110%,rgba(167,139,250,.10),transparent 60%),var(--bg);
+  overflow:hidden}
+.slide{position:absolute;inset:0;padding:80px 110px 120px;display:none;flex-direction:column}
+.slide.active{display:flex;animation:fade .35s ease}
+@keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.ctx{font-size:21px;color:var(--muted);margin-top:8px}
+.kicker{font-size:24px;letter-spacing:.18em;text-transform:uppercase;color:var(--accent);font-weight:600}
+h1{font-size:112px;font-weight:800;letter-spacing:-.02em;line-height:1}
+h2{font-size:62px;font-weight:750;letter-spacing:-.01em;line-height:1.1;margin-top:10px}
+.sub{font-size:30px;color:var(--muted);margin-top:14px}
+.tag{flex:none;white-space:nowrap;display:inline-flex;align-items:center;gap:10px;font-size:21px;font-weight:600;padding:8px 18px;border-radius:999px;
+  border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--muted)}
+.tag.fict{color:var(--warn);border-color:rgba(251,191,36,.45);background:rgba(251,191,36,.08)}
+.tag.real{color:var(--ok);border-color:rgba(52,211,153,.45);background:rgba(52,211,153,.08)}
+.tag.tfut{color:var(--accent2);border-color:rgba(167,139,250,.5);background:rgba(167,139,250,.1)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:30px 34px}
+.foot{position:absolute;left:110px;right:110px;bottom:112px;font-size:19px;color:var(--muted)}
+.row{display:flex;gap:28px}
+.grow{flex:1}
+
+/* ---------- capa */
+#s1{justify-content:center}
+#s1 .cover-line{width:140px;height:8px;border-radius:4px;background:linear-gradient(90deg,var(--accent),var(--accent2));margin:42px 0 36px}
+#s1 .proj{font-size:40px;font-weight:600}
+#s1 .prog{font-size:30px;color:var(--muted);margin-top:14px}
+#s1 .team{margin-top:70px;font-size:30px}
+#s1 .team span{color:var(--muted)}
+#s1 .mark{position:absolute;right:110px;top:170px;width:300px;height:300px;opacity:.9}
+
+/* ---------- problema */
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin-top:44px}
+.kpi .num{font-size:96px;font-weight:800;line-height:1;color:var(--text)}
+.kpi .num small{font-size:44px;font-weight:700;color:var(--muted);margin-left:6px}
+.kpi .lbl{font-size:27px;color:var(--muted);margin-top:14px;line-height:1.3}
+.kpi .lbl b{color:var(--text);font-weight:600}
+.mttr{margin-top:28px}
+.mttr .head{display:flex;justify-content:space-between;align-items:baseline;font-size:27px;color:var(--muted)}
+.mttr .head b{color:var(--text);font-size:34px}
+.bar{position:relative;height:66px;margin-top:20px;border-radius:12px;overflow:visible;display:flex}
+.bar .seg{height:100%;display:flex;align-items:center;padding-left:22px;font-size:25px;font-weight:650;color:#0b1220}
+.bar .diag{width:65.3%;background:linear-gradient(90deg,#f87171,#fb923c);border-radius:12px 0 0 12px}
+.bar .rem{width:34.7%;background:#fbbf24;border-radius:0 12px 12px 0}
+.bar .goal{position:absolute;top:-16px;bottom:-16px;left:41.66%;border-left:4px dashed var(--ok)}
+.bar .goal span{position:absolute;top:-38px;left:-60px;font-size:22px;color:var(--ok);font-weight:700;white-space:nowrap}
+.pills{display:flex;gap:18px;margin-top:30px;flex-wrap:wrap}
+.pills .p{font-size:24px;padding:12px 22px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}
+.pills .p b{color:var(--warn)}
+
+/* ---------- solução */
+.flow{display:flex;align-items:stretch;gap:0;margin-top:60px}
+.flow .st{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:34px 30px;min-height:330px}
+.flow .st .n{font-size:22px;color:var(--accent);font-weight:700;letter-spacing:.1em}
+.flow .st h3{font-size:38px;margin:12px 0 16px}
+.flow .st p{font-size:25px;color:var(--muted);line-height:1.4}
+.flow .st ul{list-style:none;font-size:25px;line-height:1.65}
+.flow .st li::before{content:"› ";color:var(--accent)}
+.flow .arr{width:64px;display:flex;align-items:center;justify-content:center;color:var(--accent);font-size:44px}
+.flow .st.out{border-color:rgba(56,189,248,.5);background:linear-gradient(180deg,rgba(56,189,248,.08),var(--panel))}
+.human{margin-top:46px;display:flex;align-items:center;gap:22px;font-size:30px;padding:24px 34px;border-radius:18px;
+  border:1px solid rgba(52,211,153,.4);background:rgba(52,211,153,.07)}
+.human b{color:var(--ok)}
+
+/* ---------- enunciado x protótipo */
+table.cmp{width:100%;border-collapse:separate;border-spacing:0 7px;margin-top:14px;font-size:22px}
+table.cmp th{text-align:left;font-size:20px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;font-weight:600;padding:0 22px}
+table.cmp td{background:var(--panel);padding:10px 22px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);line-height:1.3}
+table.cmp td:first-child{border-left:1px solid var(--line);border-radius:14px 0 0 14px;width:36%}
+table.cmp td:last-child{border-right:1px solid var(--line);border-radius:0 14px 14px 0;color:var(--muted)}
+.st-chip{white-space:nowrap;display:inline-block;min-width:150px;text-align:center;font-size:20px;font-weight:700;padding:6px 14px;border-radius:999px}
+.st-ok{background:rgba(52,211,153,.15);color:var(--ok)}
+.st-part{background:rgba(251,191,36,.15);color:var(--warn)}
+.st-no{background:rgba(248,113,113,.15);color:var(--bad)}
+
+/* ---------- grafo */
+#s5{padding:56px 80px 116px}
+#s5 h2{font-size:50px;margin-top:6px}
+.gwrap{display:flex;gap:30px;margin-top:22px;flex:1;min-height:0}
+.gleft{flex:1;display:flex;flex-direction:column;min-width:0}
+.paths{display:flex;gap:10px;flex-wrap:nowrap}
+.paths button{font:inherit;font-size:21px;font-weight:600;color:var(--muted);background:var(--panel);border:1px solid var(--line);
+  padding:10px 18px;border-radius:12px;cursor:pointer}
+.paths button .k{display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;border-radius:8px;background:rgba(255,255,255,.06);margin-right:8px;font-size:18px}
+.paths button.pri{border-color:rgba(56,189,248,.55);color:var(--text)}
+.paths button .star{color:var(--warn)}
+.paths button.on .star{color:#0b1220}
+.paths button.on{color:#0b1220;background:var(--accent);border-color:var(--accent)}
+.paths button.on .k{background:rgba(11,18,32,.18)}
+svg#graph{width:100%;flex:1;min-height:0;margin-top:10px}
+.edge{fill:none;stroke:#33425f;stroke-width:3}
+.edge.alt{stroke-dasharray:7 7}
+.edge.done{stroke:var(--accent);stroke-width:4;stroke-dasharray:none}
+.edge.altdone{stroke:var(--warn);stroke-width:4;stroke-dasharray:9 7}
+.edge.live.altlive{stroke:var(--warn)}
+.altstep .node.active rect{stroke:var(--warn);fill:#3a2d0b}
+.legend{display:flex;gap:30px;align-items:center;font-size:20px;color:var(--muted)}
+.legend i{display:inline-block;width:42px;height:0;border-top:4px solid var(--accent);vertical-align:middle;margin-right:10px}
+.legend i.lalt{border-top:4px dashed var(--warn)}
+.legend .ltxt{margin-left:auto;font-style:italic}
+.kind{margin-top:16px;font-size:18px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.kind.alt{color:var(--warn)}
+#steptitle.alt{color:var(--warn)}
+.edge.live{stroke:var(--accent);stroke-width:5;stroke-dasharray:10 8;animation:dash .6s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-18}}
+.elabel{font-size:18px;fill:#7f8fae;font-weight:500}
+.elabel.altl{fill:var(--warn)}
+.elabel.done{fill:var(--accent)}
+.node rect,.node path.shape{fill:#16223b;stroke:#33425f;stroke-width:2.5;transition:all .25s}
+.node text{fill:var(--text);text-anchor:middle;dominant-baseline:middle}
+.node .t{font-size:27px;font-weight:700}
+.node .s{font-size:16px;fill:var(--muted)}
+.node.visited rect,.node.visited path.shape{stroke:rgba(56,189,248,.6)}
+.node.active rect,.node.active path.shape{fill:#0f3550;stroke:var(--accent);stroke-width:4;filter:url(#glow)}
+.node.agent .badge{font-size:15px;fill:var(--accent);font-weight:700;letter-spacing:.12em}
+.node.human.active rect{fill:#3a2d0b;stroke:var(--warn)}
+.node.rag.active path.shape{fill:#2a1f48;stroke:var(--accent2)}
+#token{fill:#fff;stroke:var(--accent);stroke-width:4;filter:url(#glow)}
+.runlbl{font-size:20px;fill:var(--warn);font-weight:700}
+.gright{width:520px;display:flex;flex-direction:column;gap:18px}
+.info{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:30px 32px;display:flex;flex-direction:column}
+.info .meta{gap:16px;display:flex;justify-content:space-between;font-size:20px;color:var(--muted);font-weight:600}
+.info .run{color:var(--warn)}
+.info h3{font-size:36px;margin:6px 0 14px;color:var(--accent)}
+.info p{font-size:24px;line-height:1.45;color:var(--text)}
+.info .note{margin-top:auto;font-size:19px;color:var(--muted);line-height:1.4;border-top:1px solid var(--line);padding-top:16px}
+.progress{display:flex;gap:6px;margin-top:16px}
+.progress i{flex:1;height:6px;border-radius:3px;background:#26334f}
+.progress i.on{background:var(--accent)}
+.ctrls{display:flex;gap:12px}
+.ctrls button{flex:1;white-space:nowrap;font:inherit;font-size:21px;font-weight:700;padding:16px 0;border-radius:14px;border:1px solid var(--line);
+  background:#18243e;color:var(--text);cursor:pointer}
+.ctrls button.primary{flex:2.2;background:var(--accent);color:#0b1220;border-color:var(--accent)}
+.ctrls button:disabled{opacity:.35;cursor:default}
+.statebar{margin-top:6px;font-size:18px;white-space:nowrap;overflow:hidden;color:var(--text);background:rgba(167,139,250,.08);border:1px solid rgba(167,139,250,.35);border-radius:12px;padding:10px 16px}
+.statebar b{color:var(--accent2);margin-right:10px}
+.statebar span{color:var(--muted);margin-left:10px}
+.route{margin-top:16px;font-size:20px;line-height:1.4;padding:12px 16px;border-radius:12px;background:rgba(52,211,153,.07);border:1px solid rgba(52,211,153,.35);color:var(--text)}
+.route b{color:var(--ok)}
+.route:empty{display:none}
+.disclaimer{margin-top:6px;font-size:18px;color:var(--muted);text-align:center}
+
+/* ---------- tecnologia e avaliação */
+.chips{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px}
+.chips span{font-size:22px;padding:10px 18px;border-radius:12px;background:var(--panel);border:1px solid var(--line)}
+.chips span b{color:var(--accent);font-weight:650}
+.base{display:flex;gap:28px;margin-top:26px}
+.base .card{flex:1;display:flex;align-items:center;gap:26px;padding:22px 30px}
+.base .big{font-size:64px;font-weight:800;color:var(--accent)}
+.base .lb{font-size:24px;color:var(--muted);line-height:1.3}
+.evals{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:24px;margin-top:26px}
+.evals .card{padding:24px 28px}
+.evals h4{font-size:26px;margin-bottom:6px}
+.evals .what{font-size:18px;color:var(--muted);margin-bottom:14px;line-height:1.35}
+.evals ul{list-style:none;font-size:22px;line-height:1.55}
+.evals li b{color:var(--text);font-size:25px}
+.evals li{color:var(--muted)}
+.res{display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:26px;margin-top:26px}
+.res .card{padding:28px 32px}
+.res .r1{border-color:rgba(56,189,248,.45)}
+.hl{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin-top:26px}
+.hl .card{display:flex;align-items:center;gap:26px;padding:20px 30px}
+.hl b{font-size:72px;font-weight:800;color:var(--accent);line-height:1}
+.hl span{font-size:26px;font-weight:650;line-height:1.3}
+.hl i{font-style:normal;font-size:19px;font-weight:500;color:var(--muted)}
+.res .m small{display:block;font-size:17px;color:#7f8fae;margin-top:2px}
+.res .expl{font-size:17px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:3px 12px;margin-left:10px;vertical-align:middle}
+.res2{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:30px}
+.res2 .card{padding:30px 36px}
+.res2 .r1{border-color:rgba(56,189,248,.45)}
+.res2 .rk{font-size:30px;font-weight:750;margin-bottom:8px}
+.res2 .m{display:flex;align-items:baseline;gap:22px;margin-top:14px}
+.res2 .m b{font-size:50px;font-weight:800;color:var(--accent);min-width:160px;flex:none}
+.res2 .m span{font-size:27px;color:var(--text)}
+.res2 .expl{font-size:18px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:3px 12px;margin-left:12px;vertical-align:middle}
+.res2 .grp{margin-top:18px;border-left:4px solid rgba(56,189,248,.45);padding-left:20px}
+.res2 .glbl{font-size:19px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.res2 .grp .m{margin-top:8px}
+.res .sg{font-size:18px;font-weight:700;color:var(--text);text-transform:uppercase;letter-spacing:.06em;margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+.res .rk{font-size:28px;font-weight:750}
+.res .ver{font-size:19px;color:var(--warn);margin:6px 0 18px}
+.res .m{display:flex;align-items:baseline;gap:18px;margin-top:8px}
+.res .card:not(.r1) .m b{min-width:150px}
+.res .m b{font-size:38px;font-weight:800;color:var(--accent);min-width:180px;flex:none}
+.res .m span{font-size:23px;color:var(--muted);line-height:1.3}
+.chips .kb{border-color:rgba(56,189,248,.45)}
+.lim u{text-decoration-color:var(--warn)}
+.lim{margin-top:30px;font-size:21px;color:var(--muted);display:flex;gap:16px;align-items:flex-start;line-height:1.45}
+.lim b{color:var(--warn);white-space:nowrap}
+
+/* ---------- demo */
+.demo{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;margin-top:50px}
+.demo .card{display:flex;flex-direction:column;padding:30px 30px 34px;min-height:400px}
+.demo .num{width:58px;height:58px;border-radius:16px;background:rgba(56,189,248,.14);color:var(--accent);font-size:32px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.demo .top{display:flex;justify-content:space-between;align-items:center}
+.demo .mode{font-size:19px;font-weight:700;padding:6px 14px;border-radius:999px}
+.demo .mode.live{color:var(--ok);background:rgba(52,211,153,.12)}
+.demo .mode.hist{color:var(--accent2);background:rgba(167,139,250,.14)}
+.demo .id{font-size:24px;color:var(--accent);font-weight:700;margin-top:24px;letter-spacing:.04em}
+.demo h3{font-size:33px;margin:10px 0 16px;line-height:1.15}
+.demo p{font-size:22px;color:var(--muted);line-height:1.45}
+.demo .path{margin-top:auto;font-size:18px;color:#7f8fae;padding-top:16px}
+.demo-actions{display:flex;align-items:center;gap:30px;margin-top:44px}
+.btn-sim{font:inherit;font-size:22px;font-weight:600;padding:16px 26px;border-radius:14px;border:1px solid var(--line);color:var(--muted);text-decoration:none;margin-left:18px;white-space:nowrap}
+.btn-open{font:inherit;font-size:28px;font-weight:700;padding:22px 38px;border-radius:16px;background:var(--accent);color:#0b1220;text-decoration:none;white-space:nowrap;display:inline-flex;gap:14px;align-items:center}
+.planb{font-size:23px;color:var(--muted);line-height:1.45}
+.planb b{color:var(--text)}
+
+/* ---------- futuro */
+.fut{display:grid;grid-template-columns:repeat(4,1fr);gap:22px;margin-top:56px}
+.fut .card{padding:38px 34px;min-height:340px;display:flex;flex-direction:column}
+.fut .ic{font-size:48px;line-height:1;color:var(--accent2)}
+.fut h3{font-size:34px;margin:22px 0 16px;line-height:1.15}
+.fut p{font-size:24px;color:var(--muted);line-height:1.45}
+.fut .why{margin-top:auto;padding-top:18px;font-size:20px;color:#8b99b7;border-top:1px solid var(--line)}
+
+/* ---------- barra inferior */
+#bar{position:absolute;left:0;right:0;bottom:0;height:84px;display:flex;align-items:center;justify-content:space-between;padding:0 110px;
+  border-top:1px solid rgba(255,255,255,.05);background:rgba(5,8,15,.35)}
+#bar .brand{font-size:19px;color:var(--muted);font-weight:600;letter-spacing:.04em}
+#bar .brand b{color:var(--text)}
+#dots{display:flex;gap:10px}
+#dots i{width:12px;height:12px;border-radius:50%;background:#2a3753;cursor:pointer}
+#dots i.on{background:var(--accent);width:34px;border-radius:6px}
+#bar .nav{display:flex;gap:10px;align-items:center}
+#bar button{font:inherit;font-size:20px;color:var(--text);background:#16223b;border:1px solid var(--line);border-radius:12px;padding:10px 18px;cursor:pointer}
+#bar #counter{font-size:19px;color:var(--muted);min-width:70px;text-align:center}
+#help{position:absolute;inset:0;background:rgba(5,8,15,.86);display:none;align-items:center;justify-content:center;z-index:5}
+#help.on{display:flex}
+#help .card{font-size:26px;line-height:1.9;min-width:820px}
+#help kbd{display:inline-block;min-width:44px;text-align:center;font-family:inherit;font-size:20px;padding:2px 10px;border-radius:8px;background:#22304d;border:1px solid #33425f;margin-right:8px}
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+
+<!-- ===================== 1. CAPA ===================== -->
+<section class="slide" id="s1" data-title="Capa">
+  <div class="kicker">Dell AI Agents Training · Apresentação final</div>
+  <h1 style="margin-top:28px">Incident Copilot</h1>
+  <div class="cover-line"></div>
+  <div class="proj">Projeto 4 — Assistente Inteligente de Incidentes com Post-Mortem</div>
+  <div class="prog">Sistema multiagente com RAG · LangGraph · PostgreSQL + pgvector · NVIDIA NIM</div>
+  <div class="team">André <span>&amp;</span> Marianela <span>· 18/12/2026</span></div>
+  <svg class="mark" width="420" height="420" viewBox="0 0 420 420" aria-hidden="true">
+    <defs><linearGradient id="cg" x1="0" x2="1"><stop offset="0" stop-color="#38bdf8"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs>
+    <g fill="none" stroke="url(#cg)" stroke-width="5" opacity=".9">
+      <path d="M110 110 L310 110 L310 310 L110 310 Z" opacity=".25"/>
+      <path d="M110 110 L310 110 M310 110 L310 310 M310 310 L110 310 M110 310 L110 110" stroke-dasharray="10 10"/>
+    </g>
+    <g fill="#131d33" stroke="url(#cg)" stroke-width="5">
+      <circle cx="110" cy="110" r="44"/><circle cx="310" cy="110" r="44"/><circle cx="310" cy="310" r="44"/><circle cx="110" cy="310" r="44"/>
+    </g>
+    <g font-family="Segoe UI,system-ui,sans-serif" font-size="30" font-weight="800" fill="#e8edf7" text-anchor="middle" dominant-baseline="middle">
+      <text x="110" y="112">T</text><text x="310" y="112">R</text><text x="310" y="312">D</text><text x="110" y="312">R</text>
+    </g>
+    <circle cx="210" cy="210" r="16" fill="#38bdf8"/>
+  </svg>
+</section>
+
+<!-- ===================== 2. PROBLEMA ===================== -->
+<section class="slide" id="s2" data-title="Problema de negócio">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:40px">
+    <div>
+      <div class="kicker">O problema de negócio</div><div class="ctx">Stratus Cloud Services — Contexto do problema proposto</div>
+      <h2>Diagnosticar consome a maior parte do incidente</h2>
+    </div>
+  </div>
+  <div class="kpis">
+    <div class="card kpi"><div class="num">47<small>min</small></div><div class="lbl">em média só para <b>diagnosticar a causa raiz</b>, antes de começar a remediar</div></div>
+    <div class="card kpi"><div class="num">500+</div><div class="lbl"><b>post-mortems fragmentados</b> em Confluence, Google Docs, Git e Slack, além de runbooks</div></div>
+    <div class="card kpi"><div class="num">~35%</div><div class="lbl">dos incidentes eram <b>variações de problemas já resolvidos</b>, sem o post-mortem encontrado a tempo</div></div>
+  </div>
+  <div class="card mttr">
+    <div class="head"><span>MTTR de incidentes P1 · <b>72 min</b></span><span>meta do SLA: <b style="color:var(--ok)">&lt; 30 min</b></span></div>
+    <div class="bar">
+      <div class="seg diag">47 min · diagnóstico</div>
+      <div class="seg rem">25 min · remediação</div>
+      <div class="goal"><span>meta 30 min</span></div>
+    </div>
+  </div>
+  <div class="pills">
+    <div class="p">Perda de conhecimento quando <b>SREs seniores saem</b></div>
+    <div class="p">Pressão de SLA: <b>P1 &lt; 30 min</b>, <b>P2 &lt; 2 h</b>, com multas</div>
+  </div>
+</section>
+
+<!-- ===================== 3. SOLUÇÃO ===================== -->
+<section class="slide" id="s3" data-title="Solução proposta">
+  <div class="kicker">A solução</div>
+  <h2>Um copiloto para a investigação, com fontes</h2>
+  <div class="sub">Sistema multiagente baseado em RAG sobre post-mortems públicos</div>
+  <div class="flow">
+    <div class="st"><div class="n">ENTRADA</div><h3>Incidente ou alerta</h3><p>O analista descreve o problema no chat, ou chega um alerta estruturado do monitoramento (na demo, um simulador).</p></div>
+    <div class="arr">→</div>
+    <div class="st"><div class="n">RECUPERAÇÃO</div><h3>Conhecimento histórico</h3><p>Busca semântica em <b style="color:var(--text)">212 post-mortems</b> públicos (2.387 trechos).</p></div>
+    <div class="arr">→</div>
+    <div class="st"><div class="n">AVALIAÇÃO</div><h3>As evidências bastam?</h3><p>Se não bastam, refina a busca ou pergunta ao analista.</p></div>
+    <div class="arr">→</div>
+    <div class="st out"><div class="n">SAÍDA</div><h3>Relatório</h3>
+      <ul><li>hipóteses de causa</li><li>nível de confiança</li><li>recomendações e verificações</li><li>links para as fontes</li></ul></div>
+  </div>
+  <div class="human"><span style="font-size:40px">👤</span><div><b>Apoia o analista, não o substitui.</b> Não executa remediação nem age sobre a infraestrutura, e pode emitir um relatório inconclusivo.</div></div>
+</section>
+
+<!-- ===================== 5. GRAFO ===================== -->
+<section class="slide" id="s5" data-title="Arquitetura multiagente">
+  <div class="kicker">Arquitetura multiagente · LangGraph</div>
+  <h2>4 agentes · estado compartilhado · rotas em código</h2>
+  <div class="gwrap">
+    <div class="gleft">
+      <div class="legend"><span><i class="lmain"></i>caminho principal</span><span><i class="lalt"></i>possibilidade</span><span class="ltxt">Representação didática dos caminhos possíveis</span></div>
+      <svg id="graph" viewBox="0 0 1260 670" preserveAspectRatio="xMidYMid meet" aria-label="Grafo do Incident Copilot">
+        <defs>
+          <filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#33425f"/></marker>
+          <marker id="ahAlt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#fbbf24"/></marker>
+          <marker id="ahOn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#38bdf8"/></marker>
+        </defs>
+        <!-- arestas -->
+        <g id="edges">
+          <path id="e_in_tri"  class="edge" d="M140,236 C156,236 148,288 163,288"/>
+          <path id="e_al_tri"  class="edge alt" d="M140,364 C156,364 148,312 163,312"/>
+          <path id="e_tri_res" class="edge" d="M347,300 L408,300"/>
+          <path id="e_res_dia" class="edge" d="M592,300 L653,300"/>
+          <path id="e_dia_rep" class="edge" d="M837,300 L890,300"/>
+          <path id="e_rep_out" class="edge" d="M1090,300 L1118,300"/>
+          <path id="e_res_rag" class="edge" d="M478,342 L478,452"/>
+          <path id="e_rag_res" class="edge" d="M522,452 L522,342"/>
+          <path id="e_tri_rel" class="edge alt" d="M255,342 L255,516"/>
+          <path id="e_rel_out" class="edge alt" d="M255,604 L255,628 Q255,642 269,642 L1166,642 Q1180,642 1180,628 L1180,334"/>
+          <path id="e_tri_ask" class="edge alt" d="M232,258 C232,160 290,92 388,92"/>
+          <path id="e_dia_ask" class="edge alt" d="M768,258 C768,160 710,92 612,92"/>
+          <path id="e_ask_in"  class="edge alt" d="M470,50 C410,2 84,6 75,206"/>
+          <path id="e_dia_res" class="edge alt" d="M772,342 C764,404 590,404 576,342"/>
+        </g>
+        <g id="elabels">
+          <text class="elabel" data-e="e_tri_res" x="378" y="282" text-anchor="middle">novo</text>
+          <text class="elabel" data-e="e_dia_rep" x="868" y="222" text-anchor="middle">basta ou</text>
+          <text class="elabel" data-e="e_dia_rep" x="868" y="244" text-anchor="middle">limite atingido</text>
+          <text class="elabel" data-e="e_res_rag" x="466" y="400" text-anchor="end">consulta</text>
+          <text class="elabel" data-e="e_rag_res" x="534" y="400">trechos</text>
+          <text class="elabel" data-e="e_tri_rel" x="268" y="440">já em investigação</text>
+          <text class="elabel" data-e="e_tri_ask" x="214" y="150" text-anchor="end">falta</text>
+          <text class="elabel" data-e="e_tri_ask" x="214" y="172" text-anchor="end">informação</text>
+          <text class="elabel" data-e="e_dia_ask" x="800" y="160">faltam dados</text>
+          <text class="elabel" data-e="e_dia_ask" x="800" y="182">do analista</text>
+          <text class="elabel" data-e="e_ask_in" x="624" y="40">← nova mensagem: grafo reexecutado do início</text>
+          <text class="elabel" data-e="e_dia_res" x="712" y="422" text-anchor="middle">refinar (até 3 rodadas)</text>
+          <text class="elabel" data-e="e_rel_out" x="720" y="630" text-anchor="middle">resposta montada em código</text>
+        </g>
+        <!-- nós -->
+        <g id="nodes">
+          <g class="node" id="n_entrada"><rect x="10" y="206" width="130" height="60" rx="30"/><text class="t" x="75" y="232" style="font-size:20px">Chat</text><text class="s" x="75" y="254" style="font-size:14px">síncrono</text></g>
+          <g class="node" id="n_alerta"><rect x="10" y="334" width="130" height="60" rx="30"/><text class="t" x="75" y="360" style="font-size:20px">Alerta</text><text class="s" x="75" y="382" style="font-size:13px">segundo plano</text></g>
+          <g class="node agent" id="n_triage"><rect x="163" y="258" width="184" height="84" rx="18"/><text class="badge" x="255" y="276">AGENTE 1</text><text class="t" x="255" y="306">Triage</text><text class="s" x="255" y="331">sintomas · triagem</text></g>
+          <g class="node agent" id="n_research"><rect x="408" y="258" width="184" height="84" rx="18"/><text class="badge" x="500" y="276">AGENTE 2</text><text class="t" x="500" y="306">Research</text><text class="s" x="500" y="331">busca no RAG</text></g>
+          <g class="node agent" id="n_diagnosis"><rect x="653" y="258" width="184" height="84" rx="18"/><text class="badge" x="745" y="276">AGENTE 3</text><text class="t" x="745" y="306">Diagnosis</text><text class="s" x="745" y="331">hipóteses · decide</text></g>
+          <g class="node agent" id="n_reporting"><rect x="890" y="258" width="200" height="84" rx="18"/><text class="badge" x="990" y="276">AGENTE 4</text><text class="t" x="990" y="306">Reporting</text><text class="s" x="990" y="331" style="font-size:15px">LLM + regras em código</text></g>
+          <g class="node" id="n_resposta"><rect x="1118" y="266" width="124" height="68" rx="34"/><text class="t" x="1180" y="292" style="font-size:20px">Resposta</text><text class="s" x="1180" y="316">no chat</text></g>
+          <g class="node human" id="n_ask"><rect x="388" y="50" width="224" height="84" rx="18"/><text class="t" x="500" y="80" style="font-size:24px">Pausa: analista</text><text class="s" x="500" y="111">interrupt() · perguntas</text></g>
+          <g class="node" id="n_related"><rect x="140" y="516" width="230" height="88" rx="18"/><text class="t" x="255" y="546" style="font-size:22px">Incidente</text><text class="t" x="255" y="574" style="font-size:22px">relacionado</text></g>
+          <g class="node rag" id="n_rag">
+            <path class="shape" d="M410,468 a90,16 0 0,0 180,0 a90,16 0 0,0 -180,0 L410,566 a90,16 0 0,0 180,0 L590,468"/>
+            <path d="M410,468 a90,16 0 0,0 180,0" fill="none" stroke="#33425f" stroke-width="2"/>
+            <text class="t" x="500" y="512" style="font-size:22px">Base RAG</text><text class="s" x="500" y="540">pgvector · 212 PMs</text>
+          </g>
+        </g>
+        <text id="runlbl" class="runlbl" x="1250" y="24" text-anchor="end"></text>
+        <circle id="token" r="10" cx="70" cy="300" style="display:none"/>
+      </svg>
+      <div class="statebar"><b>Estado compartilhado</b> descrição · sintomas · achados · hipóteses · relatório <span>— cada nó lê e escreve; agentes não conversam</span></div>
+      <div class="disclaimer">Não executa os agentes. Falha de qualquer agente → relatório inconclusivo.</div>
+    </div>
+    <div class="gright">
+      <div class="info">
+        <div class="meta"><span id="pathname">—</span><span id="stepno"></span></div>
+        <div class="progress" id="progress"></div>
+        <div id="stepkind" class="kind"></div>
+        <h3 id="steptitle">Pronto para iniciar</h3>
+        <p id="steptext">Avance passo a passo com ▶︎▏ ou reproduza com ▶.</p>
+        <div class="route" id="steproute"></div>
+        <div class="note" id="pathnote"></div>
+      </div>
+      <div class="ctrls">
+        <button id="bRestart" title="Reiniciar (R)">⟲</button>
+        <button id="bPrev" title="Passo anterior (B)">◀︎</button>
+        <button id="bPlay" class="primary" title="Iniciar / pausar (P)">▶ Iniciar</button>
+        <button id="bNext" title="Próximo passo (N)">▶︎▏</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 6. TECNOLOGIA E RESULTADOS ===================== -->
+<section class="slide" id="s6" data-title="Tecnologias e resultados">
+  <div class="kicker">Implementação e avaliação</div>
+  <h2>Tecnologias e resultados do projeto</h2>
+  <div class="hl">
+    <div class="card"><b>4</b><span>agentes especializados<br><i>Triage · Research · Diagnosis · Reporting</i></span></div>
+    <div class="card"><b>7</b><span>Agent Skills<br><i>Triage 1 · Research 3 · Diagnosis 1 · Reporting 2</i></span></div>
+    <div class="card"><b>212</b><span>post-mortems públicos<br><i>2.387 trechos indexados</i></span></div>
+  </div>
+  <div class="chips">
+    <span><b>LangGraph</b></span><span><b>NVIDIA NIM</b> Nemotron 3.5 Super</span><span><b>PostgreSQL + pgvector</b></span>
+    <span><b>Qwen3-Embedding</b> local</span><span><b>FastAPI</b></span><span><b>React + Vite</b></span><span><b>Docker Compose</b></span>
+  </div>
+  <div class="res2">
+    <div class="card r1">
+      <div class="rk">Avaliação experimental <span class="expl">exploratória</span></div>
+      <div class="m"><b>25/25</b><span>investigações concluídas sem falha técnica</span></div>
+      <div class="grp">
+        <div class="glbl">Baseline · 12 casos</div>
+        <div class="m"><b>11/12</b><span>incidente esperado recuperado</span></div>
+        <div class="m"><b>10/12</b><span>hipótese principal aceitável</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="rk">Testes automatizados <span class="expl" style="white-space:nowrap;font-size:15px">versão atual · sem chamadas reais ao LLM</span></div>
+      <div class="m"><b>39/39</b><span>suítes aprovadas</span></div>
+      <div class="m"><b>910/910</b><span>verificações aprovadas</span></div>
+      <div class="m"><b>137/137</b><span>snapshots aprovados</span></div>
+      <div class="m"><b>78/78</b><span>verificações da API aprovadas</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 7. DEMONSTRAÇÃO ===================== -->
+<section class="slide" id="s7" data-title="Demonstração">
+  <div class="kicker">Demonstração prática</div>
+  <h2>Quatro caminhos no sistema real</h2>
+  <div class="demo">
+    <div class="card"><div class="top"><div class="num">1</div><span class="mode live">● ao vivo</span></div><div class="id">DAN-104</div><h3>Diagnóstico completo com RAG</h3><p>Falha no armazenamento de objetos, descrita em inglês: hipóteses com confiança, remediação, prevenção e fontes.</p><div class="path">Triage → Research → Diagnosis → Reporting</div></div>
+    <div class="card"><div class="top"><div class="num">2</div><span class="mode live">● ao vivo</span></div><div class="id">Mesmo DAN-104</div><h3>Incidente relacionado</h3><p>Nova conversa sobre o mesmo problema: o Triage reconhece a investigação salva e oferece o botão para abri-la.</p><div class="path">Triage → investigação existente</div></div>
+    <div class="card"><div class="top"><div class="num">3</div><span class="mode live">● ao vivo</span></div><div class="id">DAN-116</div><h3>Investigação interativa em português</h3><p>Mensagem vaga: o sistema pede esclarecimentos e recupera evidências históricas em inglês.</p><div class="path">perguntas → nova execução → relatório</div></div>
+    <div class="card"><div class="top"><div class="num">4</div><span class="mode live">● ao vivo</span></div><div class="id">Alerta DNS</div><h3>Alerta estruturado</h3><p>O simulador envia um alerta P1 de falhas de DNS. O incidente aparece na lista de conversas, e o relatório é apresentado quando a investigação em segundo plano termina.</p><div class="path">alerta → segundo plano → relatório</div></div>
+  </div>
+  <div class="demo-actions">
+    <a class="btn-open" href="http://127.0.0.1:5173" target="_blank" rel="noopener">Abrir o Incident Copilot ↗</a>
+    <a class="btn-sim" href="http://127.0.0.1:8100" target="_blank" rel="noopener">Simulador de alertas ↗</a>
+    <div class="planb">Sistema em execução local · <b>127.0.0.1:5173</b> · simulador <b>127.0.0.1:8100</b></div>
+  </div>
+</section>
+
+<!-- ===================== 8. EVOLUÇÃO ===================== -->
+<section class="slide" id="s8" data-title="Evolução do Incident Copilot">
+  <div class="kicker">Próximos passos</div>
+  <h2>Evolução do Incident Copilot</h2>
+  <div class="fut">
+    <div class="card"><div class="ic">◎</div><h3>Qualidade do diagnóstico</h3><p>Aprimorar a recuperação de evidências, a validação das hipóteses e citações e o reconhecimento de investigações relacionadas.</p></div>
+    <div class="card"><div class="ic">∿</div><h3>Integração com observabilidade</h3><p>Análise integrada de logs, métricas e traces.</p></div>
+    <div class="card"><div class="ic">▤</div><h3>Expansão da base de conhecimento</h3><p>Incorporação de runbooks e post-mortems internos, com atualização contínua.</p></div>
+    <div class="card"><div class="ic">⏱</div><h3>Desempenho e continuidade</h3><p>Otimização da latência e retomada das investigações a partir do estado salvo.</p></div>
+  </div>
+</section>
+
+<!-- barra inferior -->
+<div id="bar">
+  <div class="brand"><b>Incident Copilot</b> · Projeto 4 · Dell AI Agents Training</div>
+  <div id="dots"></div>
+  <div class="nav">
+    <button id="bBack" title="Anterior (←)">← Anterior</button>
+    <span id="counter"></span>
+    <button id="bFwd" title="Próxima (→)">Próxima →</button>
+    <button id="bFull" title="Tela cheia (F)">⛶</button>
+    <button id="bHelp" title="Atalhos (?)">?</button>
+  </div>
+</div>
+
+<div id="help"><div class="card">
+  <div style="font-size:32px;font-weight:700;margin-bottom:10px">Atalhos</div>
+  <div><kbd>→</kbd><kbd>←</kbd> próxima / anterior tela (também PageDown / PageUp)</div>
+  <div><kbd>Home</kbd><kbd>End</kbd> primeira / última tela · <kbd>F</kbd> tela cheia</div>
+  <div style="margin-top:10px;color:var(--accent)">Na tela da arquitetura:</div>
+  <div><kbd>P</kbd> iniciar/pausar · <kbd>N</kbd> próximo passo · <kbd>B</kbd> passo anterior · <kbd>R</kbd> reiniciar</div>
+  <div style="margin-top:10px;color:var(--muted);font-size:22px">Pressione <kbd>?</kbd> ou <kbd>Esc</kbd> para fechar.</div>
+</div></div>
+
+</div></div>
+
+<script>
+(function(){
+"use strict";
+/* ------------------------------------------------ escala 16:9 */
+const stage=document.getElementById('stage');
+function fit(){const s=Math.min(innerWidth/1920,innerHeight/1080);stage.style.transform='scale('+s+')';}
+addEventListener('resize',fit);fit();
+
+/* ------------------------------------------------ navegação entre telas */
+const slides=[...document.querySelectorAll('.slide')];
+const dots=document.getElementById('dots');
+slides.forEach((s,i)=>{const d=document.createElement('i');d.title=s.dataset.title;d.onclick=()=>go(i);dots.appendChild(d);});
+let cur=0;
+function go(i){
+  i=Math.max(0,Math.min(slides.length-1,i));
+  if(slides[cur].id==='s5'&&i!==cur)G.pause();
+  slides.forEach((s,k)=>s.classList.toggle('active',k===i));
+  [...dots.children].forEach((d,k)=>d.classList.toggle('on',k===i));
+  cur=i;document.getElementById('counter').textContent=(i+1)+' / '+slides.length;
+  history.replaceState(null,'','#'+(i+1));
+}
+document.getElementById('bBack').onclick=()=>go(cur-1);
+document.getElementById('bFwd').onclick=()=>go(cur+1);
+function toggleFull(){if(!document.fullscreenElement)document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen().catch(()=>{});else document.exitFullscreen();}
+document.getElementById('bFull').onclick=toggleFull;
+const help=document.getElementById('help');
+document.getElementById('bHelp').onclick=()=>help.classList.toggle('on');
+help.onclick=()=>help.classList.remove('on');
+
+/* ------------------------------------------------ grafo animado */
+const PATHS=[
+ {name:'Caminhos possíveis de uma investigação',note:'Representação didática dos caminhos possíveis, não a execução literal de uma investigação.',steps:[
+  {n:'entrada',t:'Chat',x:'Mensagem do analista · processamento síncrono. O analista descreve o incidente em texto livre, e a API inicia uma execução do grafo.'},
+  {alt:1,mk:['e_al_tri'],n:'alerta',t:'Alerta estruturado',x:'Entrada alternativa: o alerta é aceito na hora, convertido em mensagem e investigado em segundo plano. Repetições recentes do mesmo alerta são agrupadas, sem nova investigação.',r:'chat ou alerta → o mesmo grafo.'},
+  {e:['e_in_tri'],n:'triage',t:'Triage',x:'Pelo chat ou pelo alerta, a investigação começa aqui. Extrai sintomas e serviço afetado, verifica se falta informação e compara o problema com as investigações salvas no banco.'},
+  {alt:1,e:['e_tri_ask','e_ask_in'],n:'ask',t:'Pedir esclarecimentos',x:'Se a descrição é vaga, o grafo pausa e devolve perguntas. Cada resposta do analista inicia uma nova execução do grafo, com a conversa inteira.',r:'falta informação → pausa (até 3 respostas).'},
+  {alt:1,e:['e_tri_rel','e_rel_out'],n:'related',t:'Investigação relacionada',x:'Se uma conversa salva trata do mesmo problema, a resposta indica essa investigação e oferece o botão para abri-la, sem nova pesquisa.',r:'mesmo problema já investigado → incidente relacionado.'},
+  {e:['e_tri_res','e_res_rag','e_rag_res'],n:'research',rag:1,t:'Research + RAG',x:'Problema novo: busca em duas etapas no pgvector, primeiro os post-mortems mais parecidos, depois os trechos de cada um.',r:'informação suficiente e problema novo → Research.'},
+  {e:['e_res_dia'],n:'diagnosis',t:'Diagnosis',x:'Formula hipóteses com nível de confiança e avalia se as evidências bastam para um diagnóstico.'},
+  {alt:1,e:['e_dia_res','e_res_rag','e_rag_res','e_res_dia'],n:'diagnosis',rag:1,t:'Refinar a pesquisa',x:'Se as evidências não bastam, o Diagnosis pede ao Research uma nova busca, mais direcionada.',r:'refinar e rodadas < 3 → Research.'},
+  {alt:1,e:['e_dia_ask','e_ask_in'],n:'ask',t:'Pedir dados ao analista',x:'Se faltam fatos que só o analista conhece, o Diagnosis faz perguntas. A resposta inicia uma nova execução do grafo.',r:'faltam dados do analista → pausa.'},
+  {e:['e_dia_rep'],n:'reporting',t:'Reporting',x:'O modelo escreve o relatório e regras em código validam fontes, links, confiança e tipo antes da entrega.',r:'evidência suficiente ou limites atingidos → Reporting.'},
+  {e:['e_rep_out'],n:'resposta',t:'Diagnóstico ou inconclusivo',x:'Diagnóstico com hipóteses, confiança e fontes, ou relatório inconclusivo quando a evidência não basta. A conversa e o registro de execução dos agentes ficam salvos no banco.'}]}
+];
+
+const $=id=>document.getElementById(id);
+const token=$('token');
+
+const G={p:0,i:-1,playing:false,anim:null,timer:null,speed:1,
+  select(k){this.pause();this.p=k;
+    $('pathname').textContent=PATHS[k].name;$('pathnote').textContent=PATHS[k].note;
+    const pr=$('progress');pr.innerHTML='';PATHS[k].steps.forEach(()=>pr.appendChild(document.createElement('i')));
+    this.render(-1);},
+  steps(){return PATHS[this.p].steps;},
+  render(i){ // estado instantâneo até o passo i
+    this.cancelAnim();this.i=i;
+    document.querySelectorAll('.edge').forEach(e=>{e.classList.remove('done','live','altdone','altlive');e.setAttribute('marker-end','url(#ah)');});
+    document.querySelectorAll('.elabel').forEach(l=>l.classList.remove('done','altl'));
+    document.querySelectorAll('.node').forEach(n=>n.classList.remove('active','visited'));
+    const st=this.steps();
+    for(let k=0;k<=i;k++){const s=st[k];(s.e||[]).forEach(id=>this.markEdge(id,s.alt));(s.mk||[]).forEach(id=>this.markEdge(id,1));
+      $('n_'+s.n).classList.add('visited');if(s.rag)$('n_rag').classList.add('visited');}
+    if(i>=0){const s=st[i];$('n_'+s.n).classList.add('active');this.placeToken(s.n);
+      $('steptitle').textContent=s.t;$('steptext').textContent=s.x;$('stepno').textContent='Passo '+(i+1)+' de '+st.length;
+      $('runlbl').textContent=s.run||'';G.route(s);}
+    else{token.style.display='none';$('steptitle').textContent='Pronto para iniciar';
+      $('steptext').textContent='Avance passo a passo com ▶︎▏ ou reproduza com ▶.';$('stepno').textContent='';$('runlbl').textContent='';$('steproute').innerHTML='';$('stepkind').textContent='';$('steptitle').classList.remove('alt');stage.classList.remove('altstep');}
+    [...$('progress').children].forEach((d,k)=>d.classList.toggle('on',k<=i));
+    $('bPrev').disabled=i<0;$('bNext').disabled=i>=st.length-1;this.updPlay();},
+  markEdge(id,alt){const e=$(id);if(e.classList.contains('done'))return;if(alt){e.classList.add('altdone');e.setAttribute('marker-end','url(#ahAlt)');document.querySelectorAll('.elabel[data-e="'+id+'"]').forEach(l=>l.classList.add('altl'));return;}else{e.classList.remove('altdone');e.classList.add('done');e.setAttribute('marker-end','url(#ahOn)');}
+    document.querySelectorAll('.elabel[data-e="'+id+'"]').forEach(l=>l.classList.add('done'));},
+  placeToken(n){const r=$('n_'+n).getBBox();token.style.display='';token.setAttribute('cx',r.x+r.width-4);token.setAttribute('cy',r.y+4);},
+  cancelAnim(){if(this.anim){cancelAnimationFrame(this.anim.raf);this.anim=null;}document.querySelectorAll('.edge.live').forEach(e=>e.classList.remove('live','altlive'));},
+  next(){ // anima até o próximo passo
+    const st=this.steps();
+    if(this.anim){const t=this.anim.target;this.render(t);return;}
+    if(this.i>=st.length-1){this.pause();return;}
+    const target=this.i+1,s=st[target];
+    const edges=(s.e||[]).slice();
+    if(!edges.length||this.speed===0){this.render(target);this.afterStep();return;}
+    // mostra o texto do próximo passo enquanto a mensagem viaja
+    document.querySelectorAll('.node.active').forEach(n=>n.classList.remove('active'));
+    $('steptitle').textContent=s.t;$('steptext').textContent=s.x;$('stepno').textContent='Passo '+(target+1)+' de '+st.length;$('runlbl').textContent=s.run||'';this.route(s);
+    const self=this;const a={target,raf:0};this.anim=a;token.style.display='';
+    let k=0;
+    function runEdge(){
+      if(self.anim!==a)return;
+      if(k>=edges.length){self.anim=null;self.render(target);self.afterStep();return;}
+      const id=edges[k],el=$(id),len=el.getTotalLength();el.classList.add('live');if(s.alt)el.classList.add('altlive');
+      if(id==='e_rag_res')$('n_rag').classList.add('active');
+      const dur=Math.max(420,Math.min(1400,len*4.2));const t0=performance.now();
+      function frame(now){if(self.anim!==a)return;const f=Math.min(1,(now-t0)/dur);const q=f<.5?2*f*f:1-Math.pow(-2*f+2,2)/2;
+        const pt=el.getPointAtLength(q*len);token.setAttribute('cx',pt.x);token.setAttribute('cy',pt.y);
+        if(f<1){a.raf=requestAnimationFrame(frame);}else{el.classList.remove('live','altlive');self.markEdge(id,s.alt);
+          if(id==='e_res_rag'){$('n_rag').classList.add('active','visited');}
+          if(id==='e_rag_res'){$('n_rag').classList.remove('active');}
+          k++;runEdge();}}
+      a.raf=requestAnimationFrame(frame);}
+    runEdge();},
+  route(s){$('steproute').innerHTML=s.r?'<b>Rota decidida em código:</b> '+s.r:'';$('stepkind').textContent=s.alt?'Possibilidade':'Caminho principal';$('stepkind').className=s.alt?'kind alt':'kind';$('steptitle').classList.toggle('alt',!!s.alt);stage.classList.toggle('altstep',!!s.alt);},
+  prev(){this.pause();if(this.i>=0)this.render(this.i-1);},
+  afterStep(){if(this.playing){clearTimeout(this.timer);
+    if(this.i>=this.steps().length-1){this.playing=false;this.updPlay();return;}
+    this.timer=setTimeout(()=>this.next(),1700);}},
+  play(){if(this.i>=this.steps().length-1)this.render(-1);this.playing=true;this.updPlay();if(!this.anim)this.next();},
+  pause(){this.playing=false;clearTimeout(this.timer);this.updPlay();},
+  toggle(){this.playing?this.pause():this.play();},
+  restart(){this.pause();this.render(-1);},
+  updPlay(){const b=$('bPlay');b.textContent=this.playing?'❚❚ Pausar':(this.i>=this.steps().length-1&&this.i>=0?'⟲ Repetir':(this.i<0?'▶ Iniciar':'▶ Continuar'));}
+};
+window.G=G;
+$('bPlay').onclick=()=>G.toggle();$('bNext').onclick=()=>{G.pause();G.next();};
+$('bPrev').onclick=()=>G.prev();$('bRestart').onclick=()=>G.restart();
+G.select(0);
+
+/* ------------------------------------------------ teclado */
+addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const k=e.key;
+  if(k==='?'){help.classList.toggle('on');return;}
+  if(k==='Escape'){help.classList.remove('on');return;}
+  if(k==='ArrowRight'||k==='PageDown'){e.preventDefault();go(cur+1);return;}
+  if(k==='ArrowLeft'||k==='PageUp'){e.preventDefault();go(cur-1);return;}
+  if(k==='Home'){go(0);return;} if(k==='End'){go(slides.length-1);return;}
+  if(k==='f'||k==='F'){toggleFull();return;}
+  if(slides[cur].id==='s5'){
+    if(k==='p'||k==='P'||k===' '){e.preventDefault();G.toggle();return;}
+    if(k==='n'||k==='N'){G.pause();G.next();return;}
+    if(k==='b'||k==='B'){G.prev();return;}
+    if(k==='r'||k==='R'){G.restart();return;}
+  }
+});
+
+/* ------------------------------------------------ estado inicial pelo endereço: #4  ou  #5/p3/k6 */
+const h=location.hash.slice(1).split('/');
+go((parseInt(h[0],10)||1)-1);
+h.slice(1).forEach(x=>{if(x[0]==='p')G.select(+x.slice(1)-1);if(x[0]==='k')G.render(+x.slice(1)-1);});
+
+/* ------------------------------------------------ autoteste (somente com ?selftest) */
+if(location.search.includes('selftest')){
+  const out=[];const ok=(c,m)=>out.push((c?'OK  ':'FAIL')+' '+m);
+  for(let i=0;i<slides.length;i++){go(i);ok(slides[i].classList.contains('active')&&document.querySelectorAll('.slide.active').length===1,'tela '+(i+1)+' '+slides[i].dataset.title);}
+  go(slides.findIndex(x=>x.id==='s5'));G.speed=0;
+  PATHS.forEach((p,pi)=>{G.select(pi);let n=0;while(G.i<p.steps.length-1&&n<50){G.next();n++;}
+    ok(G.i===p.steps.length-1&&document.querySelector('.node.active').id==='n_resposta','percurso '+(pi+1)+' chega à resposta em '+n+' passos');
+    p.steps.forEach(s=>(s.e||[]).forEach(id=>{if(!$(id))ok(false,'aresta inexistente '+id);}));
+    ok(['e_tri_ask','e_tri_rel','e_dia_res','e_dia_ask','e_ask_in','e_rel_out'].every(id=>$(id).classList.contains('altdone')),'possibilidades marcadas como alternativas');ok($('e_al_tri').classList.contains('altdone'),'entrada por alerta marcada como alternativa');
+    ok(['e_in_tri','e_tri_res','e_res_rag','e_rag_res','e_res_dia','e_dia_rep','e_rep_out'].every(id=>$(id).classList.contains('done')),'caminho principal completo sem reiniciar');
+    G.render(1);ok(stage.classList.contains('altstep')&&$('stepkind').textContent==='Possibilidade'&&$('e_al_tri').classList.contains('altdone'),'alerta como entrada alternativa');
+    G.render(3);ok(stage.classList.contains('altstep'),'passo de possibilidade identificado');
+    G.render(5);ok(!stage.classList.contains('altstep')&&$('n_research').classList.contains('active'),'retoma o caminho principal no Research');
+    G.render(p.steps.length-1);
+    G.prev();ok(G.i===p.steps.length-2,'voltar um passo');G.restart();ok(G.i===-1&&token.style.display==='none','reiniciar');});
+  G.speed=1;G.select(0);G.play();ok(G.playing&&G.anim===null&&G.i===0,'play inicia (passo sem aresta)');G.pause();ok(!G.playing,'pausa');
+  G.render(1);G.next();ok(G.anim!==null,'animação em curso');G.next();ok(G.anim===null&&G.i===2,'pular animação conclui o passo');
+  ok(slides.map(x=>x.dataset.title).join('|')==='Capa|Problema de negócio|Solução proposta|Arquitetura multiagente|Tecnologias e resultados|Demonstração|Evolução do Incident Copilot','ordem das telas');
+  go(0);dispatchEvent(new KeyboardEvent('keydown',{key:'End'}));dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));ok(cur===slides.length-1&&slides.length===7,'7 telas, sem tela após a última');
+  ok([...document.querySelectorAll('#s7 a')].map(a=>a.getAttribute('href')).join(' ')==='http://127.0.0.1:5173 http://127.0.0.1:8100','links da demo');
+  const pre=document.createElement('pre');pre.id='selftest';pre.textContent=out.join('\n');document.body.appendChild(pre);
+  document.title=(out.some(l=>l.startsWith('FAIL'))?'SELFTEST FAIL':'SELFTEST OK')+' '+out.length;
+}
+})();
+</script>
+</body>
+</html>
