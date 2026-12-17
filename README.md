@@ -157,43 +157,58 @@ As credenciais são lidas quando o processo começa: se mudar uma, reinicie.
 
 ## Como rodar
 
-Faça os passos na ordem, com o ambiente virtual ativado.
+O sistema tem **três programas ligados ao mesmo tempo**, cada um em seu próprio terminal. Primeiro faça a preparação (uma vez só); depois abra os terminais, na ordem da tabela:
 
-### 1. Dados (uma vez)
+| Quando | Terminal | O que roda | Fica em | Endereço |
+|---|---|---|---|---|
+| Uma vez | qualquer | banco de dados, carga dos dados e tabelas | raiz do repositório | — |
+| Sempre | **Terminal 1** | **API** (FastAPI) | raiz do repositório, ambiente virtual ativado | http://localhost:8000/docs |
+| Sempre | **Terminal 2** | **Interface** (React + Vite) | pasta `frontend/react` (não precisa do ambiente virtual) | http://localhost:5173 |
+| Opcional | **Terminal 3** | **Sistema de alertas** (demonstração) | raiz do repositório, ambiente virtual ativado | http://localhost:8100 |
 
-Os dados já estão no repositório, então **não é preciso coletar nem extrair nada**: só carregar no banco. Eles ficam no próprio repositório para facilitar o trabalho em equipe; em uma versão de produção ficariam em um armazenamento de objetos (por exemplo, S3).
+Não feche os terminais enquanto usa o sistema. Para desligar um programa, aperte **Ctrl + C** no terminal dele.
+
+### Preparação (uma vez)
+
+Em qualquer terminal, na raiz do repositório, com o ambiente virtual ativado. Os dados já estão no repositório, então **não é preciso coletar nem extrair nada**: só carregar no banco. Eles ficam no próprio repositório para facilitar o trabalho em equipe; em uma versão de produção ficariam em um armazenamento de objetos (por exemplo, S3).
 
 ```bash
-docker compose up -d                                      # banco PostgreSQL + pgvector
+docker compose up -d                                      # liga o banco PostgreSQL + pgvector (o Docker precisa estar aberto)
 python datasets/danluu-ingestion/scripts/embed.py         # carrega os 212 post-mortems e os vetores
+python -m api.db.init_db                                  # cria as tabelas das conversas (seguro repetir)
 ```
 
 > `embed.py` **apaga e recria** as tabelas `post_mortems` e `chunk`. As conversas da API (`incidents` e `messages`) não são tocadas.
 
 Para repetir a ingestão inteira (coleta, extração, limpeza, chunks e vetores), siga o guia [`datasets/danluu-ingestion/README.md`](datasets/danluu-ingestion/README.md).
 
-### 2. Aplicação
+### Terminal 1: a API
+
+Na raiz do repositório, com o ambiente virtual ativado:
 
 ```bash
-python -m api.db.init_db                  # cria as tabelas das conversas (seguro repetir)
-uvicorn api.main:app --reload             # API: http://localhost:8000/docs
+uvicorn api.main:app --reload
 ```
 
-Em outro terminal:
+Deixe esse terminal aberto. Quando aparecer `Application startup complete`, a API está no ar: abra http://localhost:8000/docs para ver a documentação (Swagger).
+
+### Terminal 2: a interface
+
+Abra um **novo terminal** (o Terminal 1 continua ligado):
 
 ```bash
 cd frontend/react
-npm install
+npm install        # só na primeira vez
 npm run dev
 ```
 
-Com a API e o frontend rodando, abra o chat em **http://localhost:5173**.
+Quando aparecer o endereço `http://localhost:5173`, abra-o no navegador: é o chat.
 
 Uma investigação leva de alguns segundos (incidente já em andamento ou pergunta ao analista) a alguns minutos, conforme as rodadas de pesquisa e o limite do NIM. Os textos da interface são em inglês.
 
-### 3. Sistema de alertas (opcional)
+### Terminal 3: o sistema de alertas (opcional)
 
-Para ver a entrada por alerta, com a API ligada, em um terceiro terminal (ambiente virtual ativado, na raiz do repositório):
+Para ver a entrada por alerta, abra um **terceiro terminal**, na raiz do repositório, com o ambiente virtual ativado. A API (Terminal 1) precisa estar ligada:
 
 ```bash
 python -m uvicorn alert_system.app:app --port 8100
