@@ -76,7 +76,7 @@ def build_graph(checkpointer=None, report=None, validate_report=None, related_in
     g.add_node("triage", triage_node)
     related = related_incident or reporting_related_node
 
-    def related_incident_step(state):  # Mari's node + one line in the trace
+    def related_incident_step(state):  
         start = time.time()
         out = related(state)
         rid = ((out.get("report") or {}).get("related_incident") or {}).get("incident_id")
