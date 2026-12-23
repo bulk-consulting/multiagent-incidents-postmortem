@@ -1,30 +1,31 @@
 """
-Templates de prompt do RAG (entrega 3.4).
+Prompt templates of the RAG (deliverable 3.4).
 
-Três partes:
-    SISTEMA            papel do modelo, regras de uso do contexto e de citação
-    montar_contexto()  formata os incidentes recuperados (resumo + trechos) com o ID de cada um
-    montar_pergunta()  junta a pergunta e o contexto na mensagem do usuário
+Three parts:
+    SYSTEM            role of the model, rules to use the context and to cite
+    build_context()   formats the retrieved incidents (summary + passages) with the ID of each one
+    build_question()  joins the question and the context in the user message
 
-Formato da resposta: SCHEMA_RESPOSTA, que o modelo preenche por meio de uma ferramenta
-obrigatória (ver rag/e3/llm.py). Assim a resposta já chega com as citações separadas, prontas para
-o grafo conferir se cada ID citado está mesmo no contexto.
+Format of the answer: ANSWER_SCHEMA, which the model fills through a mandatory tool (see rag/e3/llm.py). The answer
+arrives with the citations separated, ready for the graph to check that every cited ID is really in the context.
 
-Os postmortems vêm da web e são dados não confiáveis. O prompt manda tratar o contexto como
-dado, nunca como instrução (mitigação de prompt injection vinda do corpus).
+The post-mortems come from the web and are untrusted data. The prompt says to treat the context as data, never as
+instruction (mitigation of prompt injection coming from the corpus).
+
+The text sent to the model and the answer fields are in Portuguese on purpose: it is the version that was evaluated.
 """
 from __future__ import annotations
 
-# Histórico:
-#   v1 (2026-11-10)  primeira versão.
-#   v2 (2026-11-11)  contra a invenção vista na avaliação da v1: proíbe cálculos e generalizações
-#                    fora do texto, manda dizer quando a causa ou a correção não está descrita
-#                    (a regra 6 da v1 pedia "o que foi feito para resolver" sem essa ressalva) e
-#                    pede português correto, sem emojis nem repetir IDs/evidência no texto.
-#                    As duas versões ficam aqui para comparar (opção --prompt da avaliação).
-VERSAO = "v2"
+# History:
+#   v1 (2026-11-10)  first version.
+#   v2 (2026-11-11)  against the inventions seen in the evaluation of v1: forbids calculations and generalizations
+#                    outside the text, asks to say when the cause or the fix is not described (rule 6 of v1 asked
+#                    "what was done to solve it" without that reservation) and asks for correct Portuguese, without
+#                    emojis or repeating IDs/evidence in the text.
+#                    Both versions stay here to compare (option --prompt of the evaluation).
+VERSION = "v2"
 
-SISTEMA_V1 = """Você é um assistente de análise de incidentes de produção para times de SRE.
+SYSTEM_V1 = """Você é um assistente de análise de incidentes de produção para times de SRE.
 Você recebe uma pergunta e um CONTEXTO com postmortems públicos de incidentes anteriores, \
 recuperados de uma base histórica. Cada incidente tem um ID no formato [DAN-123].
 
@@ -45,7 +46,7 @@ foi feito para resolver.
 
 Ao terminar, registre a resposta com a ferramenta registrar_resposta."""
 
-SISTEMA_V2 = """Você é um assistente de análise de incidentes de produção para times de SRE.
+SYSTEM_V2 = """Você é um assistente de análise de incidentes de produção para times de SRE.
 Você recebe uma pergunta e um CONTEXTO com postmortems públicos de incidentes anteriores, \
 recuperados de uma base histórica. Cada incidente tem um ID no formato [DAN-123].
 
@@ -75,10 +76,10 @@ nível de evidência: eles vão nos campos próprios da ferramenta.
 
 Ao terminar, registre a resposta com a ferramenta registrar_resposta."""
 
-SISTEMAS = {"v1": SISTEMA_V1, "v2": SISTEMA_V2}
-SISTEMA = SISTEMAS[VERSAO]
+SYSTEMS = {"v1": SYSTEM_V1, "v2": SYSTEM_V2}
+SYSTEM = SYSTEMS[VERSION]
 
-SCHEMA_RESPOSTA = {
+ANSWER_SCHEMA = {
     "type": "object",
     "properties": {
         "resposta": {
@@ -101,43 +102,43 @@ SCHEMA_RESPOSTA = {
     "additionalProperties": False,
 }
 
-NOME_FERRAMENTA = "registrar_resposta"
-DESCRICAO_FERRAMENTA = "Registra a resposta final à pergunta, com os IDs dos incidentes citados e o nível de evidência."
+TOOL_NAME = "registrar_resposta"
+TOOL_DESCRIPTION = "Registra a resposta final à pergunta, com os IDs dos incidentes citados e o nível de evidência."
 
 
-def _id_curto(post_mortem_id: str) -> str:
+def short_id(post_mortem_id: str) -> str:
     """'danluu:DAN-137' -> 'DAN-137'."""
     return post_mortem_id.split(":", 1)[-1]
 
 
-def montar_contexto(recuperados: list[dict], max_chars_trecho: int = 1500) -> str:
-    """Formata a saída de busca.buscar() como blocos, um por incidente, na ordem de relevância."""
-    blocos = []
-    for r in recuperados:
-        linhas = [f"### [{_id_curto(r['post_mortem_id'])}] {r['company']} — {r['title']}",
-                  f"Fonte: {r['url']}"]
-        if r.get("resumo"):
-            linhas.append(f"Resumo: {r['resumo']}")
-        for d in r.get("detalhes", []):
-            texto = d["content"].strip()
-            if len(texto) > max_chars_trecho:
-                texto = texto[:max_chars_trecho].rsplit(" ", 1)[0] + " […]"
-            linhas.append(f"Trecho ({d['secao'] or 'sem seção'}):\n{texto}")
-        blocos.append("\n".join(linhas))
-    return "\n\n".join(blocos) if blocos else "(nenhum incidente recuperado)"
+def build_context(retrieved: list[dict], max_passage_chars: int = 1500) -> str:
+    """Formats the output of search.search() as blocks, one per incident, in order of relevance."""
+    blocks = []
+    for r in retrieved:
+        lines = [f"### [{short_id(r['post_mortem_id'])}] {r['company']} — {r['title']}",
+                 f"Fonte: {r['url']}"]
+        if r.get("summary"):
+            lines.append(f"Resumo: {r['summary']}")
+        for p in r.get("passages", []):
+            text = p["content"].strip()
+            if len(text) > max_passage_chars:
+                text = text[:max_passage_chars].rsplit(" ", 1)[0] + " […]"
+            lines.append(f"Trecho ({p['section'] or 'sem seção'}):\n{text}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) if blocks else "(nenhum incidente recuperado)"
 
 
-def montar_pergunta(pergunta: str, contexto: str) -> str:
-    return f"CONTEXTO:\n\n{contexto}\n\n---\n\nPERGUNTA: {pergunta}"
+def build_question(question: str, context: str) -> str:
+    return f"CONTEXTO:\n\n{context}\n\n---\n\nPERGUNTA: {question}"
 
 
-def correcao_citacoes(invalidos: list[str], validos: list[str]) -> str:
-    """Mensagem extra quando a resposta cita IDs que não estão no contexto."""
-    return (f"Sua resposta citou IDs que não estão no CONTEXTO: {', '.join(invalidos)}. "
-            f"Os únicos IDs válidos são: {', '.join(validos)}. "
+def citation_fix(invalid: list[str], valid: list[str]) -> str:
+    """Extra message when the answer cites IDs that are not in the context."""
+    return (f"Sua resposta citou IDs que não estão no CONTEXTO: {', '.join(invalid)}. "
+            f"Os únicos IDs válidos são: {', '.join(valid)}. "
             "Refaça a resposta citando apenas IDs válidos e registre-a de novo com a ferramenta registrar_resposta.")
 
 
-def mensagens(pergunta: str, contexto: str, versao: str = VERSAO) -> list[dict]:
-    return [{"role": "system", "content": SISTEMAS[versao]},
-            {"role": "user", "content": montar_pergunta(pergunta, contexto)}]
+def messages(question: str, context: str, version: str = VERSION) -> list[dict]:
+    return [{"role": "system", "content": SYSTEMS[version]},
+            {"role": "user", "content": build_question(question, context)}]

@@ -16,13 +16,13 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from agents.research import agent, prompts, tools
 from agents.triage.tests.checks import Checker
-from rag import limite_llm
+from rag import rate_limit
 
 checker = Checker()
-limite_llm.LLM_RPM = 10_000  # the fake model answers at once: no waiting for the calls-per-minute limit
+rate_limit.LLM_RPM = 10_000  # the fake model answers at once: no waiting for the calls-per-minute limit
 
 
-# ---------------------------------------------------------------- fake corpus (instead of rag/busca.py)
+# ---------------------------------------------------------------- fake corpus (instead of rag/search.py)
 
 def incident(n):
     i = f"DAN-{n:03d}"

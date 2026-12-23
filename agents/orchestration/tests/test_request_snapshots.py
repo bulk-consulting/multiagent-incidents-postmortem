@@ -10,7 +10,7 @@ Boundaries (see snapshot_harness.py), chosen because the refactor does not move 
     - the JSON body each agent sends on the wire to a fake LLM server on loopback (Triage, Diagnosis and Reporting through
       the shared HTTP client; Research through ChatNVIDIA, with the bound tools): system prompt, user messages, history,
       tool schemas, tool_choice, max_tokens, temperature, chat_template_kwargs, the corrections sent back, the retries;
-    - every call to rag.busca (query, number of documents and passages, excluded ids), in order;
+    - every call to rag.search (query, number of documents and passages, excluded ids), in order;
     - the public entry points: graph.build_graph (with the same checkpointer and serializer as the demo) and
       research_agent.run_agent; the Research demo (agents/research/demo.py) through its main();
     - how many times each SKILL.md is read (agents.shared.skill_loader.load_skill), so the frequency of the prompt assembly

@@ -44,10 +44,10 @@ from agents.reporting import agent as reporting_agent  # noqa: E402
 from agents.shared import redaction  # noqa: E402
 from agents.shared import llm_config as lc  # noqa: E402
 from agents.triage.tests.checks import Checker  # noqa: E402
-from rag import limite_llm  # noqa: E402
+from rag import rate_limit  # noqa: E402
 
 checker = Checker()
-limite_llm.LLM_RPM = 10_000
+rate_limit.LLM_RPM = 10_000
 FAKE_NIM, FAKE_DI = "nvapi-FAKENIMKEY0000000000", "FAKE-DEEPINFRA-KEY-123456"  # FAKE_DI: a historical key, still redacted
 NIM_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 REQUESTS: list[dict] = []

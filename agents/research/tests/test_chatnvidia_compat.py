@@ -8,7 +8,7 @@ It is a compatibility check of the LIBRARY, not of the project's clients (nothin
 validates:
     URL really used, authentication header, model id, temperature and max_tokens, tools and tool_choice on the wire, the whole
     tool cycle (tool request -> tool result -> final answer), reasoning_content, usage_metadata / finish_reason /
-    estimated_cost, the extra fields the library sends, and how an HTTP 429 looks to rag/limite_llm.eh_429.
+    estimated_cost, the extra fields the library sends, and how an HTTP 429 looks to rag/rate_limit.is_429.
 Until step 3 of the E7 refactor this was test_chatnvidia_compat_fake_deepinfra.py, against a DeepInfra-shaped endpoint
 (.../v1/openai), with the URL rewrite of the library, its workaround and reasoning_effort (at the tag e7-pre-refactor).
 
@@ -32,7 +32,7 @@ from langchain_core.tools import tool
 from pydantic import BaseModel, Field
 
 from agents.triage.tests.checks import Checker
-from rag import limite_llm
+from rag import rate_limit
 
 # the fake server is on loopback: no proxy may be used to reach it
 for _var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
@@ -291,11 +291,11 @@ try:
         info(f"{label}: {type(error).__name__ if error else 'no exception'}: {str(error)[:110]!r}")
     checker.check("every error status raises an exception, with one request only (ChatNVIDIA does not retry by itself)",
                   all(e is not None and n == 1 for e, n in errors.values()), str({k: (type(e).__name__, n) for k, (e, n) in errors.items()}))
-    checker.check("a 429 with a JSON body is recognised by rag/limite_llm.eh_429 (so the long waits apply)",
-                  errors["429 json"][0] is not None and limite_llm.eh_429(errors["429 json"][0]), str(errors["429 json"][0]))
+    checker.check("a 429 with a JSON body is recognised by rag/rate_limit.is_429 (so the long waits apply)",
+                  errors["429 json"][0] is not None and rate_limit.is_429(errors["429 json"][0]), str(errors["429 json"][0]))
     checker.check("a 429 with a plain-text body is recognised too",
-                  errors["429 text"][0] is not None and limite_llm.eh_429(errors["429 text"][0]), str(errors["429 text"][0]))
-    checker.check("a 401 is not mistaken for a 429", errors["401"][0] is not None and not limite_llm.eh_429(errors["401"][0]))
+                  errors["429 text"][0] is not None and rate_limit.is_429(errors["429 text"][0]), str(errors["429 text"][0]))
+    checker.check("a 401 is not mistaken for a 429", errors["401"][0] is not None and not rate_limit.is_429(errors["401"][0]))
 
     print("\nOnly the expected requests reached the fake server")
     chat_paths = {"/v1/chat/completions"}

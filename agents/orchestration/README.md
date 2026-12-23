@@ -74,7 +74,7 @@ multiagent_env/bin/python -I agents/orchestration/run.py "..." --memory
 
 Na primeira execução, o `run.py` cria as tabelas do checkpointer no banco. Tempo típico com o NIM gratuito: 2 a 3
 minutos para um caso conhecido; uns 6 minutos para um caso fora do corpus (3 rodadas de busca). Os avisos
-`429 (limite do NIM)` são normais: o `rag/limite_llm.py` espera e tenta de novo.
+`429 (NIM limit)` são normais: o `rag/rate_limit.py` espera e tenta de novo.
 
 Exemplos (25/11):
 - `DEMO-104`: mensagem vaga → o Triagem pergunta o serviço → pausa → retomada em outra execução → o Pesquisa

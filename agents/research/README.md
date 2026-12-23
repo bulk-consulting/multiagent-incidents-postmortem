@@ -105,7 +105,7 @@ Cada trecho traz `section`, `content`, `similarity` e `origin`: `similar` (veio 
 | `search_inside_incidents` | `searches`: até 3 itens `{post_mortem_id, query, why}` | os trechos de causa e correção de cada incidente |
 
 As duas devolvem um texto curto para o modelo e os dados completos para o `build_findings`
-(`response_format="content_and_artifact"`). A busca em si fica em `rag/busca.py` (busca em duas etapas no
+(`response_format="content_and_artifact"`). A busca em si fica em `rag/search.py` (busca em duas etapas no
 pgvector, da E3); as duas funções do topo de `tools.py` traduzem o resultado dela para os nomes em inglês.
 
 ## Configuração do modelo
@@ -125,7 +125,7 @@ explícito, sem fallback para o NIM (os experimentos estão na tag `e7-pre-refac
 | Arquivo | O que tem |
 |---|---|
 | `agent.py` | `run_agent`, o subgrafo (nós e roteamento), as duas garantias e a montagem dos achados |
-| `tools.py` | as duas ferramentas, a ponte com `rag/busca.py` e os limites de trechos por incidente |
+| `tools.py` | as duas ferramentas, a ponte com `rag/search.py` e os limites de trechos por incidente |
 | `prompts.py` | tudo o que o modelo lê: o prompt de sistema, o lembrete, as mensagens da 1ª rodada e do refinamento e o texto que as ferramentas devolvem |
 | `tests/` | teste do fluxo sem o modelo e sem o banco |
 | `demo.py` | demonstração passo a passo, em inglês (usada na apresentação da E4) |

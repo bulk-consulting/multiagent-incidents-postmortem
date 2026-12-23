@@ -8,10 +8,10 @@ conferir os agentes:**
 
 | Arquivo | Quem usa | Para quê |
 |---|---|---|
-| [busca.py](busca.py) | Agente Pesquisa (`agents/research/tools.py`) | a busca em duas etapas no pgvector (`buscar`) e a busca dentro de um post-mortem (`buscar_no_post_mortem`) |
-| [limite_llm.py](limite_llm.py) | Agentes Pesquisa e Diagnóstico | limite de chamadas por minuto ao NIM (`LLM_RPM` no `.env`, padrão 10) e espera longa quando o NIM devolve 429 |
+| [search.py](search.py) | Agente Pesquisa (`agents/research/tools.py`) | a busca em duas etapas no pgvector (`search`) e a busca dentro de um post-mortem (`search_in_post_mortem`) |
+| [rate_limit.py](rate_limit.py) | Agentes Pesquisa e Diagnóstico | limite de chamadas por minuto ao NIM (`LLM_RPM` no `.env`, padrão 10) e espera longa quando o NIM devolve 429 |
 
-A entrega da E3 (o pipeline `grafo.py`, `llm.py`, `prompts.py`, `ver_fluxo.py` e os testes em `avaliacao/` e
+A entrega da E3 (o pipeline `graph.py`, `llm.py`, `prompts.py`, `show_flow.py` e os testes em `avaliacao/` e
 `experimentos/`) fica em [e3/](e3/). Ela continua rodando (conferido em 30/11 com o modelo atual), mas não faz parte
 do sistema de agentes. Os resultados antigos em `e3/avaliacao/resultados/` citam os caminhos da época (`rag/grafo.py`).
 
@@ -21,13 +21,13 @@ Entregas da semana 3. Os comandos rodam a partir da raiz do repositório, com o 
 
 | Entrega | Onde | Comando |
 |---|---|---|
-| 3.1 Recuperação | [busca.py](busca.py) | `multiagent_env/bin/python -I rag/busca.py "pergunta"` |
+| 3.1 Recuperação | [search.py](search.py) | `multiagent_env/bin/python -I rag/search.py "pergunta"` |
 | 3.2 Integração com a LLM | [llm.py](e3/llm.py) | `multiagent_env/bin/python -I rag/e3/llm.py` |
-| 3.3 Pipeline de ponta a ponta | [grafo.py](e3/grafo.py) | `multiagent_env/bin/python -I rag/e3/grafo.py "pergunta"` |
-| 3.4 Prompts | [prompts.py](e3/prompts.py) | `rag/e3/grafo.py "pergunta" --mostrar-prompt` mostra o prompt montado |
-| 3.5 Testes qualitativos | [avaliacao/](e3/avaliacao/) | `multiagent_env/bin/python -I rag/e3/avaliacao/avaliar_qualitativo.py [--trechos 4] [--prompt v1\|v2]` |
+| 3.3 Pipeline de ponta a ponta | [graph.py](e3/graph.py) | `multiagent_env/bin/python -I rag/e3/graph.py "pergunta"` |
+| 3.4 Prompts | [prompts.py](e3/prompts.py) | `rag/e3/graph.py "pergunta" --show-prompt` mostra o prompt montado |
+| 3.5 Testes qualitativos | [avaliacao/](e3/avaliacao/) | `multiagent_env/bin/python -I rag/e3/avaliacao/evaluate_qualitative.py [--passages 4] [--prompt v1\|v2]` |
 
-Para ver o LangGraph trabalhando nó a nó (estado, reducers, aresta condicional, novas tentativas): `multiagent_env/bin/python -I rag/e3/ver_fluxo.py --simulado` (sem banco nem NIM) ou `rag/e3/ver_fluxo.py "pergunta"`.
+Para ver o LangGraph trabalhando nó a nó (estado, reducers, aresta condicional, novas tentativas): `multiagent_env/bin/python -I rag/e3/show_flow.py --simulated` (sem banco nem NIM) ou `rag/e3/show_flow.py "pergunta"`.
 
 ## Configuração do LLM
 
@@ -50,7 +50,7 @@ START → recuperar → montar_prompt → gerar → verificar_citacoes → END
                                       └── cita ID fora do contexto (no máximo 1 nova tentativa)
 ```
 
-- **recuperar:** busca em duas etapas ([busca.py](busca.py)) sobre as tabelas `post_mortems` e `chunk` da ingestão (`datasets/db/schema.sql`).
+- **recuperar:** busca em duas etapas ([search.py](search.py)) sobre as tabelas `post_mortems` e `chunk` da ingestão (`datasets/db/schema.sql`).
   - A pergunta vira vetor com o Qwen3-Embedding.
   - Primeiro vêm os 5 incidentes mais parecidos, comparando com o resumo e com o texto de cada um.
   - Depois, os 2 trechos mais parecidos de cada um desses incidentes.

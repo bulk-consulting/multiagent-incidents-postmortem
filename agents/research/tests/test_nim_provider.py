@@ -35,10 +35,10 @@ from agents.research import agent, tools  # noqa: E402
 from agents.shared import redaction  # noqa: E402
 from agents.shared import llm_config as lc  # noqa: E402
 from agents.triage.tests.checks import Checker  # noqa: E402
-from rag import limite_llm  # noqa: E402
+from rag import rate_limit  # noqa: E402
 
 checker = Checker()
-limite_llm.LLM_RPM = 10_000
+rate_limit.LLM_RPM = 10_000
 FAKE_NIM, FAKE_DI = "nvapi-FAKENIMKEY0000000000", "FAKE-DEEPINFRA-KEY-123456"  # FAKE_DI: a historical key, still redacted
 NIM_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 REQUESTS: list[dict] = []
@@ -161,7 +161,7 @@ try:
     except ConnectionError as error:
         raised = error
     checker.check("the exception is the same object, unchanged (the retries and the 429 recognition see what they always saw)",
-                  raised is leak and FAKE_DI in str(raised) and limite_llm.eh_429(Exception("[429] Too Many Requests")))
+                  raised is leak and FAKE_DI in str(raised) and rate_limit.is_429(Exception("[429] Too Many Requests")))
     checker.check("what the agent prints about the failure has the key removed", "[agent] failed" in out.getvalue()
                   and FAKE_DI not in out.getvalue() and "[REDACTED]" in out.getvalue(), out.getvalue())
     agent._llm = None

@@ -12,14 +12,14 @@ If the answer is not valid, the error goes back to the model and it tries again 
 Triage agent (agents/triage/agent.py).
 
 The agent has no tool: when the evidence is not enough, it asks the graph for a new search (refine_search) or for
-data from the analyst (ask_analyst). Every model call goes through rag/limite_llm.py (calls per minute + long waits
+data from the analyst (ask_analyst). Every model call goes through rag/rate_limit.py (calls per minute + long waits
 on HTTP 429).
 """
 from agents.diagnosis.prompts import system_prompt, user_message
 from agents.diagnosis.rules import check_based_on, decide, repeats
 from agents.diagnosis.schema import parse_diagnosis_answer
 from agents.shared.llm_client import call_llm_model
-from rag import limite_llm
+from rag import rate_limit
 
 MAX_TURNS = 3
 # Model settings, chosen in the test of 7 settings × 6 cases × 3 repetitions on the same findings
@@ -33,8 +33,8 @@ LLM_OPTIONS: dict = {"chat_template_kwargs": {"enable_thinking": False}}  # othe
 
 
 def _chat(messages):
-    return limite_llm.chamar(lambda: call_llm_model(messages, max_tokens=MAX_TOKENS, temperature=TEMPERATURE, **LLM_OPTIONS),
-                             aviso="diagnosis")
+    return rate_limit.call(lambda: call_llm_model(messages, max_tokens=MAX_TOKENS, temperature=TEMPERATURE, **LLM_OPTIONS),
+                             label="diagnosis")
 
 
 def run_agent(description, triage, findings, research_round=1, max_rounds=3, previous_requests=None):

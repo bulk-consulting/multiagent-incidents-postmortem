@@ -19,10 +19,10 @@ from agents.research import agent, prompts, tools
 from agents.shared import skill_loader
 from agents.shared.skill_loader import SkillError, load_skills
 from agents.triage.tests.checks import Checker
-from rag import limite_llm
+from rag import rate_limit
 
 checker = Checker()
-limite_llm.LLM_RPM = 10_000  # the fake model answers at once: no waiting for the calls-per-minute limit
+rate_limit.LLM_RPM = 10_000  # the fake model answers at once: no waiting for the calls-per-minute limit
 
 # The prompt of 2026-12-01 (the baseline of phase 0A). If the instructions are changed on purpose, update this hash and the
 # skills/base blocks together; this check exists so that it never changes by accident.

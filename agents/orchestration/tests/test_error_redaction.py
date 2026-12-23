@@ -9,7 +9,7 @@ Only made-up credentials are used (set in this process and restored at the end):
     3. main graph through the API service (api/services/incident_service.run_graph, read only): a Research failure and a
        Reporting failure that echo the secrets reach errors, trace, report_problems, report and the log masked
     4. the Research LLM call: the original exception object is raised unchanged (RetryPolicy and the HTTP 429
-       recognition read it), the printed line is masked; also for a 429 retried by rag/limite_llm
+       recognition read it), the printed line is masked; also for a 429 retried by rag/rate_limit
     5. texts shown only in the logs and the trace (masked before the cut), while what the model, the agents and the RAG
        receive keeps the original: the printed malformed tool call of the Research agent (the notice to the model is
        unchanged), the search request in the Research trace line (the search gets the original), the analyst's answer
@@ -55,7 +55,7 @@ from agents.triage.tests.checks import Checker  # noqa: E402
 from api import errors as api_errors  # noqa: E402
 from api.endpoints import incidents as incident_routes  # noqa: E402
 from api.services import incident_service  # noqa: E402
-from rag import limite_llm  # noqa: E402
+from rag import rate_limit  # noqa: E402
 
 checker = Checker()
 
@@ -73,7 +73,7 @@ def leaks(text: str) -> list[str]:
 
 saved_env = {k: os.environ.get(k) for k in ("NVIDIA_API_KEY", "DEEPINFRA_API_KEY")}
 saved = (redaction._secret_values, triage_node.run_agent, graph.run_research, graph.run_diagnosis, graph.run_reporting,
-         reporting_node_module.run_reporting_agent, research_agent.llm_with_tools, time.sleep, limite_llm.LLM_RPM,
+         reporting_node_module.run_reporting_agent, research_agent.llm_with_tools, time.sleep, rate_limit.LLM_RPM,
          research_agent._call_llm, graph.interrupt, reporting_agent_module.call_llm_model)
 try:
     os.environ["NVIDIA_API_KEY"], os.environ["DEEPINFRA_API_KEY"] = NIM_KEY, DI_KEY
@@ -168,11 +168,11 @@ try:
     checker.check("the API log: no secret", not leaks(log_text), str(leaks(log_text)))
 
     print("\n4. The Research LLM call: the original exception goes up unchanged, the printed line is masked")
-    time.sleep, limite_llm.LLM_RPM = (lambda _seconds: None), 1_000_000  # no real wait for the 429 retries
+    time.sleep, rate_limit.LLM_RPM = (lambda _seconds: None), 1_000_000  # no real wait for the 429 retries
 
     for name, error_text, calls_expected in (("HTTP 500", echo, 1),
-                                             ("HTTP 429 (retried by rag/limite_llm)", f"[429] Too Many Requests; {echo}",
-                                              len(limite_llm.ESPERAS_429) + 1)):
+                                             ("HTTP 429 (retried by rag/rate_limit)", f"[429] Too Many Requests; {echo}",
+                                              len(rate_limit.WAITS_429) + 1)):
         raised_by_model = []
 
         class FailingModel:
@@ -192,7 +192,7 @@ try:
                       caught is not None and caught is raised_by_model[-1] and str(caught) == error_text
                       and len(raised_by_model) == calls_expected, f"{len(raised_by_model)} calls")
         checker.check(f"{name}: the HTTP 429 recognition reads the original text as before",
-                      limite_llm.eh_429(caught) == ("[429]" in error_text))
+                      rate_limit.is_429(caught) == ("[429]" in error_text))
         checker.check(f"{name}: the printed line is masked", "[agent] failed" in printed.getvalue()
                       and not leaks(printed.getvalue()), printed.getvalue()[-200:])
     print("\n5. Texts shown only in the logs and the trace: masked before the cut; the model, the agents and the RAG get the original")
@@ -400,7 +400,7 @@ try:
                       str(leaks(log_text)) + str(fragments(DB_PASSWORD, log_text)))
 finally:
     (redaction._secret_values, triage_node.run_agent, graph.run_research, graph.run_diagnosis, graph.run_reporting,
-     reporting_node_module.run_reporting_agent, research_agent.llm_with_tools, time.sleep, limite_llm.LLM_RPM,
+     reporting_node_module.run_reporting_agent, research_agent.llm_with_tools, time.sleep, rate_limit.LLM_RPM,
      research_agent._call_llm, graph.interrupt, reporting_agent_module.call_llm_model) = saved
     for key, value in saved_env.items():
         if value is None:
