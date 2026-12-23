@@ -5,14 +5,17 @@ export default function Sources({ report }) {
     return null;
   }
 
-  // The same post-mortem can be the source of two causes. We show it only once.
+  // The same post-mortem can be the source of two causes. We show it only once,
+  // with the highest confidence among those causes (example: "low" and "medium" shows "medium").
+  const rank = { low: 1, medium: 2, high: 3 };
   const sources = [];
-  const seenUrls = [];
   for (const cause of report.causes) {
     for (const source of cause.sources) {
-      if (!seenUrls.includes(source.url)) {
-        seenUrls.push(source.url);
-        sources.push(source);
+      const shown = sources.find((item) => item.url === source.url);
+      if (!shown) {
+        sources.push({ ...source, confidence: cause.confidence });
+      } else if (rank[cause.confidence] > rank[shown.confidence]) {
+        shown.confidence = cause.confidence;
       }
     }
   }
@@ -30,7 +33,8 @@ export default function Sources({ report }) {
           <li key={source.url}>
             <a href={source.url} target="_blank" rel="noreferrer">
               {source.post_mortem_id} — {source.title}
-            </a>
+            </a>{" "}
+            <span className={`confidence confidence-${source.confidence}`}>confidence: {source.confidence}</span>
           </li>
         ))}
       </ul>
