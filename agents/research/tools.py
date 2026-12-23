@@ -10,8 +10,8 @@ Each tool returns two things (response_format="content_and_artifact"):
     artifact  the full data (passages, similarity, queries made), which the build_findings node uses
               to build the agent's output; the LLM does not need to read all of it
 
-The search itself is in rag/busca.py (the E3 RAG, written in Portuguese). The two functions at the top
-of this file are the only bridge to it: they translate its results to the English keys used here.
+The search itself is in rag/search.py (the E3 RAG). The two functions at the top of this file are the only
+bridge to it: they keep from its results only what the agent uses.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from langgraph.prebuilt import InjectedState
 from pydantic import BaseModel, Field
 
 from agents.research import prompts
-from rag import busca
+from rag import search
 
 # Limits of each tool call
 MAX_POST_MORTEMS_PER_CALL = 3   # search_inside_incidents: incidents per call
@@ -63,31 +63,31 @@ def normalize_id(raw: str) -> str:
     return short_id(str(raw).strip().upper())
 
 
-# ---------------------------------------------------------------- bridge to rag/busca.py
+# ---------------------------------------------------------------- bridge to rag/search.py
 
 def _passage(found: dict) -> dict:
-    return {"section": found.get("secao", ""), "content": found["content"], "similarity": found["similaridade"]}
+    return {"section": found.get("section", ""), "content": found["content"], "similarity": found["similarity"]}
 
 
 def search_post_mortems(query: str, n_docs: int, n_passages: int, exclude: list[str] | None = None) -> list[dict]:
-    """Incidents similar to the query (two-step search in pgvector), with English keys."""
+    """Incidents similar to the query (two-step search in pgvector)."""
     post_mortems = []
     exclude = sorted(set(exclude or []))
-    for found in busca.buscar(query, n_docs, n_passages, excluir=exclude):
-        best = found.get("melhor_chunk") or {}
+    for found in search.search(query, n_docs, n_passages, exclude=exclude):
+        best = found.get("best_chunk") or {}
         post_mortems.append({
             "post_mortem_id": short_id(found["post_mortem_id"]), "company": found["company"], "title": found["title"],
-            "url": found.get("url"), "summary": found.get("resumo") or "", "similarity": found["similaridade"],
-            "best_chunk": {"type": "summary" if best.get("tipo") == "resumo" else "text",
-                           "section": best.get("secao", ""), "content": best.get("content", "")},
-            "passages": [_passage(chunk) for chunk in found.get("detalhes", [])],
+            "url": found.get("url"), "summary": found.get("summary") or "", "similarity": found["similarity"],
+            "best_chunk": {"type": "summary" if best.get("type") == "summary" else "text",
+                           "section": best.get("section", ""), "content": best.get("content", "")},
+            "passages": [_passage(chunk) for chunk in found.get("passages", [])],
         })
     return post_mortems
 
 
 def search_in_post_mortem(post_mortem_id: str, query: str, n: int) -> list[dict]:
-    """The n passages of one incident most similar to the query, with English keys."""
-    return [_passage(chunk) for chunk in busca.buscar_no_post_mortem(post_mortem_id, query, n)]
+    """The n passages of one incident most similar to the query."""
+    return [_passage(chunk) for chunk in search.search_in_post_mortem(post_mortem_id, query, n)]
 
 
 def known_ids(state: dict) -> set[str]:

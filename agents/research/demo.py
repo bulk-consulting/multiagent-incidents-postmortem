@@ -131,7 +131,7 @@ def main() -> None:
         "LangGraph · LLM: NVIDIA NIM nemotron-3.5-super-vl · pgvector (2,494 passages, 212 post-mortems)\n\n"
         f"[bold]Analyst:[/] [white]{description}[/]", border_style="cyan"))
     console.print("[dim]loading the embedding model…[/]")
-    agent.tools.busca.vetorizar("warm-up")
+    agent.tools.search.embed("warm-up")
 
     start, call = time.time(), 0
     entry = {"description": description, "symptoms": [], "search_request": ""}

@@ -41,7 +41,7 @@ from langgraph.types import RetryPolicy
 
 from agents.research import prompts, tools
 from agents.shared import llm_config, redaction
-from rag import limite_llm  # calls per minute and long waits on HTTP 429
+from rag import rate_limit  # calls per minute and long waits on HTTP 429
 
 N_REFINEMENT_CANDIDATES = 10  # NEW incidents the LLM reads in a refinement (title and summary of each one)
 N_REFINEMENT_REVISIT = 3      # incidents only listed (never deepened) in an earlier round that can come back, the best for the request
@@ -221,11 +221,11 @@ def _call_with_retry(history: list) -> tuple[AIMessage, list[dict], list[HumanMe
 
 
 def _call_llm(history: list) -> tuple[AIMessage, dict]:
-    """One LLM call (through rag/limite_llm.py) and its entry in state["llm_calls"] (never in the messages sent to
-    the model): the seconds, with limite_llm's waits, and the tool calls asked for."""
+    """One LLM call (through rag/rate_limit.py) and its entry in state["llm_calls"] (never in the messages sent to
+    the model): the seconds, with rate_limit's waits, and the tool calls asked for."""
     start = time.time()
     try:
-        msg = limite_llm.chamar(lambda: llm_with_tools().invoke(history), aviso="research agent")
+        msg = rate_limit.call(lambda: llm_with_tools().invoke(history), label="research agent")
     except Exception as e:
         # the message is printed with the known secrets removed (a provider error can echo what it received); the exception itself
         # is raised unchanged, so the retries and the 429 recognition do not change

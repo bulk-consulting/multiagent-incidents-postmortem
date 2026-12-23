@@ -1,4 +1,4 @@
-"""A fake pgvector database for rag/busca.py and the reference copy of busca.py before the chunk_id change
+"""A fake pgvector database for rag/search.py and the reference copy of busca.py before the chunk_id change
 (fixtures/busca_reference_abb7221.py.txt). No database, no embedding model.
 
     reference, busca = load()   # both modules wired to the fake database
@@ -39,7 +39,7 @@ class FakeCursor:
         if "DISTINCT ON" in sql:  # ETAPA1: best chunk per post-mortem, ordered by id
             best = {}
             for c in CHUNKS:
-                if c[0] in params["excluir"]:
+                if c[0] in params.get("exclude", params.get("excluir")):
                     continue
                 if c[0] not in best or c[4] > best[c[0]][4]:
                     best[c[0]] = c
@@ -70,11 +70,25 @@ class FakeConnection:
         return FakeCursor()
 
 
+def to_english(value):
+    """Renames the Portuguese keys and values of the reference results to the names rag/search.py uses now."""
+    keys = {"resumo": "summary", "melhor_chunk": "best_chunk", "tipo": "type", "secao": "section",
+            "similaridade": "similarity", "detalhes": "passages", "conteudo_original": "original_content"}
+    if isinstance(value, list):
+        return [to_english(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    out = {keys.get(k, k): to_english(v) for k, v in value.items()}
+    if "type" in out:
+        out["type"] = {"resumo": "summary", "texto": "text"}[out["type"]]
+    return out
+
+
 def load():
-    """(reference busca of abb7221, current rag.busca), both reading the fake database."""
-    from rag import busca
-    for module in (reference, busca):
-        module.vetorizar = lambda text: [0.0]
+    """(reference busca of abb7221, current rag.search), both reading the fake database."""
+    from rag import search
+    reference.vetorizar = search.embed = lambda text: [0.0]
+    for module in (reference, search):
         module.register_vector = lambda con: None
         module.psycopg.connect = lambda *a, **k: FakeConnection()
-    return reference, busca
+    return reference, search

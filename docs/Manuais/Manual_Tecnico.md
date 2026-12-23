@@ -199,7 +199,7 @@ README de cada agente: [Triage](../../agents/triage/README.md), [Research](../..
 
 **Embeddings:** `Qwen3-Embedding-0.6B`, 1024 dimensões, local. As consultas recebem uma instrução de tarefa; os chunks não. A busca lê até 1024 tokens por chunk.
 
-**Busca em duas etapas** (`rag/busca.py`):
+**Busca em duas etapas** (`rag/search.py`):
 1. Compara a consulta com todos os chunks e ranqueia os post-mortems pelo melhor chunk de cada um.
 2. Dentro desses post-mortems, devolve os trechos de texto mais parecidos.
 

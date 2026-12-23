@@ -6,14 +6,14 @@ and must give the same results after the HTTP client moved to agents/shared/llm_
     HTTP client (Triage, Diagnosis, Reporting)   ATTEMPTS = 3 requests, WAIT_SECONDS = 15 between them, timeout 15 s to
                                                  connect / 300 s to read; retried: network errors (timeouts included),
                                                  HTTP 429, HTTP 5xx, HTTP 200 without "choices"; any other 4xx at once
-    rag/limite_llm.py (Diagnosis, Research)      at most LLM_RPM calls in any 60 s window (the next one waits its turn);
+    rag/rate_limit.py (Diagnosis, Research)      at most LLM_RPM calls in any 60 s window (the next one waits its turn);
                                                  on a 429, waits 30, 60, 120, 120, 120 s (x a random factor in 0.9-1.2),
                                                  up to 6 tries; any other error at once
-    Diagnosis    limite_llm around the HTTP client: a 429 that lasts gives 6 x 3 = 18 requests
-    Triage, Reporting   the HTTP client alone (no limite_llm)
-    Research     limite_llm around ChatNVIDIA, and the RetryPolicy of its agent node (3 attempts, 15 s, x2, jitter)
+    Diagnosis    rate_limit around the HTTP client: a 429 that lasts gives 6 x 3 = 18 requests
+    Triage, Reporting   the HTTP client alone (no rate_limit)
+    Research     rate_limit around ChatNVIDIA, and the RetryPolicy of its agent node (3 attempts, 15 s, x2, jitter)
 
-time.sleep, time.monotonic (rag/limite_llm) and random.uniform are replaced by a fake clock; httpx.post by a script.
+time.sleep, time.monotonic (rag/rate_limit) and random.uniform are replaced by a fake clock; httpx.post by a script.
 
 Run from the repository root:
     multiagent_env/bin/python -m agents.shared.offline_guard agents.shared.tests.test_llm_retry_policy
@@ -28,7 +28,7 @@ from agents.research import agent as research_agent
 from agents.triage import agent as triage_agent
 from agents.shared import llm_client as client
 from agents.triage.tests.checks import Checker
-from rag import limite_llm
+from rag import rate_limit
 
 checker = Checker()
 URL = "http://fake-llm.invalid/v1"
@@ -65,9 +65,9 @@ class Script:
 
 
 CLOCK = Clock()
-saved = (time.sleep, time.monotonic, httpx.post, limite_llm.random.uniform, limite_llm.LLM_RPM,
+saved = (time.sleep, time.monotonic, httpx.post, rate_limit.random.uniform, rate_limit.LLM_RPM,
          client.API_KEY, client.BASE_URL, client.CONFIG_ERROR)
-FACTORS = []  # the arguments of every random.uniform call of limite_llm
+FACTORS = []  # the arguments of every random.uniform call of rate_limit
 
 
 def uniform(low, high):
@@ -82,8 +82,8 @@ def fresh(outcomes, rpm=1_000_000):
     time.sleep, time.monotonic = CLOCK.sleep, CLOCK.monotonic
     script = Script(outcomes)
     httpx.post = script.post
-    limite_llm._chamadas.clear()
-    limite_llm.LLM_RPM = rpm
+    rate_limit._calls.clear()
+    rate_limit.LLM_RPM = rpm
     FACTORS.clear()
     return script
 
@@ -101,7 +101,7 @@ def call():
 
 try:
     client.API_KEY, client.BASE_URL, client.CONFIG_ERROR = "fake-key-not-a-secret", URL, None
-    limite_llm.random.uniform = uniform
+    rate_limit.random.uniform = uniform
 
     print("HTTP client: the constants")
     checker.check("ATTEMPTS = 3 and WAIT_SECONDS = 15", client.ATTEMPTS == 3 and client.WAIT_SECONDS == 15)
@@ -144,29 +144,29 @@ try:
     reply, error = outcome_of(call)
     checker.check("a 503, then an answer: 2 requests, 1 wait", reply is not None and len(script.requests) == 2 and CLOCK.sleeps == [15])
 
-    print("\nrag/limite_llm.py: the calls-per-minute window")
-    checker.check("the 429 waits are 30, 60, 120, 120, 120 s", limite_llm.ESPERAS_429 == (30, 60, 120, 120, 120))
+    print("\nrag/rate_limit.py: the calls-per-minute window")
+    checker.check("the 429 waits are 30, 60, 120, 120, 120 s", rate_limit.WAITS_429 == (30, 60, 120, 120, 120))
     fresh([], rpm=3)
     waits = []
     for _ in range(3):  # calls at t = 1000, 1010 and 1020
-        waits.append(limite_llm.esperar_vez())
+        waits.append(rate_limit.wait_turn())
         CLOCK.now += 10
     CLOCK.now -= 10
     checker.check("LLM_RPM = 3: the first 3 calls do not wait", waits == [0.0, 0.0, 0.0] and CLOCK.sleeps == [])
-    fourth = limite_llm.esperar_vez()
+    fourth = rate_limit.wait_turn()
     checker.check("the 4th (t = 1020) waits until the 1st leaves the 60 s window: 60 - 20 + 0.05 s",
                   CLOCK.sleeps == [40.05] and round(fourth, 3) == 40.05, str(CLOCK.sleeps))
-    fifth = limite_llm.esperar_vez()
+    fifth = rate_limit.wait_turn()
     checker.check("the 5th, right after, waits for the 2nd to leave (t = 1070.05): 10 s",
-                  round(fifth, 3) == 10.0 and len(limite_llm._chamadas) == 3, f"{fifth} {CLOCK.sleeps}")
+                  round(fifth, 3) == 10.0 and len(rate_limit._calls) == 3, f"{fifth} {CLOCK.sleeps}")
     CLOCK.now += 61
-    checker.check("after a quiet minute, no wait", limite_llm.esperar_vez() == 0.0)
+    checker.check("after a quiet minute, no wait", rate_limit.wait_turn() == 0.0)
     fresh([], rpm=2)
-    burst = [limite_llm.esperar_vez() for _ in range(3)]
+    burst = [rate_limit.wait_turn() for _ in range(3)]
     checker.check("calls at the same instant (LLM_RPM = 2): the 3rd waits 60.05 s, and both earlier ones leave together",
-                  [round(w, 3) for w in burst] == [0.0, 0.0, 60.05] and len(limite_llm._chamadas) == 1)
+                  [round(w, 3) for w in burst] == [0.0, 0.0, 60.05] and len(rate_limit._calls) == 1)
 
-    print("\nrag/limite_llm.py: 429")
+    print("\nrag/rate_limit.py: 429")
     fresh([])
     tries = []
 
@@ -174,12 +174,12 @@ try:
         tries.append(CLOCK.now)
         raise RuntimeError("The model call failed 3 times. Last problem: HTTP 429: rate")
 
-    _, error = outcome_of(lambda: limite_llm.chamar(always_429, aviso="test"))
+    _, error = outcome_of(lambda: rate_limit.call(always_429, label="test"))
     checker.check("a lasting 429: 6 tries, waits 30, 60, 120, 120, 120 s, then the same error",
                   len(tries) == 6 and CLOCK.sleeps == [30, 60, 120, 120, 120] and "HTTP 429" in str(error))
     checker.check("each wait x random.uniform(0.9, 1.2)", FACTORS == [(0.9, 1.2)] * 5)
     for text in ("[429] Too Many Requests", "Too Many Requests", "HTTP 429: x"):
-        checker.check(f"recognized as a 429: {text!r}", limite_llm.eh_429(Exception(text)))
+        checker.check(f"recognized as a 429: {text!r}", rate_limit.is_429(Exception(text)))
     fresh([])
     tries.clear()
 
@@ -187,22 +187,22 @@ try:
         tries.append(1)
         raise RuntimeError("HTTP 401: invalid key")
 
-    _, error = outcome_of(lambda: limite_llm.chamar(other_error))
+    _, error = outcome_of(lambda: rate_limit.call(other_error))
     checker.check("any other error: 1 try, no wait", tries == [1] and CLOCK.sleeps == [] and "401" in str(error))
 
     print("\nThe paths of the agents")
     script = fresh([(429, {"error": "rate"})] * 30)
     _, error = outcome_of(lambda: diagnosis_agent._chat([{"role": "user", "content": "x"}]))
     expected = [15, 15, 30, 15, 15, 60, 15, 15, 120, 15, 15, 120, 15, 15, 120, 15, 15]
-    checker.check("Diagnosis, a lasting 429: limite_llm around the HTTP client, 6 x 3 = 18 requests, these waits",
+    checker.check("Diagnosis, a lasting 429: rate_limit around the HTTP client, 6 x 3 = 18 requests, these waits",
                   len(script.requests) == 18 and CLOCK.sleeps == expected and "HTTP 429" in str(error), f"{CLOCK.sleeps}")
     script = fresh([(500, {"error": "x"})] * 3 + [(200, OK)])
     reply, _ = outcome_of(lambda: diagnosis_agent._chat([{"role": "user", "content": "x"}]))
-    checker.check("Diagnosis, 3 HTTP 500 then an answer: not a 429, so limite_llm does not try again (3 requests)",
+    checker.check("Diagnosis, 3 HTTP 500 then an answer: not a 429, so rate_limit does not try again (3 requests)",
                   reply is None and len(script.requests) == 3 and CLOCK.sleeps == [15, 15])
     script = fresh([(429, {"error": "rate"})] * 3 + [(200, OK)], rpm=1)
     reply, _ = outcome_of(lambda: diagnosis_agent._chat([{"role": "user", "content": "x"}]))
-    checker.check("Diagnosis with LLM_RPM = 1: the window counts each try of limite_llm, not each HTTP request; the 2nd "
+    checker.check("Diagnosis with LLM_RPM = 1: the window counts each try of rate_limit, not each HTTP request; the 2nd "
                   "try starts 15 + 15 + 30 = 60 s after the 1st, so it needs no extra wait",
                   reply == OK["choices"][0]["message"] and len(script.requests) == 4 and CLOCK.sleeps == [15, 15, 30],
                   str(CLOCK.sleeps))
@@ -211,9 +211,9 @@ try:
     reply, _ = outcome_of(lambda: diagnosis_agent._chat([{"role": "user", "content": "x"}]))
     checker.check("Diagnosis with LLM_RPM = 1: a second call right after the first waits its turn (60.05 s)",
                   reply == OK["choices"][0]["message"] and CLOCK.sleeps == [60.05], str(CLOCK.sleeps))
-    checker.check("Triage and Reporting call the HTTP client itself (no limite_llm around it)",
+    checker.check("Triage and Reporting call the HTTP client itself (no rate_limit around it)",
                   triage_agent.call_llm_model is client.call_llm_model and reporting_agent.call_llm_model is client.call_llm_model
-                  and "limite_llm" not in vars(triage_agent) and "limite_llm" not in vars(reporting_agent))
+                  and "rate_limit" not in vars(triage_agent) and "rate_limit" not in vars(reporting_agent))
 
     fresh([])
     invoked = []
@@ -232,7 +232,7 @@ try:
             _, error = outcome_of(lambda: research_agent._call_llm([]))
     finally:
         research_agent.llm_with_tools = saved_llm
-    checker.check("Research, a lasting 429: limite_llm around ChatNVIDIA, 6 calls, waits 30, 60, 120, 120, 120 s",
+    checker.check("Research, a lasting 429: rate_limit around ChatNVIDIA, 6 calls, waits 30, 60, 120, 120, 120 s",
                   len(invoked) == 6 and CLOCK.sleeps == [30, 60, 120, 120, 120] and "[429]" in str(error))
     policy = research_agent.build_graph().builder.nodes["agent"].retry_policy
     checker.check("Research: the RetryPolicy of the agent node (3 attempts, 15 s, x2, max 128 s, jitter, no retry of "
@@ -242,8 +242,8 @@ try:
                   and research_agent._should_retry(Exception("[429]")), str(policy))
     checker.check("Research: ChatNVIDIA timeout 300 s", research_agent.TIMEOUT == 300)
 finally:
-    (time.sleep, time.monotonic, httpx.post, limite_llm.random.uniform, limite_llm.LLM_RPM,
+    (time.sleep, time.monotonic, httpx.post, rate_limit.random.uniform, rate_limit.LLM_RPM,
      client.API_KEY, client.BASE_URL, client.CONFIG_ERROR) = saved
-    limite_llm._chamadas.clear()
+    rate_limit._calls.clear()
 
 checker.finish()

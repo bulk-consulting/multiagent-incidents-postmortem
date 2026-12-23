@@ -66,7 +66,7 @@ As instruções (*skills*) e as ferramentas de cada agente estão explicadas no 
 - **Dados:** 212 post-mortems públicos, já coletados, extraídos, divididos em trechos (chunks) e transformados em vetores. Tudo fica versionado em `datasets/danluu-ingestion/data/`.
 - **Embeddings:** `Qwen/Qwen3-Embedding-0.6B`, local, 1.024 dimensões. O modelo é baixado do Hugging Face na primeira busca e fica no cache local.
 - **Banco:** PostgreSQL 17 com pgvector (`docker-compose.yml`). Tabelas do RAG: `post_mortems` e `chunk`; da API: `incidents` e `messages`.
-- **Busca em duas etapas** (`rag/busca.py`): primeiro os incidentes mais parecidos; depois as passagens mais parecidas dentro de cada um.
+- **Busca em duas etapas** (`rag/search.py`): primeiro os incidentes mais parecidos; depois as passagens mais parecidas dentro de cada um.
 
 ### Tecnologias e estrutura
 
@@ -109,7 +109,13 @@ git clone https://github.com/bulk-consulting/multiagent-incidents-postmortem.git
 cd multiagent-incidents-postmortem
 ```
 
-**Crie o ambiente virtual**, ative-o e instale as dependências. Os comandos mudam conforme o terminal:
+**Crie o ambiente virtual**, ative-o e instale as dependências. Os comandos mudam conforme o terminal.
+
+> **Antes de instalar, só para Linux sem placa de vídeo NVIDIA (opcional):** o `pip install -r requirements.txt` baixa no Linux a versão do `torch` para placa NVIDIA, que é muito maior. Para baixar a versão menor, crie e ative o ambiente virtual (duas primeiras linhas do bloco abaixo), rode o comando a seguir e **depois** continue com o `pip install -r requirements.txt`. No Windows e no macOS, ignore este aviso.
+>
+> ```bash
+> pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+> ```
 
 **Linux e macOS** (bash ou zsh):
 
@@ -138,7 +144,7 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Sem GPU NVIDIA, instale antes o `torch` só para processador (ver `requirements.txt`). Os comandos dos próximos passos são em bash e funcionam igual em qualquer sistema com o ambiente virtual ativado; só o formato de variáveis de ambiente muda no PowerShell (ver [Testes](#testes)).
+Os comandos dos próximos passos servem para Windows, macOS e Linux, sempre com o ambiente virtual ativado. No PowerShell, só muda a forma de definir variáveis de ambiente (há um exemplo em [Testes](#testes)).
 
 Depois, abra o **`.env`** e troque a senha e a chave. O `.env` **nunca** vai para o Git.
 

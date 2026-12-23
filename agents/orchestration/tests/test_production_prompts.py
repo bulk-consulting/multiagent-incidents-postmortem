@@ -26,9 +26,9 @@ from agents.triage import agent as triage_agent
 from agents.triage import node as triage_node_module
 from agents.triage import prompts as triage_prompts
 from agents.triage.tests.checks import Checker
-from rag import limite_llm
+from rag import rate_limit
 
-limite_llm.LLM_RPM = 10_000
+rate_limit.LLM_RPM = 10_000
 checker = Checker()
 
 # The system prompts of the baseline (53b4c2d): size and sha256 of each one.

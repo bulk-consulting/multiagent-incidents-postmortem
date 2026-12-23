@@ -1,130 +1,129 @@
 """
-Cliente do LLM da E3 no NVIDIA NIM (API no formato da OpenAI). O modelo é o LLM_MODEL do .env (hoje o
-Nemotron 3.5 super-vl; até 17/11, o GPT-OSS-20B, que saiu do NIM).
+LLM client of E3 on NVIDIA NIM (API in the OpenAI format). The model is LLM_MODEL from .env (today Nemotron 3.5
+super-vl; until 11/17, GPT-OSS-20B, which left NIM).
 
-Configuração no arquivo .env da raiz do repositório (fora do git):
+Configuration in the .env file at the repository root (outside git):
     NVIDIA_API_KEY=nvapi-...
     NVIDIA_BASE_URL=https://integrate.api.nvidia.com/v1
     LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b
 
-Duas funções:
-    conversar(mensagens)                       resposta em texto livre
-    estruturado(mensagens, nome, desc, schema) resposta em JSON que segue o schema
+Two functions:
+    chat(messages)                                   free text answer
+    structured(messages, name, description, schema)  JSON answer that follows the schema
 
-A resposta estruturada usa uma ferramenta obrigatória (tool_choice). Nos testes de 2026-11-09,
-foi a única forma que funcionou com esse modelo no NIM: o response_format com json_schema
-devolveu JSON quebrado, e o guided_json foi ignorado.
+The structured answer uses a mandatory tool (tool_choice). In the tests of 2026-11-09 it was the only way that
+worked with that model on NIM: response_format with json_schema returned broken JSON, and guided_json was ignored.
 
-Teste de conexão (entrega 3.2), a partir da raiz do repositório:
-    multiagent_env/bin/python -I rag/e3/llm.py
+Connection test (deliverable 3.2), from the repository root:
+    python rag/e3/llm.py
 """
 from __future__ import annotations
 
 import json
+import sys
 import time
 from pathlib import Path
-
-import sys
 
 import httpx
 from dotenv import dotenv_values
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # a raiz do repositório, para achar rag/limite_llm.py
-from rag import limite_llm  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the repository root, to find rag/rate_limit.py
+from rag import rate_limit  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 _env = dotenv_values(ROOT / ".env")
 
 BASE_URL = _env.get("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1")
-MODELO = _env.get("LLM_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b")
+MODEL = _env.get("LLM_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b")
 
-# O plano gratuito do NIM tem fila: nos testes, cada chamada levou de 2 a 2,5 minutos.
+# The free NIM plan has a queue: in the tests, each call took 2 to 2.5 minutes.
 TIMEOUT = httpx.Timeout(15.0, read=300.0)
 
 
-class ErroLLM(Exception):
-    """Resposta HTTP inesperada do NIM."""
+class LLMError(Exception):
+    """Unexpected HTTP answer from NIM."""
 
 
-class ErroTemporarioLLM(ErroLLM):
-    """Erro que vale tentar de novo (429 ou 5xx)."""
+class TemporaryLLMError(LLMError):
+    """Error worth trying again (429 or 5xx)."""
 
 
-class RespostaInvalida(Exception):
-    """O modelo respondeu, mas não no formato pedido."""
+class InvalidResponse(Exception):
+    """The model answered, but not in the requested format."""
 
 
-# Exceções que valem uma nova tentativa (usadas na RetryPolicy do grafo).
-# Atenção: o default_retry_on do LangGraph não tenta de novo em erros de timeout.
-TENTAR_DE_NOVO = (httpx.TimeoutException, httpx.TransportError, ErroTemporarioLLM, RespostaInvalida)
+# Exceptions worth a new attempt (used in the RetryPolicy of the graph).
+# Note: LangGraph's default_retry_on does not try again on timeout errors.
+RETRYABLE = (httpx.TimeoutException, httpx.TransportError, TemporaryLLMError, InvalidResponse)
 
 
-def _post(corpo: dict) -> dict:
-    """Uma chamada ao NIM, dentro do ritmo de limite_llm (LLM_RPM por minuto e espera longa em 429)."""
-    return limite_llm.chamar(lambda: _post_uma_vez(corpo), aviso="rag")
-
-
-def _post_uma_vez(corpo: dict) -> dict:
-    chave = _env.get("NVIDIA_API_KEY")
-    if not chave:
-        raise ErroLLM(f"NVIDIA_API_KEY não encontrada em {ROOT / '.env'}")
-    r = httpx.post(f"{BASE_URL}/chat/completions", json={"model": MODELO, **corpo},
-                   headers={"Authorization": f"Bearer {chave}"}, timeout=TIMEOUT)
-    if r.status_code == 429 or r.status_code >= 500:
-        raise ErroTemporarioLLM(f"HTTP {r.status_code}: {r.text[:200]}")
-    if r.status_code != 200:
-        raise ErroLLM(f"HTTP {r.status_code}: {r.text[:300]}")
-    try:
-        j = r.json()
-    except ValueError as e:
-        raise ErroTemporarioLLM(f"HTTP 200 com corpo que não é JSON: {r.text[:200]!r}") from e
-    # Já aconteceu de o NIM devolver HTTP 200 sem "choices" (corpo de erro); trata como falha temporária.
-    if not isinstance(j, dict) or not j.get("choices"):
-        raise ErroTemporarioLLM(f"HTTP 200 sem 'choices': {json.dumps(j, ensure_ascii=False)[:300]}")
-    return j
-
-
-def conversar(mensagens: list[dict], max_tokens: int = 1024, temperatura: float = 1.0) -> dict:
-    """Chamada simples. Devolve {"conteudo", "raciocinio", "uso", "segundos"}."""
+def chat(messages: list[dict], max_tokens: int = 1024, temperature: float = 1.0) -> dict:
+    """Simple call. Returns {"content", "reasoning", "usage", "seconds"}."""
     t = time.time()
-    j = _post({"messages": mensagens, "max_tokens": max_tokens, "temperature": temperatura})
-    msg = j["choices"][0]["message"]
-    return {"conteudo": msg.get("content") or "", "raciocinio": msg.get("reasoning_content") or "",
-            "uso": j.get("usage") or {}, "segundos": round(time.time() - t, 1)}
+    body = _post({"messages": messages, "max_tokens": max_tokens, "temperature": temperature})
+    msg = body["choices"][0]["message"]
+    return {"content": msg.get("content") or "", "reasoning": msg.get("reasoning_content") or "",
+            "usage": body.get("usage") or {}, "seconds": round(time.time() - t, 1)}
 
 
-def estruturado(mensagens: list[dict], nome: str, descricao: str, schema: dict,
-                max_tokens: int = 8192, temperatura: float = 1.0) -> dict:
-    # 8192: o nemotron-3.5-super-vl raciocina antes de responder; com 2048, 6 de 12 respostas da E3 pararam
-    # por limite de tokens (finish_reason=length) antes de chamar a ferramenta (teste de 2026-11-18).
-    """Obriga o modelo a "chamar" a ferramenta `nome` e devolve os argumentos já convertidos de JSON.
+def structured(messages: list[dict], name: str, description: str, schema: dict,
+               max_tokens: int = 8192, temperature: float = 1.0) -> dict:
+    # 8192: nemotron-3.5-super-vl reasons before answering; with 2048, 6 of 12 E3 answers stopped at the token limit
+    # (finish_reason=length) before calling the tool (test of 2026-11-18).
+    """Forces the model to "call" the tool `name` and returns the arguments already parsed from JSON.
 
-    Devolve {"dados", "raciocinio", "uso", "segundos"}. Se a resposta não vier no formato
-    pedido, levanta RespostaInvalida (o grafo tenta de novo).
+    Returns {"data", "reasoning", "usage", "seconds"}. If the answer does not come in the requested format, raises
+    InvalidResponse (the graph tries again).
     """
     t = time.time()
-    j = _post({"messages": mensagens, "max_tokens": max_tokens, "temperature": temperatura,
-               "tools": [{"type": "function", "function": {"name": nome, "description": descricao, "parameters": schema}}],
-               "tool_choice": {"type": "function", "function": {"name": nome}}})
-    escolha = j["choices"][0]
-    msg = escolha["message"]
-    chamadas = msg.get("tool_calls") or []
-    if not chamadas:
-        raise RespostaInvalida(f"sem chamada de ferramenta (finish_reason={escolha.get('finish_reason')}): "
-                               f"{(msg.get('content') or '')[:200]!r}")
+    body = _post({"messages": messages, "max_tokens": max_tokens, "temperature": temperature,
+                  "tools": [{"type": "function",
+                             "function": {"name": name, "description": description, "parameters": schema}}],
+                  "tool_choice": {"type": "function", "function": {"name": name}}})
+    choice = body["choices"][0]
+    msg = choice["message"]
+    calls = msg.get("tool_calls") or []
+    if not calls:
+        raise InvalidResponse(f"no tool call (finish_reason={choice.get('finish_reason')}): "
+                              f"{(msg.get('content') or '')[:200]!r}")
     try:
-        dados = json.loads(chamadas[0]["function"]["arguments"])
+        data = json.loads(calls[0]["function"]["arguments"])
     except (json.JSONDecodeError, KeyError) as e:
-        raise RespostaInvalida(f"argumentos não são JSON válido: {e}") from e
-    faltando = [c for c in schema.get("required", []) if c not in dados]
-    if faltando:
-        raise RespostaInvalida(f"campos obrigatórios ausentes: {faltando}")
-    return {"dados": dados, "raciocinio": msg.get("reasoning_content") or "",
-            "uso": j.get("usage") or {}, "segundos": round(time.time() - t, 1)}
+        raise InvalidResponse(f"the arguments are not valid JSON: {e}") from e
+    missing = [field for field in schema.get("required", []) if field not in data]
+    if missing:
+        raise InvalidResponse(f"required fields missing: {missing}")
+    return {"data": data, "reasoning": msg.get("reasoning_content") or "",
+            "usage": body.get("usage") or {}, "seconds": round(time.time() - t, 1)}
+
+
+def _post(payload: dict) -> dict:
+    """One call to NIM, at the pace of rate_limit (LLM_RPM per minute and long wait on 429)."""
+    return rate_limit.call(lambda: _post_once(payload), label="rag")
+
+
+def _post_once(payload: dict) -> dict:
+    key = _env.get("NVIDIA_API_KEY")
+    if not key:
+        raise LLMError(f"NVIDIA_API_KEY not found in {ROOT / '.env'}")
+    r = httpx.post(f"{BASE_URL}/chat/completions", json={"model": MODEL, **payload},
+                   headers={"Authorization": f"Bearer {key}"}, timeout=TIMEOUT)
+    if r.status_code == 429 or r.status_code >= 500:
+        raise TemporaryLLMError(f"HTTP {r.status_code}: {r.text[:200]}")
+    if r.status_code != 200:
+        raise LLMError(f"HTTP {r.status_code}: {r.text[:300]}")
+    try:
+        body = r.json()
+    except ValueError as e:
+        raise TemporaryLLMError(f"HTTP 200 with a body that is not JSON: {r.text[:200]!r}") from e
+    # NIM has returned HTTP 200 without "choices" (an error body); treated as a temporary failure.
+    if not isinstance(body, dict) or not body.get("choices"):
+        raise TemporaryLLMError(f"HTTP 200 without 'choices': {json.dumps(body, ensure_ascii=False)[:300]}")
+    return body
 
 
 if __name__ == "__main__":
-    print(f"modelo: {MODELO} em {BASE_URL}")
-    print("chamando o NIM...")
-    r = conversar([{"role": "user", "content": "Qual número é maior, 9.11 ou 9.8? Responda em uma frase."}])
-    print(f"resposta ({r['segundos']}s, {r['uso'].get('total_tokens')} tokens): {r['conteudo']}")
+    print(f"model: {MODEL} at {BASE_URL}")
+    print("calling NIM...")
+    r = chat([{"role": "user", "content": "Which number is larger, 9.11 or 9.8? Answer in one sentence."}])
+    print(f"answer ({r['seconds']}s, {r['usage'].get('total_tokens')} tokens): {r['content']}")

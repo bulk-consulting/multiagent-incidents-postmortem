@@ -5,7 +5,7 @@ E7 refactor (refactor/core-cleanup) unchanged.
           exactly as it reaches NVIDIA NIM: the HTTP client of Triage, Diagnosis and Reporting (httpx) and ChatNVIDIA of
           the Research agent. What is recorded is the JSON body really sent on the wire, so moving the client to another
           module, renaming functions or removing telemetry cannot hide a change in what the model receives.
-    RAG   rag.busca.buscar / buscar_no_post_mortem / vetorizar replaced by a synthetic, deterministic corpus (no
+    RAG   rag.search.search / search_in_post_mortem / embed replaced by a synthetic, deterministic corpus (no
           database, no embedding model). rag/ is out of the refactor's scope, so these names stay; every call and its
           arguments are recorded in order.
     graph agents.orchestration.graph.build_graph and agents.research.agent.run_agent, the public entry points.
@@ -236,59 +236,59 @@ def _similarity(query: str, pm: dict, chunk: dict) -> float:
 
 
 def _split(raw: str) -> tuple[str, str]:
-    from rag import busca
-    return busca._secao_e_texto(raw)
+    from rag import search
+    return search._section_and_text(raw)
 
 
 def _detail(pm: dict, chunk: dict, sim: float) -> dict:
-    secao, texto = _split(chunk["raw"])
-    return {"secao": secao, "content": texto, "similaridade": sim, "chunk_id": chunk["chunk_id"],
-            "conteudo_original": chunk["raw"]}
+    section, text = _split(chunk["raw"])
+    return {"section": section, "content": text, "similarity": sim, "chunk_id": chunk["chunk_id"],
+            "original_content": chunk["raw"]}
 
 
-def fake_buscar(pergunta: str, n_docs: int = 5, n_trechos: int = 2, excluir=None) -> list[dict]:
-    """Same output shape as rag.busca.buscar (Portuguese keys, chunk_id, conteudo_original)."""
+def fake_search(question: str, n_docs: int = 5, n_passages: int = 2, exclude=None) -> list[dict]:
+    """Same output shape as rag.search.search (with chunk_id and original_content)."""
     with _lock:
-        RAG_CALLS.append({"fn": "buscar", "pergunta": pergunta, "n_docs": n_docs, "n_trechos": n_trechos,
-                          "excluir": list(excluir) if excluir is not None else None})
-    excluded = set(excluir or [])
+        RAG_CALLS.append({"fn": "buscar", "pergunta": question, "n_docs": n_docs, "n_trechos": n_passages,
+                          "excluir": list(exclude) if exclude is not None else None})
+    excluded = set(exclude or [])
     ranked = []
     for pm in CORPUS:  # by id, then by similarity (stable), as the SQL DISTINCT ON + sorted
         if pm["post_mortem_id"] in excluded:
             continue
-        scored = [(_similarity(pergunta, pm, c), c) for c in pm["chunks"]]
+        scored = [(_similarity(question, pm, c), c) for c in pm["chunks"]]
         best_sim, best = max(scored, key=lambda s: s[0])
         ranked.append((best_sim, best, pm, scored))
     ranked = sorted(ranked, key=lambda r: -r[0])[:n_docs]
     out = []
     for best_sim, best, pm, scored in ranked:
         summary = next((c["raw"] for c in pm["chunks"] if c["type"] == "summary"), None)
-        texts = sorted([(s, c) for s, c in scored if c["type"] == "text"], key=lambda sc: -sc[0])[:n_trechos]
-        secao, texto = _split(best["raw"])
+        texts = sorted([(s, c) for s, c in scored if c["type"] == "text"], key=lambda sc: -sc[0])[:n_passages]
+        section, text = _split(best["raw"])
         out.append({"post_mortem_id": pm["post_mortem_id"], "company": pm["company"], "title": pm["title"],
-                    "url": pm["url"], "resumo": summary,
-                    "melhor_chunk": {"tipo": "resumo" if best["type"] == "summary" else "texto", "secao": secao,
-                                     "content": texto, "chunk_id": best["chunk_id"], "conteudo_original": best["raw"]},
-                    "similaridade": best_sim, "detalhes": [_detail(pm, c, s) for s, c in texts]})
+                    "url": pm["url"], "summary": summary,
+                    "best_chunk": {"type": "summary" if best["type"] == "summary" else "text", "section": section,
+                                     "content": text, "chunk_id": best["chunk_id"], "original_content": best["raw"]},
+                    "similarity": best_sim, "passages": [_detail(pm, c, s) for s, c in texts]})
     return out
 
 
-def fake_buscar_no_post_mortem(post_mortem_id: str, consulta: str, n: int = 2) -> list[dict]:
+def fake_search_in_post_mortem(post_mortem_id: str, query: str, n: int = 2) -> list[dict]:
     with _lock:
-        RAG_CALLS.append({"fn": "buscar_no_post_mortem", "post_mortem_id": post_mortem_id, "consulta": consulta, "n": n})
+        RAG_CALLS.append({"fn": "buscar_no_post_mortem", "post_mortem_id": post_mortem_id, "consulta": query, "n": n})
     pm = BY_ID.get(post_mortem_id)
     if pm is None:
         return []
-    scored = sorted([(_similarity(consulta, pm, c), c) for c in pm["chunks"] if c["type"] == "text"],
+    scored = sorted([(_similarity(query, pm, c), c) for c in pm["chunks"] if c["type"] == "text"],
                     key=lambda sc: -sc[0])[:n]
     return [_detail(pm, c, s) for s, c in scored]
 
 
 def install_fake_rag() -> None:
-    from rag import busca
-    busca.buscar = fake_buscar
-    busca.buscar_no_post_mortem = fake_buscar_no_post_mortem
-    busca.vetorizar = lambda text: [0.0]  # the demo warms the model up: no model is loaded
+    from rag import search
+    search.search = fake_search
+    search.search_in_post_mortem = fake_search_in_post_mortem
+    search.embed = lambda text: [0.0]  # the demo warms the model up: no model is loaded
 
 
 # ---------------------------------------------------------------- determinism helpers
@@ -297,19 +297,19 @@ SLEEPS: list[float] = []
 
 
 class no_waiting:
-    """time.sleep does nothing inside the block (retries of the HTTP client, RetryPolicy and rag/limite_llm), and the
-    calls-per-minute limit of rag/limite_llm cannot block. Restores both on exit."""
+    """time.sleep does nothing inside the block (retries of the HTTP client, RetryPolicy and rag/rate_limit), and the
+    calls-per-minute limit of rag/rate_limit cannot block. Restores both on exit."""
 
     def __enter__(self):
-        from rag import limite_llm
-        self._sleep, self._rpm = time.sleep, limite_llm.LLM_RPM
+        from rag import rate_limit
+        self._sleep, self._rpm = time.sleep, rate_limit.LLM_RPM
         time.sleep = lambda seconds: SLEEPS.append(seconds)
-        limite_llm.LLM_RPM = 1_000_000
+        rate_limit.LLM_RPM = 1_000_000
         return self
 
     def __exit__(self, *exc):
-        from rag import limite_llm
-        time.sleep, limite_llm.LLM_RPM = self._sleep, self._rpm
+        from rag import rate_limit
+        time.sleep, rate_limit.LLM_RPM = self._sleep, self._rpm
         return False
 
 
